@@ -1,0 +1,737 @@
+# Contributing to TMI
+
+Thank you for your interest in contributing to TMI (Threat Modeling Improved)! This guide will help you understand the contribution process, code standards, and best practices.
+
+## Table of Contents
+
+- [Getting Started](#getting-started)
+- [Development Workflow](#development-workflow)
+- [Code Standards](#code-standards)
+- [Testing Requirements](#testing-requirements)
+- [Pull Request Process](#pull-request-process)
+- [Code Review Guidelines](#code-review-guidelines)
+- [Community Guidelines](#community-guidelines)
+
+## Getting Started
+
+### Before You Begin
+
+1. **Read the documentation**
+   - [Getting Started with Development](Getting-Started-with-Development.md)
+   - [Architecture and Design](Architecture-and-Design.md)
+   - [Testing Guide](Testing.md)
+
+2. **Set up your development environment**
+   ```bash
+   # Fork and clone repository
+   git clone https://github.com/YOUR_USERNAME/tmi.git
+   cd tmi
+
+   # Add upstream remote
+   git remote add upstream https://github.com/ericfitz/tmi.git
+
+   # Start development environment
+   make start-dev
+   ```
+
+3. **Find something to work on**
+   - Check [Issues](https://github.com/ericfitz/tmi/issues)
+   - Look for `good-first-issue` or `help-wanted` labels
+   - Review the [Roadmap](https://github.com/ericfitz/tmi/projects)
+
+### Types of Contributions
+
+We welcome various types of contributions:
+
+- **Bug Fixes** - Fix reported bugs or issues you find
+- **New Features** - Add new functionality
+- **Documentation** - Improve or add documentation
+- **Tests** - Add or improve test coverage
+- **Performance** - Optimize existing code
+- **Refactoring** - Improve code quality
+- **Examples** - Add usage examples or tutorials
+
+## Development Workflow
+
+### 1. Create a Feature Branch
+
+```bash
+# Update your fork
+git fetch upstream
+git checkout master
+git merge upstream/master
+
+# Create feature branch
+git checkout -b feature/your-feature-name
+
+# Or for bug fixes
+git checkout -b fix/bug-description
+```
+
+### 2. Make Your Changes
+
+Follow these guidelines:
+
+#### For Server Changes (Go)
+
+```bash
+# Make your changes
+vim api/your_file.go
+
+# Run linter
+make lint
+
+# Run unit tests
+make test-unit
+
+# Run integration tests
+make test-integration
+
+# Build server
+make build-server
+```
+
+#### For Web App Changes (Angular)
+
+```bash
+cd tmi-ux
+
+# Make your changes
+vim src/app/your-component.ts
+
+# Run linter
+pnpm run lint
+
+# Fix linting issues
+pnpm run lint:all
+
+# Run unit tests
+pnpm run test
+
+# Run E2E tests
+pnpm run test:e2e
+```
+
+### 3. Commit Your Changes
+
+Follow conventional commit format:
+
+```bash
+git add .
+git commit -m "type(scope): description"
+```
+
+**Commit Types**:
+- `feat`: New feature
+- `fix`: Bug fix
+- `docs`: Documentation only
+- `style`: Code style changes (formatting, etc.)
+- `refactor`: Code refactoring
+- `test`: Adding or updating tests
+- `chore`: Build process or auxiliary tool changes
+
+**Examples**:
+```bash
+git commit -m "feat(api): add bulk threat creation endpoint"
+git commit -m "fix(auth): correct OAuth callback URL handling"
+git commit -m "docs(readme): update installation instructions"
+git commit -m "test(integration): add authorization tests"
+```
+
+### 4. Push Changes
+
+```bash
+# Push to your fork
+git push origin feature/your-feature-name
+```
+
+### 5. Create Pull Request
+
+1. Go to https://github.com/ericfitz/tmi
+2. Click "New Pull Request"
+3. Select your fork and branch
+4. Fill out the PR template
+
+## Code Standards
+
+### Go Code Standards
+
+#### Formatting
+
+```bash
+# Format code
+gofmt -w .
+
+# Run linter
+golangci-lint run ./...
+```
+
+#### Style Guidelines
+
+**Naming Conventions**:
+```go
+// Good
+type ThreatModel struct { }
+func GetThreatModel(id string) (*ThreatModel, error) { }
+var threatModelStore = NewStore[ThreatModel]()
+
+// Bad
+type threat_model struct { }
+func get_threat_model(ID string) (*ThreatModel, error) { }
+var ThreatModelStore = NewStore[ThreatModel]()  // unexported globals
+```
+
+**Error Handling**:
+```go
+// Good - comprehensive error handling
+func CreateThreatModel(data ThreatModel) error {
+    if err := validate(data); err != nil {
+        return fmt.Errorf("validation failed: %w", err)
+    }
+
+    if err := db.Save(&data); err != nil {
+        return fmt.Errorf("failed to save threat model: %w", err)
+    }
+
+    return nil
+}
+
+// Bad - swallowing errors
+func CreateThreatModel(data ThreatModel) error {
+    validate(data)
+    db.Save(&data)
+    return nil
+}
+```
+
+**Logging**:
+```go
+// Use structured logging
+log.WithFields(log.Fields{
+    "threat_model_id": tmID,
+    "user_id": userID,
+}).Info("Created threat model")
+
+// Not this
+log.Info("Created threat model " + tmID + " for user " + userID)
+```
+
+### TypeScript/Angular Standards
+
+#### Formatting
+
+```bash
+# Format code
+pnpm run format
+
+# Check formatting
+pnpm run format:check
+
+# Lint
+pnpm run lint:all
+```
+
+#### Style Guidelines
+
+**Naming Conventions**:
+```typescript
+// Classes - PascalCase
+export class ThreatModelService { }
+
+// Interfaces - PascalCase with 'I' prefix (optional)
+export interface ThreatModel { }
+export interface IThreatModel { }  // also acceptable
+
+// Functions/Methods - camelCase
+getThreatModels(): Observable<ThreatModel[]> { }
+
+// Constants - UPPER_SNAKE_CASE
+const MAX_THREAT_COUNT = 100;
+
+// Properties - camelCase
+private threatModels: ThreatModel[];
+```
+
+**RxJS Best Practices**:
+```typescript
+// Good - proper subscription handling
+export class ThreatModelComponent implements OnInit, OnDestroy {
+  private destroy$ = new Subject<void>();
+
+  ngOnInit() {
+    this.apiService.getThreatModels()
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(tms => this.threatModels = tms);
+  }
+
+  ngOnDestroy() {
+    this.destroy$.next();
+    this.destroy$.complete();
+  }
+}
+
+// Bad - memory leaks
+export class ThreatModelComponent implements OnInit {
+  ngOnInit() {
+    this.apiService.getThreatModels()
+      .subscribe(tms => this.threatModels = tms);  // Never unsubscribed!
+  }
+}
+```
+
+**Component Structure**:
+```typescript
+@Component({
+  selector: 'app-threat-model',
+  templateUrl: './threat-model.component.html',
+  styleUrls: ['./threat-model.component.scss']
+})
+export class ThreatModelComponent implements OnInit {
+  // 1. Public properties
+  threatModels: ThreatModel[];
+
+  // 2. Private properties
+  private destroy$ = new Subject<void>();
+
+  // 3. Constructor
+  constructor(
+    private apiService: ApiService,
+    private logger: LoggerService
+  ) { }
+
+  // 4. Lifecycle hooks
+  ngOnInit(): void {
+    this.loadThreatModels();
+  }
+
+  ngOnDestroy(): void {
+    this.destroy$.next();
+    this.destroy$.complete();
+  }
+
+  // 5. Public methods
+  loadThreatModels(): void {
+    // Implementation
+  }
+
+  // 6. Private methods
+  private handleError(error: Error): void {
+    // Implementation
+  }
+}
+```
+
+### Documentation Standards
+
+#### Code Comments
+
+**Go**:
+```go
+// ThreatModel represents a threat modeling project
+// containing diagrams, threats, and security analysis.
+type ThreatModel struct {
+    ID          string    `json:"id"`
+    Name        string    `json:"name"`
+    Description *string   `json:"description,omitempty"`
+}
+
+// CreateThreatModel creates a new threat model with the given data.
+// It validates the input, assigns ownership to the authenticated user,
+// and persists to the database.
+//
+// Returns the created threat model or an error.
+func CreateThreatModel(c echo.Context) error {
+    // Implementation
+}
+```
+
+**TypeScript**:
+```typescript
+/**
+ * Service for managing threat model operations.
+ *
+ * Provides methods for CRUD operations on threat models
+ * and handles communication with the TMI API.
+ */
+@Injectable({providedIn: 'root'})
+export class ThreatModelService {
+  /**
+   * Retrieves all threat models accessible to the current user.
+   *
+   * @returns Observable of threat model array
+   * @throws Error if API call fails
+   */
+  getThreatModels(): Observable<ThreatModel[]> {
+    // Implementation
+  }
+}
+```
+
+#### README and Documentation
+
+- Keep documentation up to date with code changes
+- Add code examples for new features
+- Update API documentation when endpoints change
+- Include migration guides for breaking changes
+
+## Testing Requirements
+
+### Required Tests
+
+All contributions must include appropriate tests:
+
+#### 1. Unit Tests
+
+**Server (Go)**:
+```go
+func TestCreateThreatModel(t *testing.T) {
+    // Test your function
+}
+```
+
+**Web App (TypeScript)**:
+```typescript
+describe('ThreatModelService', () => {
+  it('should create threat model', () => {
+    // Test your service
+  });
+});
+```
+
+#### 2. Integration Tests
+
+For server changes that affect database or API:
+
+```go
+func TestDatabaseThreatModelIntegration(t *testing.T) {
+    suite := SetupIntegrationTest(t)
+    defer suite.TeardownIntegrationTest(t)
+    // Test with real database
+}
+```
+
+#### 3. API Tests
+
+For new endpoints, add Postman tests:
+
+```javascript
+pm.test("Status code is 201", function () {
+    pm.response.to.have.status(201);
+});
+```
+
+#### 4. E2E Tests (if applicable)
+
+For UI changes:
+
+```typescript
+describe('Threat Model Page', () => {
+  it('should create new threat model', () => {
+    cy.visit('/threat-models');
+    cy.get('[data-cy=create-button]').click();
+    // Test the flow
+  });
+});
+```
+
+### Test Coverage
+
+- Aim for **80%+ code coverage** on new code
+- All bug fixes must include a regression test
+- Test both happy path and error cases
+
+### Running Tests
+
+```bash
+# Server
+make test-unit
+make test-integration
+make test-api
+
+# Web App
+cd tmi-ux
+pnpm run test
+pnpm run test:e2e
+```
+
+## Pull Request Process
+
+### 1. PR Template
+
+Fill out all sections of the PR template:
+
+```markdown
+## Description
+Brief description of changes
+
+## Type of Change
+- [ ] Bug fix
+- [ ] New feature
+- [ ] Breaking change
+- [ ] Documentation update
+
+## Testing
+- [ ] Unit tests pass
+- [ ] Integration tests pass
+- [ ] API tests pass (if applicable)
+- [ ] E2E tests pass (if applicable)
+
+## Checklist
+- [ ] Code follows style guidelines
+- [ ] Self-review completed
+- [ ] Code is commented where needed
+- [ ] Documentation updated
+- [ ] Tests added/updated
+- [ ] All tests pass locally
+```
+
+### 2. Before Submitting
+
+Ensure your PR:
+
+- ✅ **Passes all checks**
+  ```bash
+  # Server
+  make lint
+  make test-unit
+  make test-integration
+  make build-server
+
+  # Web App
+  cd tmi-ux
+  pnpm run lint:all
+  pnpm run test
+  pnpm run build
+  ```
+
+- ✅ **Has no merge conflicts**
+  ```bash
+  git fetch upstream
+  git merge upstream/master
+  # Resolve any conflicts
+  ```
+
+- ✅ **Has clear commit messages**
+- ✅ **Includes tests**
+- ✅ **Updates documentation**
+
+### 3. PR Size
+
+Keep PRs focused and manageable:
+
+- **Ideal**: < 400 lines changed
+- **Maximum**: < 1000 lines changed
+- Large changes should be split into multiple PRs
+
+### 4. Draft PRs
+
+Use draft PRs for:
+- Work in progress
+- Getting early feedback
+- Discussing approach
+
+```
+Mark PR as "Draft" when creating it
+Convert to "Ready for review" when complete
+```
+
+## Code Review Guidelines
+
+### For Contributors
+
+**Responding to Feedback**:
+
+- Be open to suggestions
+- Ask questions if unclear
+- Make requested changes promptly
+- Explain your reasoning when disagreeing
+
+**Handling Requests**:
+
+```bash
+# Make requested changes
+git add .
+git commit -m "refactor: address review comments"
+git push origin feature/your-feature-name
+
+# Force push if rebasing/squashing
+git push --force-with-lease origin feature/your-feature-name
+```
+
+### For Reviewers
+
+**Review Focus Areas**:
+
+1. **Correctness** - Does it work as intended?
+2. **Tests** - Adequate test coverage?
+3. **Design** - Fits architecture?
+4. **Performance** - Any bottlenecks?
+5. **Security** - Any vulnerabilities?
+6. **Documentation** - Clear and complete?
+
+**Giving Feedback**:
+
+```markdown
+# Good feedback
+"Consider using a map here for O(1) lookup instead of iterating the array"
+
+"This could cause a race condition if two users update simultaneously.
+Consider using a transaction or optimistic locking."
+
+# Less helpful
+"This is wrong"
+"Do it differently"
+```
+
+## Community Guidelines
+
+### Code of Conduct
+
+We follow the [Contributor Covenant](https://www.contributor-covenant.org/):
+
+- **Be respectful** - Treat everyone with respect
+- **Be inclusive** - Welcome all contributors
+- **Be constructive** - Provide helpful feedback
+- **Be professional** - Keep discussions on-topic
+
+### Communication Channels
+
+- **GitHub Issues** - Bug reports and feature requests
+- **GitHub Discussions** - Questions and general discussion
+- **Pull Requests** - Code review and technical discussions
+
+### Asking Questions
+
+Before asking:
+
+1. Check existing documentation
+2. Search closed issues
+3. Review pull requests
+
+When asking:
+
+- Provide context
+- Include error messages
+- Share relevant code snippets
+- Describe what you've tried
+
+### Reporting Bugs
+
+Use this template:
+
+```markdown
+## Bug Description
+Clear description of the bug
+
+## Steps to Reproduce
+1. Go to '...'
+2. Click on '...'
+3. See error
+
+## Expected Behavior
+What should happen
+
+## Actual Behavior
+What actually happens
+
+## Environment
+- OS: [e.g. macOS 13.0]
+- Browser: [e.g. Chrome 120]
+- TMI Version: [e.g. 0.9.0]
+
+## Additional Context
+Screenshots, logs, etc.
+```
+
+### Suggesting Features
+
+Use this template:
+
+```markdown
+## Feature Description
+Clear description of the feature
+
+## Use Case
+Why is this needed? Who will use it?
+
+## Proposed Solution
+How should it work?
+
+## Alternatives Considered
+What other approaches did you consider?
+
+## Additional Context
+Mockups, examples, etc.
+```
+
+## Recognition
+
+Contributors are recognized in:
+
+- Release notes
+- Contributors list
+- Project README
+
+Significant contributions may lead to:
+
+- Maintainer status
+- Core team membership
+- Speaking opportunities
+
+## Getting Help
+
+Need help contributing?
+
+- Read [Getting Started with Development](Getting-Started-with-Development.md)
+- Check [FAQ](FAQ.md)
+- Ask in GitHub Discussions
+- Review existing PRs for examples
+
+## Quick Reference
+
+### Common Commands
+
+```bash
+# Server Development
+make start-dev          # Start dev environment
+make test-unit          # Run unit tests
+make test-integration   # Run integration tests
+make lint               # Run linter
+make build-server       # Build binary
+
+# Web App Development
+cd tmi-ux
+pnpm run dev            # Start dev server
+pnpm run test           # Run unit tests
+pnpm run test:e2e       # Run E2E tests
+pnpm run lint:all       # Run all linters
+pnpm run build          # Build for production
+
+# Git Workflow
+git checkout -b feature/name  # Create branch
+git add .                     # Stage changes
+git commit -m "msg"           # Commit
+git push origin feature/name  # Push
+```
+
+### Style Checklist
+
+- ✅ Go code formatted with `gofmt`
+- ✅ TypeScript/HTML formatted with Prettier
+- ✅ Linters pass
+- ✅ Tests pass
+- ✅ Documentation updated
+- ✅ Commit messages follow convention
+- ✅ No merge conflicts
+
+## Next Steps
+
+Ready to contribute?
+
+1. [Set up your development environment](Getting-Started-with-Development.md)
+2. [Understand the architecture](Architecture-and-Design.md)
+3. [Review the testing guide](Testing.md)
+4. [Find an issue to work on](https://github.com/ericfitz/tmi/issues)
+5. Create your first PR!
+
+Thank you for contributing to TMI!
