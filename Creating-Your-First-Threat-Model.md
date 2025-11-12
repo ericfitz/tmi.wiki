@@ -22,11 +22,12 @@ This guide walks you through creating your first threat model in TMI, from start
    - **Framework**: Choose a threat modeling framework
      - **STRIDE** (recommended for applications)
      - **CIA** (for infrastructure/data)
-     - **Custom** (define your own)
+     - **Custom** (define your own; requires creating a new framework definition file; see [frameworks](https://github.com/ericfitz/tmi-ux/tree/main/src/assets/frameworks)).
 
 3. **Set Initial Permissions** (optional)
    - By default, you're the owner
    - You can add collaborators later
+   - If you want to make your threat model visible to everyone on your TMI instance, add permission for the group "everyone".
 
 4. **Click "Create"**
 
@@ -216,10 +217,12 @@ Share your threat model with your team.
 
 2. **Add collaborators**:
    - Enter email address or username
+       - If you want to share the document with everyone on your TMI instance, add the group "everyone".
+       - If you are authenticated with SAML or your OAuth provider includes groups claims, you can choose a group you belong to.
    - Select permission level:
      - **Reader**: View only
-     - **Writer**: Can edit
-     - **Owner**: Full control
+     - **Writer**: Reader, and additionally can edit
+     - **Owner**: Writer, and can change permissions or delete the threat model
 
 3. **Send invitations**
 
@@ -239,15 +242,7 @@ Share your threat model with your team.
 
 ## Step 7: Integrate with Issue Tracking
 
-Link threats to your issue tracking system.
-
-### Supported Integrations
-
-- Jira
-- GitHub Issues
-- GitLab Issues
-- Azure DevOps
-- Custom webhooks
+Link threats to your issue tracking system by adding the issue URL to your threat.
 
 ### Creating Issue Links
 
@@ -255,7 +250,6 @@ Link threats to your issue tracking system.
 
 2. **Create or link an issue**:
    - Click "Create Issue" to create new
-   - Or "Link Issue" to connect existing
 
 3. **Track implementation**:
    - Issue status syncs with TMI
