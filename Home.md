@@ -10,11 +10,15 @@ TMI is a server-based web application that enables collaborative threat modeling
 
 - **Real-time collaborative diagram editing** via WebSockets
 - **Role-based access control** (reader, writer, owner)
-- **OAuth authentication** with JWT tokens
-- **RESTful API** with OpenAPI 3.0 specification
+- **OAuth** and **SAML** authentication** with JWT tokens
 - **Multiple threat model frameworks** (STRIDE, CIA, etc.)
-- **Rich metadata support** for extensibility
-- **Integration with issue tracking systems**
+- Extensive **extensibility**
+    - **Rich metadata support** allows you to add your own data to any TMI object
+    - **Webhooks** allow your helper apps to subscribe to TMI object change notifications and take action
+    - **Addons** allow your webhook helper apps to be invoked from the TMI web application
+    - **REST API** all TMI functionality is accessible via the REST API
+        - OpenAPI specification is used to build the TMI server; you can use it to generate your own clients
+        - Pre-generated clients in Go, Python and Javascript
 
 ## Component Ecosystem
 
