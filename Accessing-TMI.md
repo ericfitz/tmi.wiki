@@ -17,11 +17,11 @@ TMI is available as a hosted service at [https://www.tmi.dev](https://www.tmi.de
    - Choose your authentication provider:
      - Google Sign-In
      - GitHub Sign-In
-     - Or other configured OAuth providers
+     - Other configured OAuth or SAML providers
 
 3. **Grant Permissions**
-   - Review the requested permissions
-   - Click "Allow" or "Authorize" to grant access
+   - Review the OAuth provider's dialog showing you the permissions TMI requested
+   - Click "Allow" or "Authorize" to grant TMI permission to use your OAuth provider
 
 4. **Welcome to TMI**
    - You'll be directed to the TMI dashboard
@@ -34,11 +34,12 @@ If you've used TMI before:
 1. Navigate to [tmi.dev](https://www.tmi.dev)
 2. Click "Sign In"
 3. Select your authentication provider
-4. You'll be automatically logged in if your session is still valid
+4. You'll be automatically logged in if your session is still valid, otherwise you'll need to log into your OAuth provider and then you'll be returned to TMI.
 
 ### Authentication Session
 
-- Authentication tokens are valid for 24 hours by default
+- Authentication tokens are valid for 1 hour and are transparently renewed while you're actively using the application.
+- You'll get a warning dialog 5 minutes before your token expires, if you leave your session idle; you can extend or end your session, or do nothing.
 - You'll be automatically logged out after the token expires
 - Simply sign in again to continue your work
 - Your data is preserved and will be available when you return
@@ -56,7 +57,7 @@ If your organization has deployed TMI on its own infrastructure:
 3. **Authenticate**
    - Use the authentication method configured by your organization
    - This may be:
-     - Corporate OAuth provider
+     - Corporate SAML or OAuth provider
      - GitHub
      - Google
      - Other SAML/OAuth providers
@@ -69,15 +70,14 @@ TMI works best with modern web browsers:
 
 ### Supported Browsers
 - **Chrome** (recommended) - version 90+
+    - Includes Chromium based browsers like **Edge** and **Brave**
 - **Firefox** - version 88+
 - **Safari** - version 14+
-- **Edge** - version 90+
 
 ### Required Browser Features
 - JavaScript enabled
-- Cookies enabled (for authentication)
-- WebSocket support (for real-time collaboration)
 - Local storage enabled
+- WebSocket support (for real-time collaboration)
 
 ### Recommended Settings
 - Allow pop-ups from tmi.dev (for OAuth flows)
