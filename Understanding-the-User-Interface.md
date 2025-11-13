@@ -11,16 +11,16 @@ When you first sign in to TMI, you'll see the main dashboard.
 The dashboard shows:
 
 - **Threat Models List**: All threat models you have access to
-- **Recent Activity**: Recent changes and updates
 - **Quick Actions**: Create new threat model, access settings
-- **Search**: Find threat models quickly
+- **Search**: Find threat models quickly (*coming soon*)
 
 ### Dashboard Actions
 
-- **Create New**: Start a new threat model
-- **Filter**: Filter by ownership, permissions, or metadata
-- **Sort**: Sort by name, date, or activity
-- **Search**: Search across all threat models
+- **Create a new threat model**: Start a new threat model
+- **Work with an existing threat model**: Choose an existing threat model to continue working with it or just to view it.
+- **Filter**: Filter by ownership, permissions, or metadata (*coming soon*)
+- **Sort**: Sort by name, date, or activity (*coming soon*)
+- **Search**: Search across all threat models (*coming soon*)
 
 ## Navigation Structure
 
@@ -28,45 +28,49 @@ The dashboard shows:
 
 Located at the top of every page:
 
-- **Home/Dashboard**: Return to main dashboard
-- **Current Threat Model**: Shows active threat model name
-- **User Menu**: Account settings, sign out
-- **Help**: Access documentation and support
+- **Home/Dashboard**: (logo button) Return to home (if not signed in) or to main dashboard (if signed in).
+- **User Menu**: Account preferences, sign out
 
-### Left Sidebar
+## Dashboard View
 
-Context-sensitive navigation showing:
+### Threat Model List
 
-- **Overview**: Threat model summary
-- **Diagrams**: List of data flow diagrams
-- **Threats**: List of identified threats
-- **Notes**: Documentation and notes
-- **Metadata**: Custom properties
-- **Sharing**: Manage permissions
-- **Settings**: Threat model settings
+The threat model list shows threat models that you own or that you have permission to access.  Click on a threat model to open it for viewing or editing.  If you own a threat model, you can also delete it by using the delete action button.
 
-## Threat Model View
+### Available Collaboration Session List
+
+The collaboration session list shows active collaboration sessions that you have permission to access.  Click the join button to join a collaboration session that is in progress.
+
+## Threat Model View/Edit Page
 
 ### Threat Model Details
 
 The threat model view shows:
 
-- **Name and Description**: At the top
-- **Framework**: Selected threat modeling framework
-- **Owner and Permissions**: Who can access
-- **Statistics**: Number of diagrams, threats, notes
-- **Metadata**: Custom properties
+- **Threat Model Details**: At the top
+    - **Threat model creator, date created, date modified, and date threat model status modified**: auto-managed by TMI
+    - **Owner and Permissions**: Who can access
+    - **Metadata**: Custom properties added by you or by apps integrated with TMI
+    - **Name and Description**
+    - **Status**: the status of the threat model
+    - **Framework**: Selected threat modeling framework
+    - **Issue URL**: If you use a separate issue tracking system to track threat model or security review engagements, you can store it here for easy reference.
+
+- **Threat Model Organizer**: create, edit, link and manage all the content for your threat model
+    - **Assets**
+    - **Threats**
+    - **Diagrams**
+    - **Notes**
+    - **Documents**
+    - **Repositories**
 
 ### Quick Actions
 
 From the threat model view:
 
-- **Edit Details**: Modify name, description
-- **Add Diagram**: Create new diagram
-- **Add Threat**: Create new threat
-- **Add Note**: Create documentation
-- **Share**: Manage collaborators
-- **Export**: Export data (future feature)
+- **Download to Desktop**: Download the entire threat model including diagrams and notes, to a portable JSON file.  Includes URLs to, but not the content of, Documents and Repositories.
+- **Generate Report**: Generate a PDF file of the threat model.
+- **Close**: Return to the dashboard to pick a different threat model
 
 ## Diagram Editor
 
@@ -76,9 +80,10 @@ The diagram editor provides:
 
 - **Toolbar**: Add components, connectors, text
 - **Canvas**: Drag-and-drop workspace
-- **Properties Panel**: Edit selected component
-- **Zoom Controls**: Zoom in/out, fit to screen
-
+- **Right-Click Context Menu**: Right-click on individual objects or groups of objects in the diagram to get a list of object-specific actions.
+- **Mouse Controls**: Drag or click to select, hover to see details, right click for context menu, zoom in/out with shift-mousewheel, Pan the canvas with shift-drag.
+- **Keyboard Controls**: press "delete" while selecting one or more oects
+ 
 ### Component Types
 
 Available in the toolbar:
