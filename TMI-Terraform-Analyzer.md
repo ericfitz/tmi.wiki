@@ -18,7 +18,9 @@ This is a proof-of-concept tool that demonstrates how AI can enhance threat mode
 - **AI-Powered Analysis** - Leverages Claude Sonnet 4.5 to analyze infrastructure security
 - **Visual Diagrams** - Generates mermaid diagrams showing architecture and data flows
 - **Comprehensive Reports** - Creates detailed markdown reports with security observations
-- **TMI Integration** - Stores analysis results as notes in threat models for easy collaboration
+- **TMI Integration**
+    - Stores analysis results as notes in threat models for easy collaboration
+    - Generates and stores a TMI data flow diagram for more precise modeling
 
 ## Prerequisites
 
