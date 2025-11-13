@@ -4,50 +4,7 @@ This page will document TMI's integration with the Model Context Protocol (MCP) 
 
 ## Coming Soon
 
-The Model Context Protocol (MCP) integration is planned for a future release of TMI. This integration will enable AI assistants and LLM-powered tools to interact with TMI threat models through a standardized protocol.
-
-## Planned Capabilities
-
-### MCP Server
-
-TMI will provide an MCP server that exposes threat modeling capabilities:
-
-**Resources**:
-- Access threat models, diagrams, threats, and assets
-- Query threat model data with filters
-- Subscribe to threat model changes
-
-**Tools**:
-- Create and update threat models
-- Add threats and assets
-- Perform STRIDE analysis
-- Generate reports
-
-**Prompts**:
-- Threat identification assistance
-- Mitigation recommendations
-- Compliance checking
-- Security best practices
-
-### Use Cases
-
-**AI-Assisted Threat Modeling**:
-- AI assistants can query existing threat models
-- Generate threat suggestions based on diagrams
-- Recommend mitigations for identified threats
-- Check compliance against frameworks
-
-**Automated Security Analysis**:
-- LLMs can analyze system architectures
-- Identify potential security issues
-- Suggest threat model updates
-- Generate security documentation
-
-**Natural Language Interface**:
-- Users can interact with threat models using natural language
-- "Show me all critical threats in the production API model"
-- "What assets are exposed to internet traffic?"
-- "Generate a security report for this threat model"
+The Model Context Protocol (MCP) integration is planned for a future release of TMI. This integration will enable AI assistants and LLM-powered tools to interact with TMI threat models through a standardized protocol. We will also consider whether TMI needs to support the ability to invoke MCP servers.
 
 ## Implementation Status
 
@@ -55,7 +12,9 @@ TMI will provide an MCP server that exposes threat modeling capabilities:
 
 **Planned Timeline**: TBD
 
-**Tracking**: [GitHub Issue #XXX](https://github.com/ericfitz/tmi/issues) (to be created)
+**Tracking**:
+[GitHub Issue #69, TMI as an MCP server](https://github.com/ericfitz/tmi/issues/69)
+[GitHub Issue #70, TMI ability to use MCP servers](https://github.com/ericfitz/tmi/issues/70)
 
 ## Learn More About MCP
 
@@ -70,7 +29,7 @@ The Model Context Protocol is an open standard for connecting AI assistants to d
 
 Interested in MCP integration for TMI?
 
-1. **Share your use case**: Open a GitHub discussion describing how you would use MCP with TMI
+1. **Share your use case**: Open a GitHub discussion describing how you would use MCP with TMI, or add your comments to the issues above 
 2. **Contribute**: Help design and implement the MCP integration
 3. **Stay informed**: Watch the TMI repository for updates
 
@@ -82,7 +41,7 @@ Interested in MCP integration for TMI?
 
 While MCP integration is pending, you can integrate AI tools with TMI using:
 
-1. **REST API**: Use TMI's REST API to build custom AI integrations
+1. **REST API**: Use TMI's REST API to build custom AI integrations (example: [TMI-TF Terraform analyzer](https://github.com/ericfitz/tmi-tf))
    - See [[REST-API-Reference]] for API documentation
    - Use generated SDKs for your language
 
