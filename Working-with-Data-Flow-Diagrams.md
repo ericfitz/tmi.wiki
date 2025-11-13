@@ -139,6 +139,10 @@ TMI has the ability to embed components in other components, to unambiguously re
 1. **Select the "child" component** - the component that is embedded.
 2. **Drag the child component out of its parent.**  Ensure to drag it to an empty place on the graph, or you might accidentally embed it into a different component.
 
+### Embedding Note
+
+**Not all components can be embedded** - you cannot embed components into text boxes, and you cannot embed flows or embed into flows.  These would not make sense.
+
 ## Connecting Components
 
 ### Creating Data Flows
