@@ -13,8 +13,8 @@ The Model Context Protocol (MCP) integration is planned for a future release of 
 **Planned Timeline**: TBD
 
 **Tracking**:
-[GitHub Issue #69, TMI as an MCP server](https://github.com/ericfitz/tmi/issues/69)
-[GitHub Issue #70, TMI ability to use MCP servers](https://github.com/ericfitz/tmi/issues/70)
+- [GitHub Issue #69, TMI as an MCP server](https://github.com/ericfitz/tmi/issues/69)
+- [GitHub Issue #70, TMI ability to use MCP servers](https://github.com/ericfitz/tmi/issues/70)
 
 ## Learn More About MCP
 
