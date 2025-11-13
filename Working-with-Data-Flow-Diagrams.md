@@ -32,22 +32,13 @@ A DFD shows:
 3. Give it a descriptive name
 4. Start adding components
 
-### Diagram Types
-
-Consider creating different diagram types:
-
-- **Context Diagram**: High-level system overview
-- **Level 0**: Major system components
-- **Level 1+**: Detailed subsystem views
-- **Sequence Diagrams**: Time-based interactions (future feature)
-
 ## Component Types
 
 ### Process
 
 Represents a component that transforms or processes data.
 
-**Visual**: Rectangle
+**Visual**: Oval/Circle
 
 **Examples**:
 - Web Server
@@ -55,14 +46,9 @@ Represents a component that transforms or processes data.
 - Payment Processor
 - Data Transformer
 
-**Properties**:
-- Name: Identifies the process
-- Description: What it does
-- Type: Process type (if applicable)
-
 ### Data Store
 
-Represents where data is stored.
+Represents a system or component where data is stored.
 
 **Visual**: Parallel horizontal lines
 
@@ -72,28 +58,19 @@ Represents where data is stored.
 - Cache
 - Message Queue
 - Log Storage
+- Cloud Storage Bucket
 
-**Properties**:
-- Name: Store identifier
-- Description: What data is stored
-- Type: Storage type
+### Actor (official DFD term: "External Entity")
 
-### External Entity
+An actor is used to represents external users or systems.
 
-Represents external users or systems.
-
-**Visual**: Square/Rectangle
+**Visual**: Rectangle/Square
 
 **Examples**:
 - End Users
 - Third-party APIs
-- External Services
+- External services dependent on a system, or that the system depends on
 - Administrators
-
-**Properties**:
-- Name: Entity name
-- Description: What/who it represents
-- Type: User, System, Service
 
 ### Data Flow
 
@@ -107,11 +84,6 @@ Represents data moving between components.
 - File Transfer
 - Event Message
 
-**Properties**:
-- Label: What data flows
-- Direction: One-way or bidirectional
-- Protocol: HTTP, HTTPS, gRPC, etc.
-
 ### Trust Boundary
 
 Represents security or trust zone boundaries.
@@ -124,65 +96,96 @@ Represents security or trust zone boundaries.
 - Application tier to Data tier
 - Authenticated vs Unauthenticated
 
-**Properties**:
-- Name: Boundary identifier
-- Description: What the boundary separates
+### Text box
 
-## Adding Components
+Not an official DFD component.  Used to add descriptive text anywhere on the diagram.
 
-### Using the Toolbar
+**Visual**: Transparent/invisible rectangle with visible label
 
-1. **Select component type** from toolbar
-2. **Click on canvas** where you want to place it
-3. **Enter name** (double-click to edit)
-4. **Add properties** in the properties panel
+## Adding and Editing Components
 
-### Drag and Drop
+1. **Click the "Add <component type>" button in the toolbar** - a new component of the specified type will be added to the diagram.
+2. **Place the component** - while the component is selected, drag the component to the desired location on the diagram.
+3. **Size the component** - while the component is selected, use the drag handles at the corners to change the size of the component.
+4. **Label the component** - double click the component, or right click the component and select "Edit Text" from the context menu, to edit the component's label.  ***Pro tip: if you want to move the label inside a component, create a separate text box, and embed the text box in the component. Use the text box as the component's label, and optionally delete the text in the original label in the component.***
+5. **Delete a component** - while the component is selected, either click the delete button in the toolbar, or click the red "X" delete button in the selection tool in the component, or press the delete or backspace key.
+6. **Edit metadata** - using the "manage metadata" button in the toolbar, edit the metadata for the component to add structured detail about the component.
 
-Some implementations support:
-- Dragging from component palette
-- Dropping on canvas
-- Automatic connection
+### Be Specific With Labels and Metadata:
+
+**Good labels**:
+- "Web Application Server" (example metadata: {"key":"framework", "value":"nodejs"})
+- "User Data Store" (example metadata: {"key":"database-type", "value":"postgresql"})
+- "Log Collector" (example metadata: {"key":"agent", "value":"promtail", "key":"collector", "value":"grafana"})
+
+**Poor labels**:
+- "Server"
+- "Database"
+- "System"
+
+## Embedding Components
+
+TMI has the ability to embed components in other components, to unambiguously represent a "contains" relationship.  For example, if you drag a component into a trust boundary, the component will be embedded into that trust boundary.  The underlying representation of the diagram will indicate that the trust boundary is the "parent" of the component, and that the component is a "child" of the trust boundary.  This allows automated analysis to easily understand the relationship between components.
+
+### To Embed a Component in Another Component
+
+1. **Select the new "child" component.**  For example, if you want to embed a process in a security boundary, then select the process.
+2. **Drag the child component, into the component that you want to embed it into.**  In the example above, you would drag the process into the security boundary.
+3. **During the drag operation, the new "parent" component will display a bold orange boundary if it is the embedding target.  This will allow you to clearly discern which component you are embedding into.
+4. **Release the mouse button to end the drag and complete the embedding.**  TMI will adjust the properties of the underling components to reflect the new parent/child relationship, and will alter z-ordering (layering) so that the child component appears in front of the parent component, and will subtly alter the shading of the child component to be slightly darker to visually distinguish it from the parent and to show that it is embedded.
+
+### To Un-Embed a Component
+
+1. **Select the "child" component** - the component that is embedded.
+2. **Drag the child component out of its parent.**  Ensure to drag it to an empty place on the graph, or you might accidentally embed it into a different component.
 
 ## Connecting Components
 
 ### Creating Data Flows
 
-1. **Select the data flow tool**
-2. **Click on source component**
-3. **Click on destination component**
-4. **Label the flow** with data description
+1. **Hover over the source component** - the connection ports will appear on that component
+2. **Click and hold on the port that you want to connect from** - available ports on other components will appear
+3. **Without releasing the left mouse button, drag to the desired port on a destination component** - the arrow will follow the mouse
+4. **Release the mouse button to complete creation of the flow**
 
-### Flow Direction
+### Editing Data Flows
 
-- **One-way**: Single arrow
-- **Bidirectional**: Double arrow or two separate flows
-- **Multiple flows**: Create separate flow for each data type
+1. **Click on the data flow to select it**
+2. **To move an endpoint to a different port or component** drag either the source endpoint (a teal circle on the end of the flow without an arrowhead) or the destination endpoint (an orange circle on the end of the flow with the arrowhead) to a port on a desired component.
+3. **To re-shape or route a flow** click on any vertex (black circle) on the flow and drag it to a new location, or click on part of the flow without a vertex to create a new vertex, and drag it to a new location.  The flow will automatically adjust its path to pass through all vertices.  To delete a vertex, drag it onto another existing vertex.
 
 ### Labeling Flows
 
-Be specific about what data flows:
+You can select a flow by clicking it, and then right-click to access the context menu.  The context menu will have an item to edit the text of the flow label.  Additionally, the context menu has an item to associate the flow with a data typed asset from your threat model, if you have defined any.  Finally, flow cells themselves have metadata, and you can add metadata (key, value) pairs to add structured information to the flow.  This can make it easier for automated analysis tools to reason about your model.
+
+### Be Specific With Labels and Metadata:
 
 **Good labels**:
-- "Customer PII (name, email, address)"
-- "Authentication Token (JWT)"
-- "Credit Card Data (PAN, CVV)"
-- "Database Query (SQL)"
+- "OAuth User Identity" (example metadata: {"key":"claim", "value":"sub"})
+- "Authentication Token" (example metadata: {"key":"key":"type", "value":"JWT"})
+- "Payment Information" (example metadata: {"key":"payment-type", "value":"card", "key":"payment-data", "value":"card-number, exp-date, cvv"})
+- "Database Query" (example metadata: {"key":"language", "value":"SQL", "key":"database-type", "value":"postgresql"})
 
 **Poor labels**:
 - "Data"
 - "Request"
 - "Info"
 
+### Two Notes On Flows
+1. **Flows in TMI are unidirectional.**  This is intentional to aid automated directed graph analysis in future TMI tools and features.  If you need a bidirectional flow, either create a separate flow in the opposite direction, or select the flow and use the "Add Inverse Connection" tool in the right-click context menu in the flow to automatically create a flow in the opposite direction from the same ports, copying labels and metadata.
+2. **Flow labels can be moved.** If you carefully click on a flow's label, you can drag it to a new position relative to the flow.
+
 ## Trust Boundaries
 
 ### Why Trust Boundaries Matter
 
-Trust boundaries mark where:
+Trust boundaries are generally used to express the enforcement limits of security controls.  For example, an application might be expressed as a security boundary, because the application cannot enforce authorization policy on data outside the application; or a virtual cloud network might be expressed as a boundary, because security ACLs and groups cannot be used to limit access on data that has not entered, or that has already left, the network.
+
+Security boundaries can also be used to express:
 - Security context changes
-- Authentication is required
+- Authentication level changes
 - Data sensitivity changes
-- Threat landscape differs
+- Changes in threat landscape
 
 ### Common Trust Boundaries
 
@@ -190,13 +193,6 @@ Trust boundaries mark where:
 - **DMZ to Internal**: Semi-trusted to trusted
 - **Process isolation**: Between different security contexts
 - **Network segmentation**: Between network zones
-
-### Adding Trust Boundaries
-
-1. **Select boundary tool**
-2. **Draw boundary** around related components
-3. **Label the boundary**
-4. **Document what it represents**
 
 ## Best Practices
 
@@ -248,7 +244,6 @@ Trust boundaries mark where:
 
 - **Drag** selected component
 - **Arrow keys** for precise movement
-- **Snap to grid** (if enabled)
 
 ### Resizing Components
 
@@ -259,8 +254,9 @@ Trust boundaries mark where:
 ### Deleting Components
 
 - **Select** component
-- **Press Delete** key
-- Or **right-click** → Delete
+- **Press the Delete or Backspace key**
+- Or **click the red "X" delete tool in the selected component**
+- Or **click delete button in toolbar**
 
 ### Copying Components
 
@@ -276,90 +272,50 @@ Trust boundaries mark where:
 - Easy identification of affected components
 - Better understanding of threat context
 
-### Creating Links
+### Creating Linked Threats
 
 1. **Create or edit a threat**
 2. **Find "Linked Components" section**
 3. **Select diagram components** affected by threat
 4. **Save**
 
-### Visual Indicators
-
-Linked components may show:
-- Highlight or badge
-- Risk level indicator
-- Count of linked threats
-
-## Example Diagrams
-
-### Example 1: Simple Web Application
-
-```
-[User] --HTTPS--> [Web Server]
-                      |
-                  HTTP/DB
-                      ↓
-                 [Database]
-```
-
-Trust boundary: Between User and Web Server
-
-### Example 2: Microservices Architecture
-
-```
-[Mobile App] ────┐
-                 │
-[Web App] ───────┼──HTTPS──> [API Gateway] ──> [Auth Service]
-                 │                   │
-[Admin UI] ──────┘                   ├──> [User Service] ──> [User DB]
-                                     │
-                                     └──> [Order Service] ──> [Order DB]
-```
-
-Trust boundaries:
-- Internet to API Gateway
-- API Gateway to internal services
-
-### Example 3: Payment Processing
-
-```
-[Customer] --credit card--> [Web App] ════════════╗
-                                ║ Trust Boundary  ║
-    ╔═══════════════════════════╝                 ║
-    ║                                              ║
-    ║ [Payment Service] --tokenize--> [Tokenizer] ║
-    ║         |                                    ║
-    ║     process                                  ║
-    ║         ↓                                    ║
-    ║ [Payment Gateway] <--external-->             ║
-    ╚══════════════════════════════════════════════╝
-```
+***Note: if you select a component or flow, and create a threat from within the diagram editor using the "create threat" button, the threat will automatically be linked to the selected component in the current diagram.***
 
 ## Collaboration on Diagrams
 
 ### Real-Time Editing
 
 - Multiple users can edit simultaneously
-- See collaborator cursors
 - Changes appear immediately
 - Automatic conflict resolution
 
+### Presenter Mode
+
+Presenter mode, indicated by a podium icon, is a collaboration mode where one participant (the presenter) shares their cursor and selection with all participants.  It's designed to let the presenter point out aspects of the diagram.  While you're actively presenting, other participants will see your cursor on their graphs, and when you select or hover over components, other participants will see visual changes on their graph as if they moved their cursor to the same position.
+
+The host, who is the person who initiated the collaboration session, is the default presenter, but anyone can be assigned the presenter role in a session.  The current presenter always has a podium icon next to their name in the list of participants.
+
+If you are not the presenter, you can request to be the presenter by clicking the "Request Presenter" (raise hand) button.  The current presenter will be asked if they want to transfer presenter mode to you.
+
+If you are the host, you can also take back presenter mode at any time from the participants list.
+
+If you are the presenter, you will see the podium icon in your collaboration toolbar instead of the raise hand icon.  Clicking the podium button toggles presenter mode; when presenter mode is active the podium will be highlighted in green.  Click the podium icon again to toggle presenter mode off; your cursor location will no longer be broadcasting to participants.  As a best practice, you should only run with presenter mode on while you are actively presenting.
+
 ### Collaboration Best Practices
 
-- **Communicate**: Let others know before major changes
-- **Small changes**: Make incremental updates
-- **Review together**: Use for design sessions
-- **Save often**: Though auto-save handles this
+- **Review together**: Use for design sessions - you can use TMI as a virtual whiteboard
+- **Communicate**: Let others know if you're going to make a change
+- **Slow down**: Changes take a small time to go to the server, be stored, be propagated to all participants, and be drawn on participants screens
+- **One at a time**: If multiple people make changes at the same time, the server will calculate the diagram state first-in-first-out, but that means that you might be surprised at the outcome if you and another person made conflicting changes - somebody's change will be over-written
 
 ## Exporting Diagrams
 
-### Export Formats (Future Features)
+### Export Formats
 
 Potential export options:
 - PNG image
 - SVG vector
 - PDF document
-- JSON data
 
 ### Embedding in Documentation
 
@@ -372,8 +328,8 @@ Potential export options:
 ### Focus on Data
 
 - Emphasize data flows over implementation details
-- Show what data moves, not how
-- Include data classification/sensitivity
+- Show what data moves, not how - use metadata to describe the communication channel for later analysis
+- Associate flows with a data asset, or use metadata to capture data classification & sensitivity
 
 ### Identify Assets
 
