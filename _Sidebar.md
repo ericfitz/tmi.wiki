@@ -58,6 +58,7 @@
 - [API Overview](API-Overview)
 - [REST API Reference](REST-API-Reference)
 - [WebSocket API Reference](WebSocket-API-Reference)
+- [API Rate Limiting](API-Rate-Limiting)
 - [API Workflows](API-Workflows)
 
 ## Reference

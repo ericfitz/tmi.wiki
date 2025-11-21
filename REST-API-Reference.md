@@ -29,6 +29,19 @@ The complete API specification is available in OpenAPI 3.0.3 format:
 
 **API Prefix**: `/api/v1` (coming soon, currently endpoints at root)
 
+## Rate Limiting
+
+All API endpoints are subject to rate limiting to ensure fair usage and system stability. TMI implements a four-tier rate limiting strategy:
+
+- **Public Discovery**: 10 requests/minute (IP-based)
+- **Auth Flows**: Multi-scope limits (session, IP, user identifier)
+- **Resource Operations**: 100 requests/minute per user (configurable)
+- **Webhooks**: Multiple limits including subscriptions and events (configurable)
+
+When rate limited, the API returns **429 Too Many Requests** with `X-RateLimit-*` and `Retry-After` headers.
+
+**See**: [[API-Rate-Limiting]] for complete rate limiting documentation including client integration examples.
+
 ## Endpoint Categories
 
 ### Core Resources

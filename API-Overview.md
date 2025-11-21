@@ -161,44 +161,48 @@ TMI uses OAuth/JWT for all authentication. Long-lived API keys may be added in a
 
 ## Rate Limiting
 
-### General API Rate Limits
+TMI implements a comprehensive tiered rate limiting strategy to protect the API and ensure fair resource allocation.
 
-**Current Status**: No global rate limits implemented
+### Rate Limiting Strategy
 
-**Planned**:
-- Per-user request limits
-- Per-endpoint throttling
-- Burst allowances
+TMI uses a **four-tier rate limiting approach**:
 
-### Webhook Rate Limits
+1. **Public Discovery** (IP-based, 10 req/min) - Unauthenticated metadata endpoints
+2. **Auth Flows** (Multi-scope) - OAuth/SAML with session, IP, and user identifier tracking
+3. **Resource Operations** (User-based, 100 req/min, configurable) - Authenticated API endpoints
+4. **Webhooks** (User-based, multiple limits, configurable) - Webhook subscriptions and events
 
-Rate limits apply to webhook subscriptions:
+### Key Features
 
-**Default Quotas (Per Owner)**:
-- Max subscriptions: 10 active
-- Subscription creation: 5 requests/minute, 100 requests/day
-- Event publication: 100 events/minute
+- **Multi-scope limiting** prevents credential stuffing and DoS attacks on auth endpoints
+- **Per-user configurable quotas** support VIP users and integrations
+- **Database-backed quota storage** for webhook and resource operation limits
+- **Standard rate limit headers** (`X-RateLimit-Limit`, `X-RateLimit-Remaining`, `Retry-After`)
+- **Graceful degradation** when Redis is unavailable
 
-**Custom Quotas**: Administrators can configure per-user quotas
+### Rate Limit Response
 
-**Rate Limit Response** (429 Too Many Requests):
+When rate limited, the API returns 429 with retry information:
+
 ```json
 {
-  "error": "rate_limit_exceeded",
-  "message": "Maximum of 5 subscription requests per minute exceeded",
-  "retry_after": 42
+  "code": "rate_limit_exceeded",
+  "message": "Rate limit exceeded: 100 requests per minute. Retry after 45 seconds.",
+  "details": {
+    "limit": 100,
+    "window": "minute",
+    "retry_after": 45
+  }
 }
 ```
 
-### Addon Rate Limits
+### Implementation Status
 
-Rate limits for addon invocations:
+- ✅ Webhook rate limiting fully implemented (not yet integrated)
+- ❌ General API rate limiting specified but not implemented
+- ❌ Admin API for quota management planned
 
-**Default Quotas (Per User)**:
-- Active invocations: 1 concurrent
-- Hourly invocations: 10 per hour
-
-**See**: [[Addon-System]] for details on addon quotas.
+**See**: [[API-Rate-Limiting]] for comprehensive rate limiting documentation including client integration examples, multi-scope enforcement details, and database schema.
 
 ## Versioning
 

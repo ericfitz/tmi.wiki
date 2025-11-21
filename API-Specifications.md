@@ -75,6 +75,23 @@ See [[Setting-Up-Authentication]] and the [Authorization Reference](https://gith
 - Permission resolution logic
 - Pseudo-groups (e.g., "everyone")
 
+## Rate Limiting
+
+TMI implements a comprehensive tiered rate limiting strategy with four tiers:
+
+1. **Public Discovery** - IP-based limits for metadata endpoints
+2. **Auth Flows** - Multi-scope limits (session, IP, user identifier) for OAuth/SAML
+3. **Resource Operations** - User-based configurable limits for API endpoints
+4. **Webhooks** - Database-backed quotas for webhook subscriptions
+
+The OpenAPI specification includes `x-rate-limit` extensions documenting rate limits for all endpoints. See [[API-Rate-Limiting]] for:
+
+- Detailed tier definitions and limits
+- Multi-scope enforcement mechanisms
+- Client integration best practices with code examples
+- Database schema for configurable quotas
+- Implementation roadmap and status
+
 ## API Integration Guides
 
 For practical guidance on using the APIs:
