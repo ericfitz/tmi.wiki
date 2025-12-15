@@ -35,6 +35,8 @@ See the [operator webhook configuration guide](https://github.com/ericfitz/tmi/b
 
 ## Quick Start
 
+There is an example webhook application, written in Python and designed to be hosted in AWS Lambda, available [here](https://github.com/ericfitz/tmi-webhook-example) that you can clone/fork and use as a basis to implement your own webhook applications.
+
 ### 1. Create a Webhook Endpoint
 
 Your endpoint must accept POST requests and respond with 200 OK:
@@ -463,7 +465,7 @@ See [[REST-API-Reference]] for complete API documentation.
 
 ### Security
 
-1. **HTTPS Only**: Never expose HTTP endpoints
+1. **HTTPS Only**: Never expose HTTP endpoints (TMI will only accept https endpoints when not in development mode)
 
 2. **Strong Secrets**: Use strong, random secrets (min 32 characters)
    ```bash
