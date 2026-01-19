@@ -35,33 +35,37 @@ cat security-reports/security-summary.md
 #### Building Secure Containers
 
 ```bash
-# Build containers with security patches
-make containers-secure-build
+# Build individual containers (faster for iterative development)
+make build-container-db      # PostgreSQL container only
+make build-container-redis   # Redis container only
+make build-container-tmi     # TMI server container only
 
-# Build specific secure container
-./scripts/build-secure-containers.sh postgresql
+# Build all containers
+make build-containers
 
-# Start development with secure containers
-make containers-secure-dev
-
-# Full security workflow
-make containers-secure
+# Full security workflow with reports
+make build-containers-all
 ```
 
-### Enhanced Dockerfiles
+### Chainguard Base Images
 
-TMI provides security-hardened Dockerfiles:
+TMI uses [Chainguard](https://chainguard.dev/) container images for enhanced security:
 
-- **`Dockerfile.postgres.secure`** - PostgreSQL with patches
-- **`Dockerfile.redis.secure`** - Redis with security updates
-- **`Dockerfile.dev.secure`** - Application with hardening
+| Container | Base Image | Purpose |
+|-----------|------------|---------|
+| TMI Server | `cgr.dev/chainguard/static:latest` | Minimal runtime for static Go binary |
+| PostgreSQL | `cgr.dev/chainguard/postgres:latest` | Secure PostgreSQL database |
+| Redis | Chainguard-based | Secure Redis cache |
 
 **Security improvements**:
-- Automated vulnerability patching
-- Non-root user execution
-- Minimal attack surface
-- Security metadata labels
-- Enhanced logging
+- Chainguard images with significantly fewer CVEs than traditional bases
+- Static binaries built with `CGO_ENABLED=0`
+- Non-root user execution (`nonroot:nonroot`)
+- No shell, package manager, or unnecessary tools in runtime
+- Daily security updates from Chainguard
+- ~57MB total image size for TMI server
+
+**Note**: Container builds exclude Oracle database support (requires CGO). For Oracle, build locally with `go build -tags oracle`.
 
 ### Vulnerability Scanning
 
@@ -648,10 +652,10 @@ heroku config:set JWT_SECRET=$NEW_JWT_SECRET --app tmi-production
 **Response**:
 ```bash
 # 1. Scan all images
-make containers-security-scan
+make scan-containers
 
-# 2. Build patched containers
-make containers-secure-build
+# 2. Rebuild containers with latest Chainguard base images
+make build-containers
 
 # 3. Test in staging
 docker-compose -f docker-compose.staging.yml up -d

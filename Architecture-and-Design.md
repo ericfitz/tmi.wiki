@@ -646,13 +646,15 @@ ws://localhost:8080/threat_models/{tm_id}/diagrams/{diagram_id}/ws?token={jwt}
 
 ### Container Security
 
-**Distroless Base Images**: Minimal attack surface
+**Chainguard Base Images**: TMI uses [Chainguard](https://chainguard.dev/) images for minimal attack surface with daily security updates
 
-**Non-root Execution**: Containers run as non-privileged users
+**Non-root Execution**: All containers run as `nonroot:nonroot` by default
 
 **Security Scanning**: Regular vulnerability scanning with Docker Scout
 
-**Minimal Dependencies**: Only essential packages included
+**Static Binaries**: Built with `CGO_ENABLED=0` for no runtime dependencies
+
+**Minimal Attack Surface**: No shell, package manager, or unnecessary tools in runtime images (~57MB total)
 
 ## Scalability Architecture
 
@@ -690,13 +692,19 @@ ws://localhost:8080/threat_models/{tm_id}/diagrams/{diagram_id}/ws?token={jwt}
 
 ### Container Strategy
 
-**Docker Images**: Multi-stage builds with distroless runtime
+**Docker Images**: Multi-stage builds with Chainguard base images
+- Builder: `cgr.dev/chainguard/go:latest` for secure Go compilation
+- Runtime: `cgr.dev/chainguard/static:latest` for minimal attack surface (~57MB)
 
-**Security Hardening**: Non-root execution and minimal attack surface
+**Static Binaries**: Built with `CGO_ENABLED=0` for maximum portability
+
+**Security Hardening**: Non-root execution (`nonroot:nonroot`), no shell in runtime
 
 **Configuration Management**: Environment-based configuration
 
 **Health Checks**: Comprehensive health check endpoints
+
+**Database Support**: Container builds support PostgreSQL, MySQL, SQLServer, SQLite (Oracle excluded due to CGO requirement)
 
 ### Orchestration
 

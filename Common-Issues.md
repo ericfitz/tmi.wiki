@@ -767,8 +767,13 @@ make db-reset
 # Clear Redis cache
 redis-cli FLUSHDB
 
-# Rebuild containers
-make containers-build
+# Rebuild containers (uses Chainguard base images)
+make build-containers
+
+# Or rebuild individual containers
+make build-container-tmi     # TMI server only
+make build-container-db      # PostgreSQL only
+make build-container-redis   # Redis only
 
 # Run migrations
 ./bin/migrate up

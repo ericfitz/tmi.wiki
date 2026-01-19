@@ -67,13 +67,18 @@ TMI includes automated container vulnerability scanning using Docker Scout:
 
 ```bash
 # Scan containers for vulnerabilities
-make containers-security-scan
+make scan-containers
 
-# Build secure containers with patches
-make containers-secure-build
+# Build containers (uses Chainguard base images)
+make build-containers
+
+# Build individual containers for faster iteration
+make build-container-db      # PostgreSQL only
+make build-container-redis   # Redis only
+make build-container-tmi     # TMI server only
 
 # Generate security report
-make containers-security-report
+make report-containers
 ```
 
 ### Security Thresholds
@@ -83,13 +88,22 @@ Default vulnerability limits (configurable):
 - High CVEs: 3 allowed (warning)
 - Medium CVEs: 10 allowed (informational)
 
+### Chainguard Base Images
+
+TMI uses [Chainguard](https://chainguard.dev/) images for enhanced container security:
+
+- **Builder**: `cgr.dev/chainguard/go:latest` - Secure Go build environment
+- **Runtime**: `cgr.dev/chainguard/static:latest` - Minimal static runtime (~57MB)
+- **PostgreSQL**: `cgr.dev/chainguard/postgres:latest` - Secure database
+
 ### Container Hardening
 
-- Run containers as non-root users
-- Remove unnecessary packages and tools
-- Use minimal base images when possible
-- Enable security labels and logging
-- Implement resource limits
+- Chainguard base images with minimal CVEs and daily updates
+- Static binaries built with `CGO_ENABLED=0`
+- All containers run as `nonroot:nonroot` by default
+- No shell, package manager, or unnecessary tools in runtime
+- Security labels and logging enabled
+- Resource limits implemented
 
 See [Container Security Guide](https://github.com/ericfitz/tmi/blob/master/docs/operator/deployment/container-security.md) for detailed procedures.
 
