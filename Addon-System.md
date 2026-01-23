@@ -182,17 +182,38 @@ GET /invocations?addon_id={addon_id}
 ### Rate Limits
 
 **Default quotas per user**:
-- **Active invocations**: 1 concurrent (pending or in_progress)
+- **Active invocations**: 3 concurrent (pending or in_progress)
 - **Hourly rate**: 10 invocations per hour
 
 **Rate limit error** (429 Too Many Requests):
+
+When you exceed the active invocation limit, the response includes details about blocking invocations:
 ```json
 {
   "error": "rate_limit_exceeded",
-  "message": "Maximum of 10 invocations per hour exceeded",
-  "retry_after": 1234
+  "error_description": "Active invocation limit reached: 3/3 concurrent invocations.",
+  "details": {
+    "context": {
+      "limit": 3,
+      "current": 3,
+      "retry_after": 542,
+      "blocking_invocations": [
+        {
+          "invocation_id": "abc-123",
+          "addon_id": "def-456",
+          "status": "in_progress",
+          "created_at": "2025-01-15T12:00:00Z",
+          "expires_at": "2025-01-15T12:15:00Z",
+          "seconds_remaining": 542
+        }
+      ]
+    },
+    "suggestion": "Wait for an existing invocation to complete, or retry after 542 seconds when the oldest will timeout."
+  }
 }
 ```
+
+The response also includes a `Retry-After` HTTP header with the recommended wait time in seconds.
 
 Contact your administrator if you need higher limits.
 
@@ -359,7 +380,37 @@ Your webhook service must:
 2. **Verify HMAC signatures** for security
 3. **Respond with 200 OK within 30 seconds**
 4. **Process asynchronously** (don't block response)
-5. **Call back with status updates**
+5. **Choose a callback mode** (auto-complete or async callbacks)
+
+### Callback Modes
+
+TMI supports two callback modes, controlled by the `X-TMI-Callback` response header:
+
+**Auto-Complete Mode (Default)**
+
+When your webhook returns a 2xx response without the `X-TMI-Callback` header, TMI automatically marks the invocation as `completed`. Use this when:
+- Your webhook handles work synchronously
+- You don't need to report progress
+- The invocation is "fire and forget"
+
+```python
+# Auto-complete mode - invocation marked complete immediately
+return '', 200
+```
+
+**Async Callback Mode**
+
+When your webhook returns `X-TMI-Callback: async`, TMI marks the invocation as `in_progress` and expects callbacks. Use this when:
+- Processing takes significant time
+- You want to report progress percentages
+- You need to report success/failure after processing
+
+```python
+# Async mode - you must call back with status updates
+return '', 200, {'X-TMI-Callback': 'async'}
+```
+
+**Important:** If using async mode without calling back, the invocation times out after 15 minutes and is marked `failed`.
 
 ### Receiving Invocations
 

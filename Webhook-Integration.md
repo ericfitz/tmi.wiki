@@ -318,6 +318,15 @@ X-Webhook-Signature: sha256=5d41402abc4b2a76b9719d911017c592
 User-Agent: TMI-Webhook/1.0
 ```
 
+### Response Headers for Addon Invocations
+
+When your webhook handles addon invocations (`X-Webhook-Event: addon.invoked`), you can control how TMI processes the completion status using the `X-TMI-Callback` response header:
+
+- **No header or any value except `async`**: TMI auto-completes the invocation as `completed`
+- **`X-TMI-Callback: async`**: TMI marks invocation as `in_progress`, expecting your service to call back with status updates
+
+See [[Addon-System#callback-modes]] for detailed documentation on callback modes.
+
 ## Delivery Guarantees
 
 ### Retry Logic
