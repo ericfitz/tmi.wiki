@@ -423,6 +423,8 @@ Identified security risk or vulnerability.
 
 ### Role-Based Access Control (RBAC)
 
+<!-- Migrated from: docs/reference/architecture/AUTHORIZATION.md on 2025-01-24 -->
+
 #### Roles
 
 **Owner**:
@@ -433,28 +435,105 @@ Identified security risk or vulnerability.
 
 **Writer**:
 - Can read and modify resource
-- Cannot change owner or authorization
+- Cannot change owner or authorization fields
 - Cannot delete the resource
 
 **Reader**:
 - Read-only access
-- Cannot modify anything
+- Cannot modify anything or delete the resource
 
-#### Authorization Rules
+#### Complete Authorization Rules
 
-1. **Authorized User Create**: Any authenticated user may create new objects
+1. **Authorized User Create**: Any authenticated user may create a new empty object.
 
-2. **Owner Field Precedence**: User in "owner" field gets owner permissions regardless of authorization list
+2. **Owner Role Permissions**: Users with the owner role can read any field and write to any mutable field in the object, and may delete the object.
 
-3. **Role Precedence**: owner > writer > reader
+3. **Writer Role Permissions**: Users with the writer role can read any field and write to any mutable field EXCEPT the owner and authorization fields. Writers may not delete the object.
 
-4. **Owner Transfer Protection**: When owner changes, original owner automatically added to authorization with owner role
+4. **Reader Role Permissions**: Users with the reader role can only read fields but cannot modify anything or delete the object.
 
-5. **Pseudo-Group "everyone"**: Special group granting access to all authenticated users
+5. **Owner Field Precedence**: The user listed in the "owner" field automatically gets owner role permissions, regardless of what appears in the authorization field. If the same user appears in both the owner field and authorization list, the owner field takes absolute precedence and they receive owner permissions.
+
+6. **Owner Transfer Protection**: When an owner changes the owner field to a different username, the handler automatically adds the original owner as a subject in the authorization field with "owner" role. This prevents owners from losing access when transferring ownership.
+
+7. **Subject Duplication Validation**: Input validation prevents duplicate subjects in the authorization field to maintain data integrity. Requests containing duplicate subjects will be rejected as invalid.
+
+8. **Permission Resolution for Multiple Roles**: If a user appears multiple times in the authorization field with different roles, the system grants the highest role (owner > writer > reader). However, input validation should prevent this scenario.
+
+9. **Role Updates**: If a patch request for the authorization field includes a subject that already exists in the authorization field, the new role value will overwrite the existing role for that subject.
+
+10. **Role Precedence**: Owner > Writer > Reader.
+
+11. **Canonical Order**: There is no canonical ordering to entries in authorization; authorization checks do not short-circuit on the first match for a user. If the requesting user is not the owner, then all authorization entries are considered in the authorization decision.
+
+12. **Pseudo-Group "everyone"**: The special group "everyone" grants access to all authenticated users regardless of their identity provider (IdP) or actual group memberships. When an authorization entry has `subject_type: "group"` and `subject: "everyone"`, any authenticated user receives the specified role. The IdP field is ignored for the "everyone" pseudo-group.
+
+#### Permission Resolution Logic
+
+The system uses the following logic to determine a user's effective permissions:
+
+**Owner Check First**: If the user matches the value in the "owner" field, they receive owner-level permissions regardless of any authorization list entries.
+
+**Authorization List Check**: If the user is not the owner, the system checks the authorization list for their permissions. All entries in authorization are checked in accordance with rule 11.
+
+**Multiple Role Resolution**: If a user appears multiple times in the authorization list with different roles (which should be prevented by input validation), the system grants the highest role.
+
+**Owner-Subject Duplication**: The system gracefully handles cases where the owner also appears in the authorization list:
+- Owner in auth list with lower role: Owner field wins
+- Owner in auth list with equal role: Both provide same permissions
+- Supports ownership transitions: Allows scenarios for safe ownership transfers with no unowned intermediate state
+
+#### Authorization Checking
+
+1. Authorization checking is primarily performed by middleware. The middleware allows creates for authorized users (rule 1), and for requests involving a specific object, the middleware retrieves the Owner and Authorization fields from the server, and implements rules 2, 3, 4, 5, 8 and 11.
+
+2. Rules 6, 7, and 9 are implemented in the handler, since they require reading the entire request.
+
+#### Pseudo-Groups
+
+##### The "everyone" Pseudo-Group
+
+The "everyone" pseudo-group is a cross-IdP group that matches all authenticated users:
+
+- **Subject Value**: `"everyone"`
+- **Subject Type**: `"group"`
+- **IdP Requirement**: None (the IdP field is ignored for pseudo-groups)
+- **Behavior**: Any authenticated user automatically matches this group, regardless of:
+  - Their identity provider (e.g., tmi, Google, SAML)
+  - Their actual group memberships from the IdP
+  - Their email domain or other user attributes
 
 #### Permission Examples
 
-**Public Read, Restricted Write**:
+**Public Read Access**:
+```json
+{
+  "owner": "admin@example.com",
+  "authorization": [
+    {
+      "subject": "everyone",
+      "subject_type": "group",
+      "role": "reader"
+    }
+  ]
+}
+```
+
+**Public Write Access**:
+```json
+{
+  "owner": "admin@example.com",
+  "authorization": [
+    {
+      "subject": "everyone",
+      "subject_type": "group",
+      "role": "writer"
+    }
+  ]
+}
+```
+
+**Mixed Authorization (everyone + specific grants)**:
 ```json
 {
   "owner": "admin@example.com",
@@ -465,14 +544,31 @@ Identified security risk or vulnerability.
       "role": "reader"
     },
     {
-      "subject": "security-team",
+      "subject": "editors-team",
       "subject_type": "group",
       "idp": "google",
+      "role": "writer"
+    },
+    {
+      "subject": "reviewer@example.com",
+      "subject_type": "user",
       "role": "writer"
     }
   ]
 }
 ```
+
+In this example:
+- All authenticated users can read (via "everyone")
+- Members of the "editors-team" group from Google can write
+- The user "reviewer@example.com" can write
+- The owner "admin@example.com" has full control
+
+**Role Precedence with Pseudo-Groups**:
+
+When a user matches multiple authorization entries (including "everyone"), the highest role wins:
+- `alice@example.com` with explicit owner role receives **owner** permissions
+- All other authenticated users receive **reader** permissions (via "everyone")
 
 **Team Collaboration**:
 ```json
@@ -497,11 +593,13 @@ Identified security risk or vulnerability.
 
 Certain fields are server-controlled and cannot be modified by users:
 
-1. **ID** (UUID) - Generated at creation, never changes
-2. **created_at** - Set at creation time
-3. **modified_at** - Updated on each modification
+1. **ID** (UUID) - Generated by the server at object creation time and never changed thereafter
+2. **created_at** - Set by the server to the current system time at object creation, represented in UTC in RFC 3339 format
+3. **modified_at** - Set by the server to the current system time at object mutation, represented in UTC in RFC 3339 format
 4. **created_by** - Set at creation (from JWT)
 5. **Count fields** - Calculated from database (diagram_count, threat_count, etc.)
+
+Attempts by users to change created_at or modified_at values are rejected.
 
 ## Collaboration Architecture
 

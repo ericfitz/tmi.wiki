@@ -33,7 +33,7 @@ TMI implements three permission levels per object:
 3. Use the "everyone" pseudo-group to grant access to all authenticated users
 4. Regular users cannot change authorization or ownership (only owner can)
 
-For detailed rules, see the [Authorization Reference](https://github.com/ericfitz/tmi/blob/master/docs/reference/architecture/AUTHORIZATION.md).
+For detailed rules, see the [Architecture and Design](Architecture-and-Design) wiki page (RBAC section).
 
 ### Pseudo-Groups
 
@@ -259,7 +259,7 @@ If you discover a security vulnerability:
 - [[Setting-Up-Authentication]] - OAuth setup
 - [Container Security Guide](https://github.com/ericfitz/tmi/blob/master/docs/operator/deployment/container-security.md) - Detailed container security
 - [Deployment Guide](https://github.com/ericfitz/tmi/blob/master/docs/operator/deployment/deployment-guide.md) - Production deployment
-- [Authorization Reference](https://github.com/ericfitz/tmi/blob/master/docs/reference/architecture/AUTHORIZATION.md) - Permission model
+- [[Architecture-and-Design]] - Permission model (RBAC section)
 
 ## Additional Resources
 
