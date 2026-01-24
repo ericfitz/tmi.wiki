@@ -4,9 +4,23 @@ This guide covers setting up PostgreSQL and Redis for TMI deployment.
 
 ## Overview
 
-TMI requires two database systems:
-- **PostgreSQL**: Primary data storage for threat models, users, and persistent data
+TMI requires two systems for data storage:
+- **Primary Database**: PostgreSQL (default) or Oracle Autonomous Database (ADB)
 - **Redis**: Session storage, caching, and real-time collaboration coordination
+
+The primary database stores threat models, users, and persistent data. TMI supports both PostgreSQL and Oracle ADB as backend databases, allowing deployment flexibility based on your infrastructure.
+
+## Database Selection
+
+| Feature | PostgreSQL | Oracle ADB |
+|---------|------------|------------|
+| **Best For** | Most deployments | Enterprise Oracle environments |
+| **Setup Complexity** | Simple | Moderate (requires wallet, Instant Client) |
+| **Real-time Notifications** | Native LISTEN/NOTIFY | Polling-based |
+| **Local Development** | Docker container | OCI cloud or on-premises |
+| **Environment Variable** | `DATABASE_TYPE=postgres` | `DATABASE_TYPE=oracle` |
+
+See [Oracle ADB Configuration](#oracle-autonomous-database-setup) below for Oracle-specific setup instructions.
 
 ## Architecture
 
@@ -832,6 +846,103 @@ redis-cli -a password info memory
 # Clear cache if needed (DANGEROUS in production!)
 redis-cli -a password --scan --pattern "cache:*" | xargs redis-cli -a password DEL
 ```
+
+## Oracle Autonomous Database Setup
+
+TMI supports Oracle Autonomous Database (ADB) as an alternative to PostgreSQL. This is useful for enterprise environments with existing Oracle infrastructure.
+
+### Prerequisites
+
+1. **Oracle ADB 21c or later** - Required for native JSON datatype support
+2. **Oracle Instant Client** - Required for the godror driver
+3. **Wallet credentials** - Downloaded from Oracle Cloud Console
+
+### Installing Oracle Instant Client
+
+#### macOS (Homebrew)
+
+```bash
+brew tap InstantClientTap/instantclient
+brew install instantclient-basic
+brew install instantclient-sdk
+```
+
+#### Linux (RPM-based)
+
+```bash
+sudo yum install oracle-instantclient-basic
+sudo yum install oracle-instantclient-devel
+```
+
+#### Linux (Debian-based)
+
+```bash
+sudo dpkg -i oracle-instantclient-basic_*.deb
+sudo dpkg -i oracle-instantclient-devel_*.deb
+export LD_LIBRARY_PATH=/usr/lib/oracle/21/client64/lib:$LD_LIBRARY_PATH
+```
+
+### Downloading the Wallet
+
+1. Log in to Oracle Cloud Console
+2. Navigate to your Autonomous Database instance
+3. Click **DB Connection**
+4. Download the **Instance Wallet**
+5. Extract to a secure location (e.g., `/opt/oracle/wallet`)
+
+### Oracle Environment Variables
+
+```bash
+DATABASE_TYPE=oracle
+ORACLE_USER=your_db_user
+ORACLE_PASSWORD=your_db_password
+ORACLE_CONNECT_STRING=tmi_high  # TNS alias from tnsnames.ora
+ORACLE_WALLET_LOCATION=/opt/oracle/wallet
+TNS_ADMIN=/opt/oracle/wallet
+```
+
+### Oracle Configuration File
+
+```yaml
+database:
+  type: oracle
+  oracle:
+    user: ${ORACLE_USER}
+    password: ${ORACLE_PASSWORD}
+    connect_string: ${ORACLE_CONNECT_STRING}
+    wallet_location: ${ORACLE_WALLET_LOCATION}
+  redis:
+    host: localhost
+    port: "6379"
+```
+
+### Oracle Notification System
+
+Since Oracle doesn't support PostgreSQL's LISTEN/NOTIFY, TMI uses a polling-based notification system:
+
+- Notifications are written to a `notification_queue` table
+- Background process polls for new notifications (default: 1 second interval)
+- Processed notifications are cleaned up after 1 hour
+
+### Oracle TNS Alias Selection
+
+| Alias | Use Case |
+|-------|----------|
+| `_high` | Highest priority, parallel queries enabled |
+| `_medium` | Standard priority |
+| `_low` | Background/batch processing |
+| `_tp` | Transaction processing (recommended for TMI) |
+
+### Oracle Troubleshooting
+
+| Error | Solution |
+|-------|----------|
+| ORA-12154: TNS could not resolve | Verify TNS_ADMIN points to wallet directory |
+| ORA-28759: failure to open file | Check ORACLE_WALLET_LOCATION and file permissions |
+| ORA-01017: invalid username/password | Verify ORACLE_USER and ORACLE_PASSWORD |
+| Connection timeout | Check firewall allows port 1522 outbound |
+
+<!-- Migrated from: docs/operator/oracle-adb-configuration.md on 2025-01-24 -->
 
 ## Next Steps
 

@@ -363,3 +363,13 @@ Monitoring Stack
 - [Database Setup](Database-Setup)
 - [Security Best Practices](Security-Best-Practices)
 - [Configuration Reference](Configuration-Reference)
+
+## Detailed Guides (GitHub Repository)
+
+For in-depth technical documentation, see these guides in the source repository:
+
+- [Container Security Guide](https://github.com/ericfitz/tmi/blob/main/docs/operator/deployment/container-security.md) - Chainguard images, Docker Scout integration, vulnerability scanning
+- [Deployment Guide](https://github.com/ericfitz/tmi/blob/main/docs/operator/deployment/deployment-guide.md) - Complete production deployment procedures
+- [PostgreSQL Operations](https://github.com/ericfitz/tmi/blob/main/docs/operator/database/postgresql-operations.md) - Database setup, migrations, and maintenance
+
+<!-- Migrated from: docs/operator/deployment/README.md on 2025-01-24 -->

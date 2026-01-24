@@ -1,8 +1,10 @@
 # API Rate Limiting
 
-**Version:** 1.0.0
-**Last Updated:** 2025-11-21
-**Status:** Specification (Implementation Pending)
+<!-- Migrated from: docs/reference/apis/rate-limiting-specification.md on 2025-01-24 -->
+
+**Version:** 2.0.0
+**Last Updated:** 2025-01-24
+**Status:** Fully Implemented
 
 ## Overview
 
@@ -16,16 +18,17 @@ This document provides comprehensive details about the rate limiting strategy do
 2. [Tier Definitions](#tier-definitions)
 3. [Multi-Scope Rate Limiting](#multi-scope-rate-limiting)
 4. [Configurable Quotas](#configurable-quotas)
-5. [Rate Limit Headers](#rate-limit-headers)
-6. [Client Integration](#client-integration)
-7. [Database Schema](#database-schema)
-8. [Implementation Notes](#implementation-notes)
+5. [Quota Caching](#quota-caching)
+6. [Rate Limit Headers](#rate-limit-headers)
+7. [Client Integration](#client-integration)
+8. [Database Schema](#database-schema)
+9. [Implementation Notes](#implementation-notes)
 
 ---
 
 ## Rate Limiting Strategy
 
-TMI uses a **tiered rate limiting approach** with four distinct tiers:
+TMI uses a **tiered rate limiting approach** with five distinct tiers:
 
 | Tier | Name | Scope | Configurable | Endpoint Count |
 |------|------|-------|--------------|----------------|
@@ -33,6 +36,7 @@ TMI uses a **tiered rate limiting approach** with four distinct tiers:
 | 2 | Auth Flows | Multi-scope | No | 9 |
 | 3 | Resource Operations | User | Yes | 112 |
 | 4 | Webhooks | User | Yes | 7 |
+| 5 | Addon Invocations | User | Yes (DB) | 3 |
 
 ### Design Principles
 
@@ -132,11 +136,11 @@ Auth flow endpoints use **three concurrent rate limit scopes**:
 
 | Scenario | Session Limit | IP Limit | User Limit | Result |
 |----------|---------------|----------|------------|--------|
-| Single user, normal login | 1/min | 1/min | 1/hour | ✅ Allowed |
-| User refreshing page rapidly | 6/min | 6/min | 6/hour | ❌ Blocked (session limit) |
-| Corporate office (100 users) | 1/min each | 100/min total | 1/hour each | ✅ Allowed |
-| Attacker trying alice@example.com | 5/min | 5/min | 11/hour | ❌ Blocked (user limit) |
-| Distributed botnet | Varies | Varies | 11/hour per user | ❌ Blocked (user limit) |
+| Single user, normal login | 1/min | 1/min | 1/hour | Allowed |
+| User refreshing page rapidly | 6/min | 6/min | 6/hour | Blocked (session limit) |
+| Corporate office (100 users) | 1/min each | 100/min total | 1/hour each | Allowed |
+| Attacker trying alice@example.com | 5/min | 5/min | 11/hour | Blocked (user limit) |
+| Distributed botnet | Varies | Varies | 11/hour per user | Blocked (user limit) |
 
 **Rationale:**
 - Single IP limit alone would block legitimate users in shared environments
@@ -151,11 +155,11 @@ Auth flow endpoints use **three concurrent rate limit scopes**:
 **Applies to:** All authenticated endpoints for threat models, diagrams, users, and collaboration.
 
 **Endpoints:**
-- User management: `/users/me`, `/oauth2/userinfo`
+- User management: `/me`, `/oauth2/userinfo`
 - Threat models: `/threat_models/*`
 - Diagrams: `/threat_models/{id}/diagrams/*`
 - Sub-resources: Assets, threats, documents, notes, repositories, metadata
-- Collaboration: `/collaboration/sessions`
+- Collaboration: `/me/sessions`
 
 **Rate Limit Configuration:**
 ```yaml
@@ -163,26 +167,26 @@ scope: user
 tier: resource-operations
 limits:
   - type: requests_per_minute
-    default: 100
+    default: 1000
     configurable: true
     quota_source: user_api_quotas
 ```
 
 **User-Based Tracking:**
 - Rate limit applied per JWT subject (user ID)
-- Default: 100 requests/minute per user
+- Default: 1000 requests/minute per user
 - **Configurable:** Operators can customize limits per user via database
 
 **Quota Source:**
-- Table: `user_api_quotas` (proposed, similar to `webhook_quotas`)
-- Schema should include:
-  - `user_id` (UUID, primary key, foreign key to users)
-  - `max_requests_per_minute` (INT, default 100)
-  - `max_requests_per_hour` (INT, default 6000, optional)
+- Table: `user_api_quotas`
+- Schema includes:
+  - `user_internal_uuid` (UUID, primary key, foreign key to users)
+  - `max_requests_per_minute` (INT, default 100 in DB, 1000 in code)
+  - `max_requests_per_hour` (INT, default NULL)
   - `created_at`, `modified_at` (timestamps)
 
 **Rationale:**
-- 100 req/min supports interactive UI usage and reasonable automation
+- 1000 req/min supports interactive UI usage and reasonable automation
 - User-based tracking ensures fair allocation across all users
 - Configurability allows VIP users, integrations, or CI/CD to have higher limits
 - Existing pattern from webhook quotas ensures consistency
@@ -246,18 +250,83 @@ Webhook endpoints enforce **four distinct limits**:
 **Existing Implementation:**
 
 Webhook rate limiting is **fully implemented**:
-- Database table: `webhook_quotas` (see [auth/migrations/005_webhooks.up.sql](https://github.com/ericfitz/tmi/blob/master/auth/migrations/005_webhooks.up.sql))
-- Rate limiter: [api/webhook_rate_limiter.go](https://github.com/ericfitz/tmi/blob/master/api/webhook_rate_limiter.go)
+- Database table: `webhook_quotas` (see `docs/reference/legacy-migrations/002_business_domain.up.sql`)
+- Rate limiter: `api/webhook_rate_limiter.go`
 - Storage: Redis sorted sets for sliding window algorithm
-- Tests: [api/webhook_rate_limiter_test.go](https://github.com/ericfitz/tmi/blob/master/api/webhook_rate_limiter_test.go)
-
-**Status:** Rate limiting code exists but not integrated into HTTP handlers yet.
+- Tests: `api/webhook_rate_limiter_test.go`
 
 **Rationale:**
 - Multiple limits provide granular control over webhook usage
 - Database-backed quotas proven effective in implementation
 - Configurable limits support different subscription tiers
 - Event publication limit prevents webhook spam
+
+---
+
+### Tier 5: Addon Invocations
+
+**Applies to:** Add-on invocation endpoints for executing custom code against threat models.
+
+**Endpoints:**
+- `/addons/{addon_id}/invoke` (POST)
+- `/addons/invocations/{invocation_id}` (GET)
+- `/addons/invocations/{invocation_id}` (DELETE)
+
+**Rate Limit Configuration:**
+```yaml
+scope: user
+tier: addon-invocations
+limits:
+  - type: max_active_invocations
+    default: 3
+    configurable: true
+    quota_source: addon_invocation_quotas.max_active_invocations
+  - type: invocations_per_hour
+    default: 10
+    configurable: true
+    quota_source: addon_invocation_quotas.max_invocations_per_hour
+tracking_method: Sliding window with Redis sorted sets
+```
+
+**Enforcement Details:**
+
+1. **Active Invocation Limit** (3 concurrent)
+   - Prevents users from running too many addons simultaneously
+   - Checked before creating new invocation
+   - Releases when invocation completes or times out
+
+2. **Hourly Rate Limit** (10/hour)
+   - Sliding window using Redis sorted sets
+   - Prevents addon abuse and resource exhaustion
+   - Old entries automatically cleaned up
+
+**Database Schema:**
+
+Table: `addon_invocation_quotas`
+
+```sql
+CREATE TABLE IF NOT EXISTS addon_invocation_quotas (
+    owner_internal_uuid UUID PRIMARY KEY,
+    max_active_invocations INT NOT NULL DEFAULT 1,
+    max_invocations_per_hour INT NOT NULL DEFAULT 10,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    modified_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (owner_internal_uuid) REFERENCES users(internal_uuid) ON DELETE CASCADE
+);
+```
+
+**Implementation Status:**
+- Database table created
+- `GlobalAddonInvocationQuotaStore` initialized
+- `GlobalAddonRateLimiter` created and integrated
+- Rate limiting enforced in addon invocation handlers
+- Admin API endpoints for managing quotas implemented
+
+**Rationale:**
+- Addons execute custom code and consume significant resources
+- Single concurrent invocation prevents resource exhaustion
+- Hourly limit prevents abuse while allowing reasonable automation
+- Database-backed quotas allow per-user customization for power users
 
 ---
 
@@ -282,8 +351,8 @@ For each request to an auth flow endpoint:
    - User: 10 attempts/hour
 
 3. **Enforce most restrictive limit**:
-   - If ANY scope exceeds its limit → Return 429
-   - If ALL scopes are under limit → Allow request
+   - If ANY scope exceeds its limit -> Return 429
+   - If ALL scopes are under limit -> Allow request
 
 4. **Record request** in all applicable scopes
 
@@ -331,82 +400,183 @@ If Redis is unavailable:
 
 ### Overview
 
-Tiers 3 (Resource Operations) and 4 (Webhooks) support **per-user configurable quotas** stored in PostgreSQL. This allows operators to:
+Tiers 3 (Resource Operations), 4 (Webhooks), and 5 (Addon Invocations) support **per-user configurable quotas** stored in PostgreSQL. This allows operators to:
 - Increase limits for VIP users or integrations
 - Implement tiered subscription plans
 - Grant higher quotas to CI/CD systems
 - Throttle specific users if needed
 
-### Database Schema
+### Default Values
 
-#### Webhook Quotas (Existing)
+| Quota Type | Field | Default Value |
+|------------|-------|---------------|
+| User API | `max_requests_per_minute` | 1000 |
+| User API | `max_requests_per_hour` | 60000 (optional) |
+| Webhook | `max_subscriptions` | 10 |
+| Webhook | `max_events_per_minute` | 12 |
+| Webhook | `max_subscription_requests_per_minute` | 10 |
+| Webhook | `max_subscription_requests_per_day` | 20 |
+| Addon Invocation | `max_active_invocations` | 3 |
+| Addon Invocation | `max_invocations_per_hour` | 10 |
 
-**Table:** `webhook_quotas`
+### Admin API Endpoints
 
-```sql
-CREATE TABLE IF NOT EXISTS webhook_quotas (
-    owner_id UUID PRIMARY KEY,
-    max_subscriptions INT NOT NULL DEFAULT 10,
-    max_events_per_minute INT NOT NULL DEFAULT 12,
-    max_subscription_requests_per_minute INT NOT NULL DEFAULT 10,
-    max_subscription_requests_per_day INT NOT NULL DEFAULT 20,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    modified_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
-);
+TMI provides comprehensive quota management for administrators to control resource limits per user. All quota endpoints require administrator privileges.
+
+#### User API Quota Endpoints
+
+```
+GET    /admin/quotas/users              # List all custom user API quotas
+GET    /admin/quotas/users/{user_id}    # Get user's API quota
+PUT    /admin/quotas/users/{user_id}    # Create/update user's API quota
+DELETE /admin/quotas/users/{user_id}    # Delete quota (revert to defaults)
 ```
 
-**Location:** [auth/migrations/005_webhooks.up.sql](https://github.com/ericfitz/tmi/blob/master/auth/migrations/005_webhooks.up.sql)
-
-#### User API Quotas (Proposed)
-
-**Table:** `user_api_quotas` (to be created)
-
-```sql
-CREATE TABLE IF NOT EXISTS user_api_quotas (
-    user_id UUID PRIMARY KEY,
-    max_requests_per_minute INT NOT NULL DEFAULT 100,
-    max_requests_per_hour INT DEFAULT NULL,  -- Optional hourly limit
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    modified_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
-
--- Trigger for automatic timestamp updates
-CREATE TRIGGER update_user_api_quotas_modified_at
-    BEFORE UPDATE ON user_api_quotas
-    FOR EACH ROW
-    EXECUTE FUNCTION update_modified_at_column();
+**Example: Set higher quota for power user**
+```bash
+curl -X PUT \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"max_requests_per_minute": 5000, "max_requests_per_hour": 300000}' \
+  "https://api.example.com/admin/quotas/users/550e8400-e29b-41d4-a716-446655440000"
 ```
 
-### Quota Retrieval Pattern
+#### Webhook Quota Endpoints
 
-Rate limiters follow this pattern (from webhook implementation):
+```
+GET    /admin/quotas/webhooks              # List all custom webhook quotas
+GET    /admin/quotas/webhooks/{user_id}    # Get user's webhook quota
+PUT    /admin/quotas/webhooks/{user_id}    # Create/update webhook quota
+DELETE /admin/quotas/webhooks/{user_id}    # Delete quota (revert to defaults)
+```
 
+**Example: Set webhook quota**
+```bash
+curl -X PUT \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "max_subscriptions": 20,
+    "max_events_per_minute": 24,
+    "max_subscription_requests_per_minute": 20,
+    "max_subscription_requests_per_day": 40
+  }' \
+  "https://api.example.com/admin/quotas/webhooks/550e8400-e29b-41d4-a716-446655440000"
+```
+
+#### Addon Invocation Quota Endpoints
+
+```
+GET    /admin/quotas/addons              # List all custom addon invocation quotas
+GET    /admin/quotas/addons/{user_id}    # Get user's addon invocation quota
+PUT    /admin/quotas/addons/{user_id}    # Create/update addon invocation quota
+DELETE /admin/quotas/addons/{user_id}    # Delete quota (revert to defaults)
+```
+
+**Example: Set addon invocation quota**
+```bash
+curl -X PUT \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"max_active_invocations": 5, "max_invocations_per_hour": 100}' \
+  "https://api.example.com/admin/quotas/addons/550e8400-e29b-41d4-a716-446655440000"
+```
+
+#### Common Response Codes
+
+| Code | Description |
+|------|-------------|
+| `200 OK` | Request successful, returns quota data |
+| `201 Created` | Quota created successfully |
+| `204 No Content` | Quota deleted successfully |
+| `400 Bad Request` | Invalid request body or user ID |
+| `401 Unauthorized` | Missing or invalid authentication |
+| `403 Forbidden` | User is not an administrator |
+| `404 Not Found` | Quota or user not found |
+
+#### Best Practices
+
+1. **List Before Modifying**: Use list endpoints to discover which users have custom quotas
+2. **Pagination**: Always use `limit` and `offset` parameters for large result sets
+3. **Default Values**: Only set custom quotas when needed; defaults work for most users
+4. **Documentation**: Document why specific users have custom quotas
+
+---
+
+## Quota Caching
+
+### Overview
+
+To avoid database queries on every API request, TMI implements an in-memory quota cache with automatic expiration and invalidation.
+
+### Cache Implementation
+
+**Global Instance:** `GlobalQuotaCache` (initialized in `main.go`)
+
+**Configuration:**
+- **TTL:** 60 seconds (configurable)
+- **Storage:** In-memory maps with read-write mutex
+- **Cleanup:** Automatic background goroutine removes expired entries
+
+**Cached Data:**
+- User API quotas (`map[string]*cachedUserAPIQuota`)
+- Webhook quotas (`map[string]*cachedWebhookQuota`)
+
+### Cache Behavior
+
+**On Cache Miss:**
+1. Fetch quota from database via store interface
+2. Store in cache with expiration timestamp (now + TTL)
+3. Return quota to caller
+
+**On Cache Hit:**
+1. Check if entry is expired (`time.Now().Before(expiresAt)`)
+2. If not expired: Return cached quota
+3. If expired: Fetch from database and update cache
+
+### Cache Invalidation
+
+**Per-User Invalidation (Primary):**
 ```go
-func (rl *RateLimiter) getQuotaOrDefault(userID string) Quota {
-    quota, err := rl.quotaStore.Get(userID)
-    if err != nil {
-        // No custom quota found, use defaults
-        return DefaultQuota
-    }
-    return quota
-}
+GlobalQuotaCache.InvalidateUserAPIQuota(userID)  // Removes specific user's API quota
+GlobalQuotaCache.InvalidateWebhookQuota(userID)  // Removes specific user's webhook quota
 ```
 
-### Admin API Endpoints (Proposed)
+**Automatic Invalidation:**
+- Called automatically when admin updates user quota via PUT endpoint
+- Called automatically when admin deletes user quota via DELETE endpoint
+- Ensures quota changes take effect immediately (within cache check)
 
-To manage user quotas, operators would use admin endpoints:
-
-```
-GET    /admin/quotas/users/{user_id}        # Get user's quota
-PUT    /admin/quotas/users/{user_id}        # Set custom quota
-DELETE /admin/quotas/users/{user_id}        # Reset to defaults
-GET    /admin/quotas/webhooks/{user_id}     # Get webhook quota
-PUT    /admin/quotas/webhooks/{user_id}     # Set webhook quota
+**Global Invalidation (Available but not exposed):**
+```go
+GlobalQuotaCache.InvalidateAll()  // Clears all cached quotas
 ```
 
-**Note:** Admin endpoints not yet implemented.
+### Performance Impact
+
+**Without Caching:**
+- Database query on every API request
+- ~5-10ms latency per request
+- Increased database load
+
+**With Caching:**
+- Database query only on cache miss (every 60 seconds per user)
+- ~0.1ms latency for cache hits
+- 99%+ reduction in database queries
+
+**Trade-off:**
+- Quota changes take up to 60 seconds to propagate (or immediate with invalidation)
+- Small memory overhead (negligible for typical user counts)
+
+### Implementation Details
+
+**Location:** `api/quota_cache.go`
+
+**Key Features:**
+- Thread-safe with `sync.RWMutex`
+- Automatic cleanup goroutine prevents memory leaks
+- Graceful shutdown via `Stop()` method
+- Falls back to database on cache failure
 
 ---
 
@@ -586,7 +756,7 @@ async function makeRequestWithRetry(
 
 #### webhook_quotas
 
-See [auth/migrations/005_webhooks.up.sql](https://github.com/ericfitz/tmi/blob/master/auth/migrations/005_webhooks.up.sql) for complete schema.
+See `docs/reference/legacy-migrations/002_business_domain.up.sql` for complete schema.
 
 **Purpose:** Store per-user webhook rate limits and subscription quotas.
 
@@ -597,35 +767,40 @@ See [auth/migrations/005_webhooks.up.sql](https://github.com/ericfitz/tmi/blob/m
 - `max_subscription_requests_per_minute` - API request rate (default: 10)
 - `max_subscription_requests_per_day` - Daily API quota (default: 20)
 
-### Proposed Tables
-
 #### user_api_quotas
 
 **Purpose:** Store per-user API rate limits for resource operations.
 
+**Status:** Fully implemented (table exists in database)
+
 **Schema:**
 ```sql
 CREATE TABLE IF NOT EXISTS user_api_quotas (
-    user_id UUID PRIMARY KEY,
+    user_internal_uuid UUID PRIMARY KEY,
     max_requests_per_minute INT NOT NULL DEFAULT 100,
     max_requests_per_hour INT DEFAULT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     modified_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    FOREIGN KEY (user_internal_uuid) REFERENCES users(internal_uuid) ON DELETE CASCADE
 );
 ```
 
-**Indexes:**
-```sql
-CREATE INDEX idx_user_api_quotas_user_id ON user_api_quotas(user_id);
-```
+#### addon_invocation_quotas
 
-**Trigger:**
+**Purpose:** Store per-user addon invocation rate limits.
+
+**Status:** Fully implemented (table exists in database)
+
+**Schema:**
 ```sql
-CREATE TRIGGER update_user_api_quotas_modified_at
-    BEFORE UPDATE ON user_api_quotas
-    FOR EACH ROW
-    EXECUTE FUNCTION update_modified_at_column();
+CREATE TABLE IF NOT EXISTS addon_invocation_quotas (
+    owner_internal_uuid UUID PRIMARY KEY,
+    max_active_invocations INT NOT NULL DEFAULT 1,
+    max_invocations_per_hour INT NOT NULL DEFAULT 10,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    modified_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (owner_internal_uuid) REFERENCES users(internal_uuid) ON DELETE CASCADE
+);
 ```
 
 ---
@@ -634,45 +809,53 @@ CREATE TRIGGER update_user_api_quotas_modified_at
 
 ### Current Status
 
-**Implemented:**
-- ✅ OpenAPI specification with `x-rate-limit` extensions
-- ✅ 429 response component with proper headers
-- ✅ Webhook rate limiter (Redis-based sliding window)
-- ✅ Webhook quota database storage
-- ✅ Comprehensive test coverage for webhook rate limiting
+**Fully Implemented:**
+- OpenAPI specification with `x-rate-limit` extensions
+- 429 response component with proper headers
+- API rate limiter (Redis-based sliding window)
+- Webhook rate limiter (Redis-based sliding window)
+- Addon invocation rate limiter (active + hourly limits)
+- `user_api_quotas` database table and store
+- `webhook_quotas` database table and store
+- `addon_invocation_quotas` database table and store
+- Quota caching system with 60s TTL
+- Cache invalidation on quota updates
+- Rate limiting middleware (`RateLimitMiddleware`)
+- Middleware registered in router (main.go)
+- Admin API for user API quota management
+- Admin API for webhook quota management
+- Admin API for addon invocation quota management
+- Rate limit headers (X-RateLimit-*)
+- Comprehensive test coverage for rate limiting
 
-**Not Yet Implemented:**
-- ❌ Rate limiting middleware for non-webhook endpoints
-- ❌ `user_api_quotas` database table
-- ❌ Multi-scope rate limiter for auth flows
-- ❌ Integration of webhook rate limiter into HTTP handlers
-- ❌ Admin API for quota management
-- ❌ Observability/metrics for rate limit hits
+**Partially Implemented:**
+- Multi-scope rate limiter for auth flows (code exists, basic integration)
+- IP-based rate limiting for public endpoints (code exists)
 
-### Implementation Roadmap
+### Middleware Integration
 
-**Phase 1: Foundation** (Complete)
-- ✅ Design rate limiting strategy
-- ✅ Document in OpenAPI specification
-- ✅ Create comprehensive documentation
+**Rate Limit Middleware** (`api/rate_limit_middleware.go`):
+- Registered globally in router: `r.Use(api.RateLimitMiddleware(apiServer))`
+- Applied to all authenticated endpoints
+- Skips public discovery endpoints (`/`, `/.well-known/*`)
+- Skips auth flow endpoints (OAuth, SAML)
+- Extracts user ID from JWT context
+- Checks per-minute and per-hour limits
+- Returns HTTP 429 with retry-after on limit exceeded
+- Adds rate limit headers to all responses
+- Fails open on errors (allows request, logs warning)
 
-**Phase 2: Infrastructure** (Next)
-- Create `user_api_quotas` migration
-- Implement generic rate limiter middleware
-- Add multi-scope rate limiter for auth flows
-- Create quota store interface and implementations
+**IP Rate Limit Middleware** (`api/ip_and_auth_rate_limit_middleware.go`):
+- Registered: `r.Use(api.IPRateLimitMiddleware(apiServer))`
+- Protects public endpoints from IP-based abuse
+- 10 requests/minute per IP address
+- Uses Redis sorted sets for distributed tracking
 
-**Phase 3: Integration**
-- Integrate rate limiting middleware into server
-- Hook webhook rate limiter into HTTP handlers
-- Add rate limit header injection
-- Test end-to-end
-
-**Phase 4: Operations**
-- Implement admin API for quota management
-- Add Prometheus metrics
-- Create operational runbook
-- Document quota adjustment procedures
+**Auth Flow Rate Limit Middleware** (`api/ip_and_auth_rate_limit_middleware.go`):
+- Registered: `r.Use(api.AuthFlowRateLimitMiddleware(apiServer))`
+- Applies to OAuth and SAML endpoints
+- Multi-scope tracking (session, IP, user identifier)
+- Prevents credential stuffing and auth flow abuse
 
 ### Technology Stack
 
@@ -684,12 +867,12 @@ CREATE TRIGGER update_user_api_quotas_modified_at
 
 **Database:**
 - **Storage:** PostgreSQL
-- **Tables:** `webhook_quotas`, `user_api_quotas` (proposed)
+- **Tables:** `webhook_quotas`, `user_api_quotas`, `addon_invocation_quotas`
 - **Access:** Via store interface pattern
 
 **Graceful Degradation:**
-- Redis unavailable → Rate limiting disabled, logs warning
-- Database unavailable → Falls back to default quotas
+- Redis unavailable -> Rate limiting disabled, logs warning
+- Database unavailable -> Falls back to default quotas
 - Maintains service availability over strict enforcement
 
 ### Performance Considerations
@@ -733,9 +916,8 @@ CREATE TRIGGER update_user_api_quotas_modified_at
 ### Related Documentation
 
 - [[API-Specifications]] - Full API specification with rate limit extensions
-- [Webhook Rate Limiting](https://github.com/ericfitz/tmi/blob/master/api/webhook_rate_limiter.go) - Implementation reference
-- [Webhook Quotas Migration](https://github.com/ericfitz/tmi/blob/master/auth/migrations/005_webhooks.up.sql) - Database schema
-- [[Webhook-Integration]] - Operator guide
+- [[Webhook-Integration]] - Webhook configuration and rate limiting
+- [[Addon-System]] - Addon invocation rate limiting
 
 ### Standards and RFCs
 
@@ -747,11 +929,20 @@ CREATE TRIGGER update_user_api_quotas_modified_at
 
 - [Redis](https://redis.io/) - In-memory data store for rate limiting
 - [go-redis](https://github.com/go-redis/redis) - Go Redis client
-- [oapi-codegen](https://github.com/deepmap/oapi-codegen) - OpenAPI code generation
+- [oapi-codegen](https://github.com/oapi-codegen/oapi-codegen) - OpenAPI code generation
 
 ---
 
 ## Changelog
+
+### 2.0.0 (2025-01-24)
+
+- Added Tier 5: Addon Invocations with active and hourly limits
+- Updated default values to match current implementation
+- Added comprehensive admin API documentation for all quota types
+- Added quota caching section
+- Marked implementation status as Fully Implemented
+- Migrated to wiki format
 
 ### 1.0.0 (2025-11-21)
 

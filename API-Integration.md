@@ -584,6 +584,194 @@ class DiagramCollaborationManager {
 
 ## Client Integration Patterns
 
+### JavaScript OAuth Client
+
+<!-- Migrated from: docs/developer/setup/oauth-integration.md on 2025-01-24 -->
+
+A complete OAuth client implementation for web applications:
+
+```javascript
+class TMIOAuth {
+  constructor(tmiServerUrl = "http://localhost:8080") {
+    this.tmiServerUrl = tmiServerUrl;
+    this.providerConfig = {
+      google: {
+        authUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+        clientId: "your-google-client-id",
+        scopes: "openid profile email",
+      },
+      github: {
+        authUrl: "https://github.com/login/oauth/authorize",
+        clientId: "your-github-client-id",
+        scopes: "user:email",
+      },
+      microsoft: {
+        authUrl: "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize",
+        clientId: "your-microsoft-client-id",
+        scopes: "openid profile email User.Read",
+      },
+    };
+  }
+
+  // Start OAuth login flow
+  login(provider) {
+    const config = this.providerConfig[provider];
+    if (!config) throw new Error(`Unsupported provider: ${provider}`);
+
+    const state = this.generateState();
+    localStorage.setItem("oauth_state", state);
+    localStorage.setItem("oauth_provider", provider);
+
+    const params = new URLSearchParams({
+      client_id: config.clientId,
+      redirect_uri: `${window.location.origin}/oauth2/callback`,
+      response_type: "code",
+      scope: config.scopes,
+      state: state,
+    });
+
+    window.location.href = `${config.authUrl}?${params}`;
+  }
+
+  // Handle OAuth callback (call this in your /oauth2/callback page)
+  async handleCallback() {
+    const urlParams = new URLSearchParams(window.location.search);
+    const code = urlParams.get("code");
+    const state = urlParams.get("state");
+    const error = urlParams.get("error");
+
+    if (error) throw new Error(`OAuth error: ${error}`);
+    if (!code || !state) throw new Error("Missing authorization code or state");
+
+    // Verify state for CSRF protection
+    const storedState = localStorage.getItem("oauth_state");
+    const provider = localStorage.getItem("oauth_provider");
+    if (state !== storedState) throw new Error("Invalid state parameter");
+
+    localStorage.removeItem("oauth_state");
+    localStorage.removeItem("oauth_provider");
+
+    // Exchange code with TMI server
+    const response = await fetch(`${this.tmiServerUrl}/oauth2/token?idp=${provider}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        grant_type: "authorization_code",
+        code,
+        state,
+        redirect_uri: `${window.location.origin}/oauth2/callback`,
+      }),
+    });
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(`OAuth exchange failed: ${error.error}`);
+    }
+
+    const tokens = await response.json();
+    localStorage.setItem("tmi_access_token", tokens.access_token);
+    localStorage.setItem("tmi_refresh_token", tokens.refresh_token);
+    localStorage.setItem("tmi_token_expires", Date.now() + tokens.expires_in * 1000);
+    return tokens;
+  }
+
+  // Make authenticated API calls
+  async apiCall(endpoint, options = {}) {
+    let token = localStorage.getItem("tmi_access_token");
+    const expiresAt = localStorage.getItem("tmi_token_expires");
+
+    if (expiresAt && Date.now() > parseInt(expiresAt) - 60000) {
+      await this.refreshToken();
+      token = localStorage.getItem("tmi_access_token");
+    }
+
+    return fetch(`${this.tmiServerUrl}${endpoint}`, {
+      ...options,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  // Refresh access token
+  async refreshToken() {
+    const refreshToken = localStorage.getItem("tmi_refresh_token");
+    if (!refreshToken) throw new Error("No refresh token available");
+
+    const response = await fetch(`${this.tmiServerUrl}/oauth2/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+
+    if (!response.ok) {
+      this.logout();
+      throw new Error("Token refresh failed - please login again");
+    }
+
+    const tokens = await response.json();
+    localStorage.setItem("tmi_access_token", tokens.access_token);
+    localStorage.setItem("tmi_refresh_token", tokens.refresh_token);
+    localStorage.setItem("tmi_token_expires", Date.now() + tokens.expires_in * 1000);
+    return tokens;
+  }
+
+  // Logout user
+  async logout() {
+    try {
+      await fetch(`${this.tmiServerUrl}/me/logout`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${localStorage.getItem("tmi_access_token")}`,
+        },
+      });
+    } catch (error) {
+      console.warn("Logout request failed:", error);
+    }
+    localStorage.removeItem("tmi_access_token");
+    localStorage.removeItem("tmi_refresh_token");
+    localStorage.removeItem("tmi_token_expires");
+  }
+
+  generateState() {
+    return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
+  }
+
+  isLoggedIn() {
+    const token = localStorage.getItem("tmi_access_token");
+    const expiresAt = localStorage.getItem("tmi_token_expires");
+    return token && expiresAt && Date.now() < parseInt(expiresAt);
+  }
+}
+```
+
+**Usage Example**:
+
+```javascript
+const tmiAuth = new TMIOAuth("http://localhost:8080");
+
+// Login with Google
+document.getElementById("google-login").onclick = () => tmiAuth.login("google");
+
+// Handle callback (in your /oauth2/callback page)
+if (window.location.pathname === "/oauth2/callback") {
+  tmiAuth.handleCallback()
+    .then(() => window.location.href = "/dashboard")
+    .catch(error => {
+      console.error("Login failed:", error);
+      window.location.href = "/login?error=" + encodeURIComponent(error.message);
+    });
+}
+
+// Make API calls
+async function loadThreatModels() {
+  const response = await tmiAuth.apiCall("/threat_models");
+  return response.json();
+}
+```
+
 ### TypeScript/JavaScript Client
 
 ```typescript
@@ -762,21 +950,235 @@ Response:
 
 **Logout**:
 ```http
-POST /oauth2/logout
+POST /me/logout
 Authorization: Bearer {token}
 ```
 
-### Test Provider (Development Only)
+**Revoke Token** (RFC 7009):
+```http
+POST /oauth2/revoke
+Content-Type: application/json
 
-For development, use the test OAuth provider:
+{
+  "token": "your_access_or_refresh_token"
+}
+```
+
+### PKCE Implementation (RFC 7636)
+
+<!-- Migrated from: docs/developer/integration/client-oauth-integration.md on 2025-01-24 -->
+
+TMI requires **PKCE (Proof Key for Code Exchange)** for all OAuth flows. PKCE prevents authorization code interception attacks and is essential for public clients (SPAs, mobile apps, desktop apps).
+
+**How PKCE Works**:
+1. Client generates a random `code_verifier` (43-128 characters)
+2. Client computes `code_challenge = BASE64URL(SHA256(code_verifier))`
+3. Client sends `code_challenge` to authorization endpoint
+4. Server stores `code_challenge` with authorization code
+5. Client exchanges code + `code_verifier` for tokens
+6. Server validates: `SHA256(code_verifier) == stored_code_challenge`
+
+**PKCE Helper Functions (JavaScript)**:
+
+```javascript
+class PKCEHelper {
+  // Generate cryptographically secure random code verifier
+  static generateCodeVerifier() {
+    const array = new Uint8Array(32); // 32 bytes = 256 bits
+    crypto.getRandomValues(array);
+    return this.base64URLEncode(array);
+  }
+
+  // Compute S256 challenge from verifier
+  static async generateCodeChallenge(verifier) {
+    const encoder = new TextEncoder();
+    const data = encoder.encode(verifier);
+    const digest = await crypto.subtle.digest("SHA-256", data);
+    return this.base64URLEncode(new Uint8Array(digest));
+  }
+
+  // Base64URL encoding (without padding)
+  static base64URLEncode(buffer) {
+    const base64 = btoa(String.fromCharCode(...buffer));
+    return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
+  }
+}
+```
+
+**PKCE Helper Functions (Python)**:
+
+```python
+import secrets
+import hashlib
+import base64
+
+class PKCEHelper:
+    @staticmethod
+    def generate_code_verifier():
+        """Generate 43-character base64url-encoded string (32 random bytes)."""
+        verifier_bytes = secrets.token_bytes(32)
+        return base64.urlsafe_b64encode(verifier_bytes).decode('utf-8').rstrip('=')
+
+    @staticmethod
+    def generate_code_challenge(verifier):
+        """Generate S256 code challenge: base64url(SHA256(verifier))."""
+        digest = hashlib.sha256(verifier.encode('utf-8')).digest()
+        return base64.urlsafe_b64encode(digest).decode('utf-8').rstrip('=')
+```
+
+**PKCE Parameter Requirements** (per [RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636)):
+- **code_verifier**: 43-128 characters, `[A-Z]` / `[a-z]` / `[0-9]` / `-` / `.` / `_` / `~`
+- **code_challenge**: Base64URL-encoded SHA-256 hash (43 characters)
+- **code_challenge_method**: Must be `S256` (TMI does not support `plain`)
+
+**Authorization Request with PKCE**:
+```javascript
+const codeVerifier = PKCEHelper.generateCodeVerifier();
+const codeChallenge = await PKCEHelper.generateCodeChallenge(codeVerifier);
+
+// Store verifier for token exchange
+sessionStorage.setItem('pkce_verifier', codeVerifier);
+
+// Build authorization URL
+const authUrl = `http://localhost:8080/oauth2/authorize?idp=google` +
+  `&state=${generateRandomState()}` +
+  `&client_callback=${encodeURIComponent(callbackUrl)}` +
+  `&code_challenge=${encodeURIComponent(codeChallenge)}` +
+  `&code_challenge_method=S256`;
+
+window.location.href = authUrl;
+```
+
+**Token Exchange with PKCE Verifier**:
+```javascript
+const codeVerifier = sessionStorage.getItem('pkce_verifier');
+
+const response = await fetch(`http://localhost:8080/oauth2/token?idp=google`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    grant_type: 'authorization_code',
+    code: authorizationCode,
+    code_verifier: codeVerifier,
+    redirect_uri: callbackUrl
+  })
+});
+
+sessionStorage.removeItem('pkce_verifier');
+```
+
+### TMI Provider (Development Only)
+
+For development, use the TMI OAuth provider:
 
 ```bash
 # Random test user
-curl "http://localhost:8080/oauth2/authorize?idp=test"
+curl "http://localhost:8080/oauth2/authorize?idp=tmi"
 
-# Specific test user
-curl "http://localhost:8080/oauth2/authorize?idp=test&login_hint=alice"
+# Specific test user with login_hint
+curl "http://localhost:8080/oauth2/authorize?idp=tmi&login_hint=alice"
 ```
+
+**Note**: The `login_hint` parameter must be 3-20 characters, alphanumeric plus hyphens (e.g., `alice`, `qa-user`).
+
+### OAuth Token Delivery via URL Fragments
+
+<!-- Migrated from: docs/developer/integration/oauth-token-delivery-change.md on 2026-01-24 -->
+
+Both OAuth and SAML authentication flows deliver JWT tokens via **URL fragments** (the part after `#`) rather than query parameters (the part after `?`).
+
+**Token Delivery Format**:
+```
+https://your-app.com/callback#access_token=eyJhbGc...&refresh_token=abc123&token_type=Bearer&expires_in=3600&state=xyz
+```
+
+**Why URL Fragments?**
+
+1. **Security**: URL fragments are never sent to the server, preventing tokens from appearing in:
+   - Server access logs
+   - Reverse proxy logs
+   - Browser history (on most browsers)
+   - Referrer headers when navigating away
+
+2. **Standards Compliance**: Follows OAuth 2.0 implicit flow specification ([RFC 6749](https://datatracker.ietf.org/doc/html/rfc6749))
+
+3. **Consistency**: Both OAuth and SAML use the same token delivery method
+
+**Client-Side Token Extraction**:
+
+```typescript
+// Extract tokens from URL fragment
+ngOnInit() {
+  const hash = window.location.hash.substring(1); // Remove leading '#'
+  const params = new URLSearchParams(hash);
+
+  const accessToken = params.get('access_token');
+  const refreshToken = params.get('refresh_token');
+  const tokenType = params.get('token_type');
+  const expiresIn = params.get('expires_in');
+  const state = params.get('state'); // For CSRF validation
+
+  if (accessToken) {
+    // Store tokens securely
+    this.authService.setTokens({
+      accessToken,
+      refreshToken,
+      tokenType,
+      expiresIn: parseInt(expiresIn || '3600', 10)
+    });
+
+    // Clear fragment from URL to prevent token exposure
+    window.history.replaceState({}, document.title, window.location.pathname);
+
+    // Redirect to intended page
+    this.router.navigate(['/']);
+  }
+}
+```
+
+**React Example**:
+
+```typescript
+import { useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from './hooks/useAuth';
+
+export function OAuthCallback() {
+  const navigate = useNavigate();
+  const { setTokens } = useAuth();
+
+  useEffect(() => {
+    // Extract tokens from URL fragment
+    const hash = window.location.hash.substring(1);
+    const params = new URLSearchParams(hash);
+
+    const accessToken = params.get('access_token');
+    const refreshToken = params.get('refresh_token');
+
+    if (accessToken && refreshToken) {
+      // Store tokens
+      setTokens({
+        accessToken,
+        refreshToken,
+        tokenType: params.get('token_type') || 'Bearer',
+        expiresIn: parseInt(params.get('expires_in') || '3600', 10)
+      });
+
+      // Clear fragment
+      window.history.replaceState({}, document.title, window.location.pathname);
+
+      // Redirect
+      navigate('/');
+    } else {
+      navigate('/login');
+    }
+  }, [navigate, setTokens]);
+
+  return <div>Authenticating...</div>;
+}
+```
+
+**Important**: Always read tokens from `window.location.hash`, not `window.location.search`.
 
 ## Error Handling
 
@@ -914,11 +1316,14 @@ async function apiCallWithRetry(url, options, maxRetries = 3) {
 
 ## Code Examples
 
-See `/docs/developer/integration/` in the TMI repository for complete code examples:
+See the TMI repository for complete code examples:
 
-- `client-integration-guide.md` - Comprehensive WebSocket integration
-- `client-oauth-integration.md` - OAuth client patterns
-- `collaborative-editing-plan.md` - Real-time editing implementation
+**Current Integration Guides** (`/docs/developer/integration/`):
+- `client-oauth-integration.md` - OAuth 2.0 client patterns with PKCE support
+- `client-websocket-integration-guide.md` - Comprehensive WebSocket collaborative editing
+
+**Migrated Documentation** (`/docs/migrated/developer/integration/`):
+- `README.md` - Integration patterns overview and quick start guide
 
 ## API Reference
 
@@ -927,6 +1332,250 @@ For complete API documentation:
 - **OpenAPI Spec**: `/docs/reference/apis/tmi-openapi.json`
 - **WebSocket Spec**: `/docs/reference/apis/tmi-asyncapi.yml`
 - **Server Endpoint**: `http://localhost:8080/` (server info and version)
+
+## API v1.0.0 Migration Guide
+
+<!-- Migrated from: docs/developer/integration/openapi-v1-migration-guide.md on 2026-01-24 -->
+
+If you're migrating from a previous API version (v0.x) to v1.0.0, this section covers the key breaking changes and migration steps.
+
+### Breaking Changes Summary
+
+| Category | Impact | Action Required |
+|----------|--------|----------------|
+| Request Schemas | **HIGH** | Update POST/PUT request bodies |
+| Response Schemas | **HIGH** | Handle new timestamp fields |
+| Batch Endpoints | **MEDIUM** | Migrate to bulk endpoints |
+| List Responses | **MEDIUM** | Handle Note summaries |
+| Bulk Operations | **LOW** | Optional - use new capabilities |
+| PATCH Support | **LOW** | Optional - use new endpoints |
+
+### 1. Request Schema Changes
+
+**What Changed:** POST and PUT operations now use `Input` schemas that exclude server-generated fields.
+
+**Affected Resources:** Assets, Documents, Notes, Repositories
+
+**Migration:**
+- Remove `id` from POST requests (server-generated)
+- Remove `metadata` from POST requests (use metadata endpoints instead)
+- Remove `created_at` and `modified_at` from POST/PUT requests
+- Use `*Input` schemas for requests (`AssetInput`, `DocumentInput`, `NoteInput`, `RepositoryInput`)
+
+**Example:**
+```json
+// BEFORE (v0.x) - Don't do this
+POST /threat_models/{id}/assets
+{
+  "id": "6ba7b810-9dad-11d1-beef-00c04fd430c8",
+  "name": "Customer Database",
+  "type": "software",
+  "metadata": []
+}
+
+// AFTER (v1.0.0) - Do this
+POST /threat_models/{id}/assets
+{
+  "name": "Customer Database",
+  "type": "software"
+}
+```
+
+### 2. Response Schema Changes
+
+**What Changed:** All resources now include `created_at` and `modified_at` timestamps in responses.
+
+**Migration:** Update response type definitions to include timestamp fields:
+
+```typescript
+interface Asset {
+  id: string;
+  name: string;
+  type: string;
+  description?: string;
+  metadata?: Metadata[];
+  created_at: string;  // RFC3339 timestamp (NEW)
+  modified_at: string; // RFC3339 timestamp (NEW)
+}
+```
+
+### 3. Batch to Bulk Endpoint Migration
+
+**What Changed:** Removed `/batch` endpoints for threats. Use `/bulk` endpoints instead.
+
+| Operation | Old (v0.x) | New (v1.0.0) |
+|-----------|----------|--------|
+| Bulk Create | `POST /threats/bulk` | `POST /threats/bulk` (unchanged) |
+| Bulk Upsert | `PUT /threats/bulk` | `PUT /threats/bulk` (unchanged) |
+| Bulk Partial Update | `PATCH /threats/batch/patch` | `PATCH /threats/bulk` |
+| Bulk Delete | `DELETE /threats/batch` | `DELETE /threats/bulk` |
+
+### 4. List Response Changes
+
+**What Changed:** Note list endpoints now return summary schemas without the `content` field.
+
+**Migration:** Fetch individual notes to get content:
+
+```javascript
+// List notes (summary only)
+const notes = await GET(`/threat_models/${tmId}/notes`);
+
+// Get full note with content
+const fullNote = await GET(`/threat_models/${tmId}/notes/${notes[0].id}`);
+const content = fullNote.content;
+```
+
+### 5. New PATCH Support
+
+All resources now support JSON Patch (RFC 6902) for partial updates:
+
+```http
+PATCH /threat_models/{id}/assets/{asset_id}
+Content-Type: application/json-patch+json
+
+[
+  {"op": "replace", "path": "/name", "value": "Updated Name"},
+  {"op": "add", "path": "/description", "value": "New description"}
+]
+```
+
+### Code Generation
+
+If using code generation tools:
+
+1. Download the new OpenAPI specification
+2. Regenerate client SDK using oapi-codegen, OpenAPI Generator, or Swagger Codegen
+3. Update code to use new `*Input` types for requests
+
+```bash
+# Example with oapi-codegen
+oapi-codegen -package tmiclient tmi-openapi-v1.json > tmiclient.go
+
+# Example with OpenAPI Generator
+openapi-generator generate -i tmi-openapi-v1.json -g typescript-fetch -o ./src/client
+```
+
+### Additional Resources
+
+- [TMI API Clients](TMI-API-Clients) - Pre-built client libraries
+- [REST API Reference](REST-API-Reference) - Complete endpoint documentation
+- [API Specifications](API-Specifications) - OpenAPI and AsyncAPI specs
+
+## TypeScript Type Definitions
+
+<!-- Migrated from: docs/developer/integration/client-integration-guide.md on 2026-01-24 -->
+
+For TypeScript integration, here are the complete type definitions for collaboration sessions and WebSocket messages:
+
+### Collaboration Session Types
+
+```typescript
+interface CollaborationSession {
+  session_id: string;
+  host: string;
+  threat_model_id: string;
+  threat_model_name: string;
+  diagram_id: string;
+  diagram_name: string;
+  participants: SessionParticipant[];
+  websocket_url: string;
+}
+
+interface SessionParticipant {
+  user_id: string;
+  joined_at: string; // ISO 8601 timestamp
+  permissions: 'reader' | 'writer' | 'owner';
+}
+```
+
+### WebSocket Message Types
+
+```typescript
+interface DiagramOperationMessage {
+  message_type: 'diagram_operation';
+  user_id: string;
+  operation_id: string;
+  sequence_number?: number;
+  operation: CellPatchOperation;
+}
+
+interface CellPatchOperation {
+  type: 'patch';
+  cells: CellOperation[];
+}
+
+interface CellOperation {
+  id: string;
+  operation: 'add' | 'update' | 'remove';
+  data?: Cell;
+}
+
+interface Cell {
+  id: string;
+  shape: 'actor' | 'process' | 'store' | 'security-boundary' | 'text-box';
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  label: string;
+  [key: string]: any;
+}
+
+interface DiagramStateSyncMessage {
+  message_type: 'diagram_state_sync';
+  diagram_id: string;
+  update_vector: number | null;
+  cells: Cell[];
+}
+
+interface CurrentPresenterMessage {
+  message_type: 'current_presenter';
+  current_presenter: string;
+}
+
+interface PresenterCursorMessage {
+  message_type: 'presenter_cursor';
+  user_id: string;
+  cursor_position: { x: number; y: number };
+}
+
+interface AuthorizationDeniedMessage {
+  message_type: 'authorization_denied';
+  original_operation_id: string;
+  reason: string;
+}
+
+interface StateCorrectionMessage {
+  message_type: 'state_correction';
+  update_vector: number;
+}
+
+type WebSocketMessage =
+  | DiagramOperationMessage
+  | DiagramStateSyncMessage
+  | CurrentPresenterMessage
+  | PresenterCursorMessage
+  | AuthorizationDeniedMessage
+  | StateCorrectionMessage;
+```
+
+### Client Configuration Types
+
+```typescript
+interface TMIClientConfig {
+  baseUrl: string;
+  jwtToken?: string;
+}
+
+interface TMICollaborativeClientConfig {
+  threatModelId: string;
+  diagramId: string;
+  jwtToken: string;
+  serverUrl?: string;
+  autoReconnect?: boolean;
+  maxReconnectAttempts?: number;
+}
+```
 
 ## Next Steps
 

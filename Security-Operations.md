@@ -751,8 +751,12 @@ tar -czf /archive/tmi-logs-$(date +%Y%m).tar.gz /var/log/tmi/
 
 ## Additional Resources
 
-- [Container Security Guide](https://github.com/ericfitz/tmi/blob/main/docs/operator/deployment/container-security.md) - Detailed container security
+- [Container Security Guide](https://github.com/ericfitz/tmi/blob/main/docs/migrated/operator/deployment/container-security.md) - Detailed container security
 - [Docker Scout Documentation](https://docs.docker.com/scout/)
+- [Chainguard Images](https://images.chainguard.dev/) - Secure container base images
+- [Google Distroless](https://github.com/GoogleContainerTools/distroless) - Minimal container images
 - [OWASP Container Security](https://owasp.org/www-project-docker-top-10/)
 - [CIS Docker Benchmark](https://www.cisecurity.org/benchmark/docker)
-- [NIST Container Security](https://csrc.nist.gov/publications/detail/sp/800-190/final)
+- [NIST Container Security (SP 800-190)](https://csrc.nist.gov/pubs/sp/800/190/final)
+
+<!-- Migrated from: docs/operator/deployment/container-security.md on 2025-01-24 -->

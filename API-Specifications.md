@@ -53,6 +53,56 @@ Pre-defined workflow patterns for common integration scenarios.
 - **Location**: [tmi/docs/reference/apis/api-workflows.json](https://github.com/ericfitz/tmi/blob/master/docs/reference/apis/api-workflows.json)
 - **Includes**: Workflows for threat model creation, diagram editing, threat identification, and more
 
+## Arazzo Workflow Specifications
+
+<!-- Migrated from: docs/reference/apis/README.md on 2025-01-24 -->
+
+TMI provides [Arazzo v1.0.1](https://spec.openapis.org/arazzo/latest.html) workflow specifications that document API workflow sequences:
+
+- **`tmi.arazzo.yaml`** - Human-readable YAML format
+- **`tmi.arazzo.json`** - Machine-readable JSON format
+
+**Features:**
+- Generated from OpenAPI + workflow knowledge base
+- PKCE OAuth flow with `code_verifier` and `code_challenge`
+- 7 complete end-to-end workflows
+- Prerequisite mapping via `dependsOn` relationships
+
+**Location**: [tmi/docs/reference/apis/](https://github.com/ericfitz/tmi/tree/master/docs/reference/apis)
+
+For generation details, see [arazzo-generation.md](https://github.com/ericfitz/tmi/blob/master/docs/migrated/reference/apis/arazzo-generation.md)
+
+<!-- Note: arazzo-generation.md was migrated on 2025-01-24. Key content integrated into this wiki page. -->
+
+### Arazzo Validation and Maintenance
+
+<!-- Migrated from: docs/reference/apis/arazzo/VALIDATION-FIXES.md on 2025-01-24 -->
+
+The Arazzo specifications are validated using `make validate-arazzo`. Key validation requirements:
+
+**ID Pattern Requirements** (per Arazzo v1.0.1 spec):
+- `workflowId` and `stepId` must match pattern `[A-Za-z0-9_-]+`
+- IDs are case-sensitive and must be unique within their scope
+
+**Runtime Expression Syntax**:
+- Use `$steps.stepId.outputs.field` format (no curly braces)
+- Example: `$steps.oauth_token_exchange.outputs.access_token`
+
+**operationPath vs operationId**:
+- Both are valid per spec; TMI uses `operationPath` for simplicity
+- When using `operationPath`, don't duplicate inline `parameters` or `requestBody`
+
+**Enhancement Script** ([enhance-arazzo-with-workflows.py](https://github.com/ericfitz/tmi/blob/master/scripts/enhance-arazzo-with-workflows.py)):
+- `_sanitize_id()` - Cleans IDs to match required pattern
+- `_sanitize_scaffold()` - Auto-generates missing descriptions
+- `_add_workflow_outputs()` - Adds workflow-level outputs for OAuth and CRUD workflows
+
+**Current Validation Status**:
+- Errors: 0
+- Warnings: 132 (expected - operationId preference hints)
+
+For complete validation fix history, see the [validation change log](https://github.com/ericfitz/tmi/blob/master/docs/migrated/reference/apis/arazzo/VALIDATION-FIXES.md) in the repository
+
 ## Generated Client SDKs
 
 Auto-generated client libraries for multiple programming languages (from OpenAPI spec):
@@ -125,5 +175,5 @@ The current API version is **1.0.0**. Breaking changes will increment the major 
 - [[API-Workflows]] - Pre-built workflow patterns
 - [[Configuration-Reference]] - API configuration options
 - [[Security-Best-Practices]] - API security guidance
-- [Testing Guide](https://github.com/ericfitz/tmi/blob/master/docs/developer/testing/api-integration-tests.md)
+- [Testing Guide](https://github.com/ericfitz/tmi/blob/master/docs/developer/testing/integration-test-plan.md)
 

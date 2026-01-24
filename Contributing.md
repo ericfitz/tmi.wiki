@@ -11,6 +11,7 @@ Thank you for your interest in contributing to TMI (Threat Modeling Improved)! T
 - [Pull Request Process](#pull-request-process)
 - [Code Review Guidelines](#code-review-guidelines)
 - [Community Guidelines](#community-guidelines)
+- [AI-Assisted Development](#ai-assisted-development)
 
 ## Getting Started
 
@@ -137,6 +138,54 @@ git commit -m "fix(auth): correct OAuth callback URL handling"
 git commit -m "docs(readme): update installation instructions"
 git commit -m "test(integration): add authorization tests"
 ```
+
+### Automatic Semantic Versioning
+
+<!-- Migrated from: docs/developer/setup/automatic-versioning.md on 2025-01-24 -->
+
+TMI uses automatic semantic versioning based on conventional commit types. Every commit triggers a post-commit hook that updates the version automatically.
+
+**Version Format**: `MAJOR.MINOR.PATCH`
+- **MAJOR**: Fixed at `0` during initial development
+- **MINOR**: Incremented on `feat:` commits
+- **PATCH**: Incremented on all other commits (`fix:`, `refactor:`, `docs:`, etc.)
+
+**How It Works**:
+
+When you commit, the post-commit hook automatically:
+1. Reads the commit message and parses the conventional commit type
+2. Updates version: `feat:` increments MINOR (resets PATCH), others increment PATCH
+3. Updates `.version` file and `api/version.go`
+4. Amends the commit with version changes
+
+**Example Progression**:
+```bash
+# Starting at 0.9.0
+git commit -m "fix(api): correct JWT validation"     # → 0.9.1 (patch++)
+git commit -m "refactor(auth): simplify login flow"  # → 0.9.2 (patch++)
+git commit -m "feat(api): add user deletion endpoint" # → 0.10.0 (minor++, patch=0)
+git commit -m "docs: update API documentation"       # → 0.10.1 (patch++)
+git commit -m "feat(websocket): add heartbeat"       # → 0.11.0 (minor++, patch=0)
+```
+
+**Version Storage**:
+- `.version` - JSON file tracking current version state (tracked in git)
+- `api/version.go` - Go variables set at build time via `-ldflags`
+
+**Checking Version**:
+```bash
+# View version file
+cat .version
+
+# Query running server
+curl http://localhost:8080/ | jq '.service.build'
+# Output: "0.272.2-abc1234"
+```
+
+**Troubleshooting**:
+- Hook not running? Ensure executable: `chmod +x .git/hooks/post-commit`
+- Version not updating? Verify `jq` is installed: `which jq`
+- Files out of sync? Make any commit to trigger sync: `git commit --allow-empty -m "chore: sync version files"`
 
 ### 4. Push Changes
 
@@ -373,6 +422,36 @@ export class ThreatModelService {
 - Add code examples for new features
 - Update API documentation when endpoints change
 - Include migration guides for breaking changes
+
+### Documentation Structure
+
+<!-- Migrated from: docs/README.md on 2026-01-24 -->
+
+The TMI documentation is organized by audience and purpose:
+
+**Local Documentation** (in `docs/` directory):
+- `docs/developer/` - Development documentation (setup, testing, integration)
+- `docs/operator/` - Operations documentation (deployment, database, monitoring)
+- `docs/reference/` - Reference materials (API specs, schemas, architecture)
+
+**Wiki Documentation** (GitHub wiki):
+- Getting Started - End-user guides
+- Deployment - Operator deployment guides
+- Development - Contributor documentation
+- API Reference - Technical API documentation
+
+**Documentation Conventions**:
+- **File Naming**: Use `kebab-case.md` naming convention
+- **Cross-References**: Maintain links between related documents
+- **Audience-Focused**: Each section serves a specific audience
+- **Verification**: All file references should be verified to exist
+
+When adding new documentation:
+1. Choose the appropriate location based on primary audience
+2. Use descriptive, hyphenated filenames
+3. Update README files in parent directories
+4. Add cross-references to related documents
+5. Verify all internal links before committing
 
 ## Testing Requirements
 
@@ -677,6 +756,34 @@ Significant contributions may lead to:
 - Maintainer status
 - Core team membership
 - Speaking opportunities
+
+## AI-Assisted Development
+
+<!-- Migrated from: docs/agent/README.md on 2026-01-24 -->
+
+TMI supports AI-assisted development through detailed context documentation. When using AI coding assistants:
+
+### Authentication Context
+
+When working with TMI authentication:
+
+1. **Primary Flow**: TMI uses OAuth 2.0 Authorization Code flow with PKCE (RFC 7636)
+2. **TMI Provider**: Built-in development OAuth provider (`idp=tmi`) for testing
+3. **JWT Tokens**: Authentication uses JWT tokens with specific claim structure
+4. **Multi-Provider**: Supports Google, GitHub, and Microsoft OAuth providers
+
+### Project Context Files
+
+- **CLAUDE.md**: Project-specific instructions in the repository root
+- **OpenAPI Spec**: `docs/reference/apis/tmi-openapi.json` for API structure
+- **Architecture Docs**: [Architecture and Design](Architecture-and-Design.md) for system understanding
+
+### AI Development Best Practices
+
+- Reference the OpenAPI specification for endpoint behavior
+- Use structured logging with `github.com/ericfitz/tmi/internal/slogging`
+- Follow the testing patterns in existing test files
+- Always use Make targets (never run `go test` or `go run` directly)
 
 ## Getting Help
 

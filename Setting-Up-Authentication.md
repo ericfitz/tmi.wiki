@@ -601,6 +601,145 @@ curl https://graph.microsoft.com/v1.0/me \
   -H "Authorization: Bearer MICROSOFT_ACCESS_TOKEN"
 ```
 
+## SAML Enterprise SSO
+
+<!-- Migrated from: docs/developer/features/saml-implementation-plan.md on 2025-01-24 -->
+
+TMI supports SAML 2.0 authentication for enterprise Single Sign-On (SSO) with identity providers like Okta, Azure AD, and others.
+
+### Overview
+
+SAML 2.0 support enables:
+- **Enterprise SSO**: Integration with corporate identity providers
+- **Group-Based Authorization**: Access control based on IdP group memberships
+- **Provider Isolation**: Groups scoped to specific IdPs prevent cross-provider access
+- **Session-Based Group Caching**: Groups cached in Redis for session duration
+
+### SAML Dependencies
+
+TMI uses the [crewjam/saml](https://github.com/crewjam/saml) library (v0.5.1) for SAML 2.0 protocol handling.
+
+### SAML Provider Configuration
+
+Configure SAML providers in your configuration file:
+
+```yaml
+oauth:
+  providers:
+    saml_okta:
+      id: "saml_okta"
+      name: "Okta SSO"
+      type: "saml"
+      icon: "fa-solid fa-key"
+      enabled: true
+      saml:
+        entity_id: "https://tmi.example.com"
+        acs_url: "https://tmi.example.com/saml/acs"
+        slo_url: "https://tmi.example.com/saml/slo"
+        idp_metadata_url: "https://okta.example.com/app/metadata"
+        sp_private_key_path: "/path/to/sp.key"
+        sp_certificate_path: "/path/to/sp.crt"
+        attribute_mapping:
+          email: "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress"
+          name: "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name"
+          groups: "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups"
+```
+
+### SAML Configuration Options
+
+| Option | Description |
+|--------|-------------|
+| `entity_id` | Service Provider entity ID (unique identifier) |
+| `acs_url` | Assertion Consumer Service URL (receives SAML responses) |
+| `slo_url` | Single Logout URL (optional) |
+| `idp_metadata_url` | URL to fetch IdP metadata XML |
+| `idp_metadata_xml` | Alternative: static IdP metadata XML |
+| `sp_private_key_path` | Path to SP private key file |
+| `sp_certificate_path` | Path to SP certificate file |
+| `allow_idp_initiated` | Allow IdP-initiated SSO (default: false) |
+| `force_authn` | Force reauthentication (default: false) |
+| `attribute_mapping` | Map SAML attributes to user fields |
+| `group_attribute_name` | SAML attribute containing group memberships |
+| `group_prefix` | Optional prefix filter for groups |
+
+### Default Attribute Mappings
+
+TMI provides default attribute mappings for common IdPs:
+
+**Standard Claims (Microsoft/Azure AD)**:
+- Email: `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress`
+- Name: `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name`
+- Groups: `http://schemas.microsoft.com/ws/2008/06/identity/claims/groups`
+
+**Okta-Specific**:
+- Email: `email`
+- Name: `name`
+- Groups: `memberOf`
+
+### SAML Endpoints
+
+TMI exposes these SAML endpoints:
+
+| Endpoint | Description |
+|----------|-------------|
+| `/saml/{provider}/metadata` | SP metadata for IdP configuration |
+| `/saml/{provider}/login` | Initiate SAML authentication |
+| `/saml/acs` | Assertion Consumer Service (receives SAML responses) |
+| `/saml/slo` | Single Logout endpoint |
+
+### Group-Based Access Control
+
+SAML groups enable fine-grained access control:
+
+```json
+{
+  "authorization": [
+    {
+      "subject": "security-team",
+      "subject_type": "group",
+      "idp": "saml_okta",
+      "role": "writer"
+    }
+  ]
+}
+```
+
+**Provider Isolation**: Groups from different IdPs are treated separately. A "security-team" group from Okta is distinct from "security-team" from Azure AD.
+
+### Group Discovery API
+
+Use the groups endpoint for UI autocomplete:
+
+```bash
+GET /oauth2/providers/saml_okta/groups
+```
+
+Response:
+```json
+{
+  "idp": "saml_okta",
+  "groups": [
+    {
+      "name": "security-team",
+      "display_name": "Security Team",
+      "used_in_authorizations": true
+    }
+  ]
+}
+```
+
+### Security Considerations
+
+1. **Signature Validation**: All SAML responses are cryptographically validated
+2. **Certificate Management**: Regularly rotate SP certificates
+3. **Group Caching**: Groups cached in Redis, cleared on logout
+4. **Provider Isolation**: Cross-provider access prevented by design
+
+### SAML Resources
+
+- [SAML 2.0 Specification](https://docs.oasis-open.org/security/saml/v2.0/)
+- [crewjam/saml Library](https://github.com/crewjam/saml)
+
 ## Security Best Practices
 
 1. **HTTPS Only**: Always use HTTPS for OAuth callbacks in production
@@ -613,6 +752,237 @@ curl https://graph.microsoft.com/v1.0/me \
 8. **Regular Rotation**: Rotate OAuth client secrets periodically
 9. **Monitor Access**: Log authentication events
 10. **Revocation**: Implement token revocation for logout
+
+## Environment Variable-Only Configuration
+
+<!-- Migrated from: docs/operator/oauth-environment-configuration.md on 2025-01-24 -->
+
+TMI supports dynamic OAuth provider discovery through environment variables alone, without requiring YAML configuration files. This approach is ideal for containerized deployments, Heroku, and other platforms where configuration files are less practical.
+
+### Overview
+
+OAuth providers are discovered by scanning for environment variables matching the pattern:
+
+```
+OAUTH_PROVIDERS_<PROVIDER_ID>_ENABLED=true
+```
+
+**No hardcoded defaults** - all configuration must be explicitly provided via environment variables.
+
+### Environment Variable Naming Convention
+
+All OAuth provider configuration uses the pattern:
+
+```
+OAUTH_PROVIDERS_<PROVIDER_ID>_<FIELD>=<value>
+```
+
+Where:
+- `<PROVIDER_ID>` is an uppercase identifier (e.g., `GOOGLE`, `GITHUB`, `MICROSOFT`)
+- Provider keys are automatically converted to lowercase (e.g., `GOOGLE` to `google`)
+- Underscores in provider IDs are converted to hyphens (e.g., `MY_PROVIDER` to `my-provider`)
+
+### Required Fields
+
+Each OAuth provider must have these fields configured:
+
+| Variable Pattern | Description | Example |
+|-----------------|-------------|---------|
+| `_ENABLED` | Must be `true` to activate provider | `true` |
+| `_CLIENT_ID` | OAuth client ID from provider | `abc123.apps.googleusercontent.com` |
+| `_CLIENT_SECRET` | OAuth client secret from provider | `GOCSPX-xyz789...` |
+| `_AUTHORIZATION_URL` | Provider's authorization endpoint | `https://accounts.google.com/o/oauth2/auth` |
+| `_TOKEN_URL` | Provider's token endpoint | `https://oauth2.googleapis.com/token` |
+| `_USERINFO_URL` | Primary userinfo endpoint | `https://www.googleapis.com/oauth2/v3/userinfo` |
+| `_SCOPES` | Comma-separated list of scopes | `openid,profile,email` |
+
+### Optional Fields
+
+| Variable Pattern | Description | Example |
+|-----------------|-------------|---------|
+| `_ID` | Provider ID (defaults to lowercase provider key) | `google` |
+| `_NAME` | Display name | `Google` |
+| `_ICON` | Icon URL or identifier | `https://example.com/google-icon.png` |
+| `_ISSUER` | OIDC issuer URL for ID token validation | `https://accounts.google.com` |
+| `_JWKS_URL` | JWKS endpoint for ID token verification | `https://www.googleapis.com/oauth2/v3/certs` |
+| `_AUTH_HEADER_FORMAT` | Authorization header format (default: `Bearer %s`) | `token %s` |
+| `_ACCEPT_HEADER` | Accept header for requests (default: `application/json`) | `application/json` |
+
+### Multiple Userinfo Endpoints
+
+Some providers (like GitHub) require multiple userinfo endpoints:
+
+| Variable Pattern | Description |
+|-----------------|-------------|
+| `_USERINFO_URL` | Primary endpoint |
+| `_USERINFO_SECONDARY_URL` | Second endpoint (optional) |
+| `_USERINFO_ADDITIONAL_URL` | Third endpoint (optional) |
+
+### Claim Mappings
+
+Customize claim extraction using these patterns:
+
+```
+OAUTH_PROVIDERS_<PROVIDER_ID>_USERINFO_CLAIMS_<CLAIM_NAME>=<json_path>
+OAUTH_PROVIDERS_<PROVIDER_ID>_USERINFO_SECONDARY_CLAIMS_<CLAIM_NAME>=<json_path>
+OAUTH_PROVIDERS_<PROVIDER_ID>_USERINFO_ADDITIONAL_CLAIMS_<CLAIM_NAME>=<json_path>
+```
+
+#### Standard Claim Names
+
+- `SUBJECT_CLAIM` - User's unique identifier
+- `EMAIL_CLAIM` - User's email address
+- `EMAIL_VERIFIED_CLAIM` - Email verification status
+- `NAME_CLAIM` - Full name
+- `GIVEN_NAME_CLAIM` - First name
+- `FAMILY_NAME_CLAIM` - Last name
+- `PICTURE_CLAIM` - Avatar/profile picture URL
+- `GROUPS_CLAIM` - Group memberships
+
+#### Example: GitHub Custom Claims
+
+```bash
+OAUTH_PROVIDERS_GITHUB_USERINFO_CLAIMS_SUBJECT_CLAIM=id
+OAUTH_PROVIDERS_GITHUB_USERINFO_CLAIMS_NAME_CLAIM=name
+OAUTH_PROVIDERS_GITHUB_USERINFO_CLAIMS_PICTURE_CLAIM=avatar_url
+OAUTH_PROVIDERS_GITHUB_USERINFO_SECONDARY_CLAIMS_EMAIL_CLAIM=[0].email
+OAUTH_PROVIDERS_GITHUB_USERINFO_SECONDARY_CLAIMS_EMAIL_VERIFIED_CLAIM=[0].verified
+```
+
+### Additional OAuth Parameters
+
+Add custom parameters to authorization requests:
+
+```
+OAUTH_PROVIDERS_<PROVIDER_ID>_ADDITIONAL_PARAMS_<PARAM_NAME>=<value>
+```
+
+#### Example: Google Offline Access
+
+```bash
+OAUTH_PROVIDERS_GOOGLE_ADDITIONAL_PARAMS_ACCESS_TYPE=offline
+OAUTH_PROVIDERS_GOOGLE_ADDITIONAL_PARAMS_PROMPT=consent
+```
+
+### Complete Environment Variable Examples
+
+#### Google OAuth (Environment Variables Only)
+
+```bash
+OAUTH_PROVIDERS_GOOGLE_ENABLED=true
+OAUTH_PROVIDERS_GOOGLE_CLIENT_ID=123456789.apps.googleusercontent.com
+OAUTH_PROVIDERS_GOOGLE_CLIENT_SECRET=GOCSPX-abc123def456
+OAUTH_PROVIDERS_GOOGLE_NAME=Google
+OAUTH_PROVIDERS_GOOGLE_ICON=https://example.com/google.png
+OAUTH_PROVIDERS_GOOGLE_AUTHORIZATION_URL=https://accounts.google.com/o/oauth2/auth
+OAUTH_PROVIDERS_GOOGLE_TOKEN_URL=https://oauth2.googleapis.com/token
+OAUTH_PROVIDERS_GOOGLE_USERINFO_URL=https://www.googleapis.com/oauth2/v3/userinfo
+OAUTH_PROVIDERS_GOOGLE_ISSUER=https://accounts.google.com
+OAUTH_PROVIDERS_GOOGLE_JWKS_URL=https://www.googleapis.com/oauth2/v3/certs
+OAUTH_PROVIDERS_GOOGLE_SCOPES=openid,profile,email
+```
+
+#### GitHub OAuth (Environment Variables Only)
+
+```bash
+OAUTH_PROVIDERS_GITHUB_ENABLED=true
+OAUTH_PROVIDERS_GITHUB_CLIENT_ID=Iv1.abc123def456
+OAUTH_PROVIDERS_GITHUB_CLIENT_SECRET=ghp_xyz789abc123
+OAUTH_PROVIDERS_GITHUB_NAME=GitHub
+OAUTH_PROVIDERS_GITHUB_ICON=https://example.com/github.png
+OAUTH_PROVIDERS_GITHUB_AUTHORIZATION_URL=https://github.com/login/oauth/authorize
+OAUTH_PROVIDERS_GITHUB_TOKEN_URL=https://github.com/login/oauth/access_token
+OAUTH_PROVIDERS_GITHUB_USERINFO_URL=https://api.github.com/user
+OAUTH_PROVIDERS_GITHUB_USERINFO_SECONDARY_URL=https://api.github.com/user/emails
+OAUTH_PROVIDERS_GITHUB_AUTH_HEADER_FORMAT=token %s
+OAUTH_PROVIDERS_GITHUB_ACCEPT_HEADER=application/json
+OAUTH_PROVIDERS_GITHUB_SCOPES=user:email
+OAUTH_PROVIDERS_GITHUB_USERINFO_CLAIMS_SUBJECT_CLAIM=id
+OAUTH_PROVIDERS_GITHUB_USERINFO_CLAIMS_NAME_CLAIM=name
+OAUTH_PROVIDERS_GITHUB_USERINFO_CLAIMS_PICTURE_CLAIM=avatar_url
+OAUTH_PROVIDERS_GITHUB_USERINFO_SECONDARY_CLAIMS_EMAIL_CLAIM=[0].email
+OAUTH_PROVIDERS_GITHUB_USERINFO_SECONDARY_CLAIMS_EMAIL_VERIFIED_CLAIM=[0].verified
+```
+
+#### Microsoft OAuth (Environment Variables Only)
+
+```bash
+OAUTH_PROVIDERS_MICROSOFT_ENABLED=true
+OAUTH_PROVIDERS_MICROSOFT_CLIENT_ID=12345678-1234-1234-1234-123456789abc
+OAUTH_PROVIDERS_MICROSOFT_CLIENT_SECRET=abc~123DEF456ghi789
+OAUTH_PROVIDERS_MICROSOFT_NAME=Microsoft
+OAUTH_PROVIDERS_MICROSOFT_ICON=https://example.com/microsoft.png
+# Use UUID-based URLs for personal Microsoft accounts
+OAUTH_PROVIDERS_MICROSOFT_AUTHORIZATION_URL=https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/oauth2/v2.0/authorize
+OAUTH_PROVIDERS_MICROSOFT_TOKEN_URL=https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/oauth2/v2.0/token
+OAUTH_PROVIDERS_MICROSOFT_USERINFO_URL=https://graph.microsoft.com/v1.0/me
+OAUTH_PROVIDERS_MICROSOFT_ISSUER=https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0
+OAUTH_PROVIDERS_MICROSOFT_JWKS_URL=https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/discovery/v2.0/keys
+OAUTH_PROVIDERS_MICROSOFT_SCOPES=openid,profile,email,User.Read
+OAUTH_PROVIDERS_MICROSOFT_USERINFO_CLAIMS_SUBJECT_CLAIM=id
+OAUTH_PROVIDERS_MICROSOFT_USERINFO_CLAIMS_EMAIL_CLAIM=mail
+OAUTH_PROVIDERS_MICROSOFT_USERINFO_CLAIMS_NAME_CLAIM=displayName
+OAUTH_PROVIDERS_MICROSOFT_USERINFO_CLAIMS_GIVEN_NAME_CLAIM=givenName
+OAUTH_PROVIDERS_MICROSOFT_USERINFO_CLAIMS_FAMILY_NAME_CLAIM=surname
+OAUTH_PROVIDERS_MICROSOFT_USERINFO_CLAIMS_EMAIL_VERIFIED_CLAIM=true
+```
+
+**Important Notes for Microsoft**:
+
+1. **UUID vs /consumers**: Microsoft returns the UUID-based issuer (`9188040d-6c67-4c5b-b112-36a304b66dad`) for personal accounts instead of `/consumers`. You MUST use the UUID in all URLs for issuer validation to pass.
+
+2. **Finding your tenant UUID**: The UUID `9188040d-6c67-4c5b-b112-36a304b66dad` is the standard Microsoft consumer tenant. For organizational tenants, use your organization's tenant ID.
+
+3. **Issuer URL matching**: The `ISSUER` URL must exactly match what Microsoft returns in ID tokens, or OIDC validation will fail.
+
+### Heroku Configuration
+
+To configure providers in Heroku:
+
+```bash
+# Set variables one at a time
+heroku config:set OAUTH_PROVIDERS_GOOGLE_ENABLED=true --app your-app-name
+heroku config:set OAUTH_PROVIDERS_GOOGLE_CLIENT_ID=your-client-id --app your-app-name
+# ... etc
+
+# Or use Heroku dashboard UI to set all variables
+```
+
+### Verifying Configuration
+
+Check loaded providers in application logs:
+
+```
+OAuth providers loaded providers_count=3 enabled_providers=[google github microsoft]
+```
+
+Each provider should log:
+
+```
+Loaded OAuth provider configuration provider_key=google name=Google
+```
+
+### Environment Variable Troubleshooting
+
+#### Provider not appearing
+
+- Verify `OAUTH_PROVIDERS_<PROVIDER_ID>_ENABLED=true` is set
+- Check provider ID format (must be uppercase in environment variable)
+- Review application logs for discovery output
+
+#### OIDC issuer mismatch error
+
+```
+failed to create OIDC provider: oidc: issuer URL provided to client (...) did not match the issuer URL returned by provider (...)
+```
+
+**Solution**: Set `OAUTH_PROVIDERS_<PROVIDER_ID>_ISSUER` to the exact URL the provider returns. For Microsoft personal accounts, use the UUID-based URL (`9188040d-6c67-4c5b-b112-36a304b66dad`), not `/consumers`.
+
+#### Missing userinfo data
+
+- Verify `USERINFO_URL` is correct
+- Check claim mappings match provider's JSON response
+- Add secondary/additional endpoints if needed
 
 ## Managing Multiple Environments
 

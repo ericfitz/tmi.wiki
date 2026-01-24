@@ -22,7 +22,7 @@ Choose your deployment method:
 ## Building the Server
 
 ### Prerequisites
-- Go 1.24 or later
+- Go 1.25.6 or later (verified in go.mod)
 - Git
 - Make
 
@@ -117,7 +117,7 @@ TMI includes a setup script to automate Heroku configuration:
 
 ```bash
 # Interactive configuration
-make heroku-setup
+make setup-heroku
 
 # Or run directly
 uv run scripts/setup-heroku-env.py
@@ -160,9 +160,9 @@ heroku config:set \
 
 **Critical**: Heroku requires specific configuration for WebSocket support:
 
-1. **Port Binding**: Update `Procfile` to bind to Heroku's port:
+1. **Port Binding**: The `Procfile` binds to Heroku's dynamically assigned port:
 ```
-web: SERVER_PORT=$PORT bin/tmiserver
+web: SERVER_PORT=$PORT bin/server
 ```
 
 2. **CORS Origins**: Configure allowed WebSocket origins:
@@ -174,6 +174,7 @@ heroku config:set WEBSOCKET_ALLOWED_ORIGINS="https://your-frontend.com,https://w
 ```bash
 heroku features:enable http-session-affinity --app my-tmi-server
 ```
+Note: Session affinity uses HTTP cookies to route reconnection attempts to the same dyno.
 
 ### Scaling on Heroku
 
@@ -200,6 +201,31 @@ heroku pg:info --app my-tmi-server
 # Redis info
 heroku redis:info --app my-tmi-server
 ```
+
+### Heroku Build Details
+
+TMI uses the following files for Heroku deployment:
+- **Procfile**: `web: SERVER_PORT=$PORT bin/server`
+- **app.json**: Defines addons (PostgreSQL essential-0, Redis mini), environment variables, and `GO_INSTALL_PACKAGE_SPEC`
+
+Database migrations run automatically on startup via GORM AutoMigrate.
+
+### Heroku Troubleshooting
+
+**Application Error (H10)**: Server failed to bind to $PORT
+```bash
+# Verify Procfile uses SERVER_PORT=$PORT
+cat Procfile
+```
+
+**WebSocket CORS Error**: Add frontend origin to allowed origins
+```bash
+heroku config:set WEBSOCKET_ALLOWED_ORIGINS="https://your-frontend.com" --app my-tmi-server
+```
+
+For detailed Heroku deployment documentation including cost estimation, security considerations, and CI/CD integration, see the [Heroku Deployment Guide](https://github.com/ericfitz/tmi/blob/main/docs/migrated/operator/deployment/heroku-deployment.md).
+
+<!-- Migrated from: docs/operator/deployment/heroku-deployment.md on 2025-01-24 -->
 
 ## Docker Compose Deployment
 
@@ -825,3 +851,7 @@ server:
 - [Database Setup](Database-Setup)
 - [Security Best Practices](Security-Best-Practices)
 - [Configuration Reference](Configuration-Reference)
+
+## Detailed Documentation
+
+For comprehensive deployment documentation including troubleshooting, performance tuning, and monitoring, see the [Deployment Guide](https://github.com/ericfitz/tmi/blob/main/docs/migrated/operator/deployment/deployment-guide.md) in the repository.

@@ -2,6 +2,8 @@
 
 Promtail logger application for sending TMI server logs to Grafana via Loki.
 
+> **Important**: Promtail is entering End-of-Life (EOL) phase and is expected to reach EOL on March 2, 2026. All future feature development will occur in [Grafana Alloy](https://grafana.com/docs/alloy/latest/). Consider migrating to Alloy for new deployments.
+
 ## Overview
 
 The TMI Promtail Logger is a lightweight log forwarding service that streams TMI server logs to Grafana Loki for centralized logging, monitoring, and analysis. It uses Grafana's Promtail agent configured specifically for Heroku deployments to collect and forward logs in real-time.
@@ -27,37 +29,118 @@ This tool enables comprehensive log management for TMI server deployments, makin
 ## Architecture
 
 ```
-┌─────────────┐
-│ TMI Server  │
-│  (Heroku)   │
-└──────┬──────┘
-       │ Heroku Log Drain (HTTPS)
-       ▼
-┌─────────────┐
-│  Promtail   │
-│  (Heroku)   │
-└──────┬──────┘
-       │ HTTPS + Basic Auth
-       ▼
-┌─────────────┐
-│    Loki     │
-│  (Grafana)  │
-└──────┬──────┘
-       │
-       ▼
-┌─────────────┐
-│   Grafana   │
-│  Dashboard  │
-└─────────────┘
+                           +---------------------+
+                           |     TMI Server      |
+                           | (Heroku or Docker)  |
+                           +---------+-----------+
+                                     |
+            +------------------------+------------------------+
+            |                                                 |
+            v                                                 v
++-----------+-----------+                       +-------------+-------------+
+|    Heroku Log Drain   |                       |   Local Docker Container  |
+|       (HTTPS)         |                       |      (Volume Mount)       |
++-----------+-----------+                       +-------------+-------------+
+            |                                                 |
+            v                                                 v
++-----------+-----------+                       +-------------+-------------+
+|      Promtail         |                       |        Promtail           |
+|      (Heroku)         |                       |        (Docker)           |
++-----------+-----------+                       +-------------+-------------+
+            |                                                 |
+            +------------------------+------------------------+
+                                     |
+                                     v
+                           +---------+---------+
+                           |       Loki        |
+                           |  (Grafana Cloud)  |
+                           +---------+---------+
+                                     |
+                                     v
+                           +---------+---------+
+                           |      Grafana      |
+                           |    Dashboard      |
+                           +-------------------+
 ```
 
 ### How It Works
 
-1. **TMI Server** generates logs on Heroku
-2. **Heroku Log Drain** forwards logs to Promtail via HTTPS
+1. **TMI Server** generates logs (on Heroku or locally)
+2. **Log Collection** via Heroku Log Drain or Docker volume mounts
 3. **Promtail** processes and enriches logs with labels
 4. **Loki** stores logs in time-series format
 5. **Grafana** provides querying and visualization
+
+## Deployment Options
+
+TMI supports two Promtail deployment methods:
+
+| Method | Use Case | Repository |
+|--------|----------|------------|
+| **Heroku Deployment** | Production Heroku deployments | `/Users/efitz/Projects/tmi-promtail` |
+| **Local Docker Container** | Development and testing | Built-in TMI project |
+
+## Local Docker Container (Development)
+
+<!-- Migrated from: docs/developer/setup/promtail-container.md on 2025-01-24 -->
+
+For local development, TMI includes a containerized Promtail instance that collects logs from the TMI server.
+
+### Quick Start
+
+```bash
+# 1. Create config from template
+cp promtail/config.yaml.template promtail/config.yaml
+
+# 2. Edit config.yaml and add your Loki URL
+# Example: https://1234:glc_xxxxx@logs-prod-036.grafana.net/api/prom/push
+
+# 3. Build and start Promtail
+make build-promtail
+make start-promtail
+```
+
+### Container Architecture
+
+- **Fetcher Stage**: `cgr.dev/chainguard/wolfi-base:latest` - Downloads Promtail binary
+- **Runtime Stage**: `busybox:1.37-glibc` - Minimal runtime with POSIX shell
+- **Security**: Runs as non-root user (65534:65534), read-only log mounts
+
+### Environment Variables
+
+| Variable | Required | Description | Example |
+|----------|----------|-------------|---------|
+| `LOKI_URL` | **Yes** | Loki push endpoint | `https://1234:key@logs.grafana.net/api/prom/push` |
+| `LOKI_USERNAME` | No | Basic auth username | `1234567` |
+| `LOKI_PASSWORD` | No | Basic auth password | `glc_xxxxx` |
+
+### Make Commands
+
+| Command | Description |
+|---------|-------------|
+| `make build-promtail` | Build Promtail container image |
+| `make start-promtail` | Start Promtail with log collection |
+| `make stop-promtail` | Stop Promtail container |
+| `make clean-promtail` | Remove Promtail container |
+
+### Volume Mounts
+
+| Host Path | Container Path | Purpose |
+|-----------|---------------|---------|
+| `./logs/` | `/logs/` | Development logs (tmi.log, server.log) |
+| `/var/log/tmi/` | `/var/log/tmi/` | Production logs |
+
+### Security Notes
+
+- `promtail/config.yaml` contains credentials and is **not tracked by git**
+- `promtail/config.yaml.template` is safe to commit (no secrets)
+- Configuration is generated at container startup from environment variables
+
+---
+
+## Heroku Deployment (Production)
+
+For production deployments on Heroku, use the dedicated tmi-promtail repository.
 
 ## Prerequisites
 
@@ -498,6 +581,28 @@ heroku ps:type web=standard-1x --app your-promtail-app
 2. Upgrade dyno type
 3. Clear position file periodically (though it's ephemeral on Heroku)
 
+### Local Docker Container Troubleshooting
+
+**Container Fails to Start:**
+```bash
+# Check for LOKI_URL
+docker logs promtail
+
+# Expected error if LOKI_URL not set:
+# ERROR: LOKI_URL environment variable is required
+```
+
+**Solution**: Ensure `promtail/config.yaml` exists or set `LOKI_URL` environment variable.
+
+**No Logs Being Shipped:**
+```bash
+# Check if files are being tailed
+docker logs promtail 2>&1 | grep "Adding target"
+
+# Should see:
+# level=info msg="Adding target" key="/logs/tmi.log:..."
+```
+
 ## Performance Considerations
 
 ### Dyno Sizing
@@ -662,6 +767,7 @@ Cons: Less control over log processing and enrichment
 - [LogQL Query Language](https://grafana.com/docs/loki/latest/query/)
 - [Heroku Log Drains](https://devcenter.heroku.com/articles/log-drains)
 - [Grafana Cloud](https://grafana.com/products/cloud/)
+- [Grafana Alloy](https://grafana.com/docs/alloy/latest/) - Promtail's successor
 
 ## Support
 
@@ -674,5 +780,5 @@ For issues:
 
 ---
 
-**Promtail Version**: 3.5.5
+**Promtail Version**: 3.5.5 (auto-detected from GitHub API for local container)
 **License**: Apache License 2.0

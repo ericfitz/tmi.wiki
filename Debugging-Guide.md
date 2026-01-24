@@ -702,6 +702,9 @@ redis-cli --sample
    websocat wss://api.example.com/ws
    ```
 
+5. **Use WebSocket Test Harness**:
+   See [[WebSocket-Test-Harness]] for a comprehensive Go-based testing tool that supports OAuth authentication, host/participant modes, and detailed message logging.
+
 ### Debugging Performance Issues
 
 1. **Check server logs for slow requests**:

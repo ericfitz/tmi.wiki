@@ -770,3 +770,82 @@ def api_call_with_retry(method, url, **kwargs):
 - [[Webhook-Integration]] - Webhook setup
 - [[Addon-System]] - Addon integration
 - [API Workflows Specification](https://github.com/ericfitz/tmi/blob/master/docs/reference/apis/api-workflows.json)
+
+## Generating Workflow Documentation
+
+<!-- Migrated from: docs/developer/prompts/workflow-generation.md on 2025-01-24 -->
+
+For developers needing to update or extend the API workflow documentation, use this AI-assisted prompt template. This is useful when the OpenAPI specification has been updated with new endpoints or when additional test workflows need to be documented.
+
+### Prompt Template for Workflow Generation
+
+When working with an AI assistant (Claude, GPT-4, etc.), provide the following context and instructions:
+
+```
+You are an experienced software developer specializing in implementing back-end API servers, and you are passionate about reliability, which you have learned from experience requires thorough testing.
+
+You have been assigned the task of analyzing the TMI OpenAPI 3.0 specification JSON file docs/reference/apis/tmi-openapi.json and generating a json file that will be used to drive automated testing.
+
+The openapi spec defines hierarchical objects, such as "diagram" objects as children of "threat_model" objects. Most APIs require OAuth authentication/authorization (some are public and don't require authentication or authorization). We support the "authorization code with PKCE" OAuth flow.
+
+The problem with automated testing of complex APIs is that many API calls depend on state established with earlier API calls. For example, you must authenticate before you can create objects. You must create an object before you can create child objects of the original object. You can't delete an object that has not yet been created, and so forth.
+
+The TMI API has many endpoints and is moderately complex. In order to test it thoroughly, you are going to need to build and/or use API test automation. And your task is to generate the documentation needed to build that automation. The OpenAPI spec defines the endpoints and schemas, but doesn't explicitly describe the order of operations for API calls that have other API calls as prerequisites, and that's what you're going to create.
+
+Please create a structured JSON "workflows" file that outlines the required API call sequences for testing every supported HTTP method (GET, POST, PUT, PATCH, DELETE, etc.) on every object and every property.
+
+For each object (e.g., "threat_model", "diagram"):
+
+- List dependencies: Prerequisite objects/actions (e.g., to operate on diagram, one must first create a threat model, since diagrams are child objects of threat model objects).
+
+For each method:
+
+- List the sequence, in order of prerequisite calls, starting from OAuth flow
+- Example: To modify the name property of a diagram object, one must perform: OAuth authentication -> PUT /threat_model -> PUT /threat_model/{threat_model_id}/diagram -> PATCH /threat_model/{threat_model_id}/diagram/{diagram_id}/name.
+
+Cover all properties: For PATCH/PUT, include sequences per property if dependencies differ.
+
+Handle hierarchies: Ensure child operations require parent creation.
+
+Output format: JSON with top-level keys as object names, sub-keys as methods, values as arrays of ordered steps (each step: { "action": "METHOD /path", "description": "brief purpose", "prereqs": ["prev-step-ids"] }).
+
+You can see an example output file at docs/reference/apis/api-workflows.json
+
+Ensure completeness for all paths, parameters, and auth in the spec.
+
+Write the json file to the project root directory.
+```
+
+### Key Concepts for Workflow Generation
+
+1. **Hierarchical Dependencies**: Diagrams are children of threat models, threats are children of threat models, etc.
+2. **Authentication First**: All protected endpoints require OAuth authentication via PKCE flow
+3. **State Prerequisites**: Create operations must precede update/delete operations
+4. **Path Parameters**: Child endpoints require parent IDs (e.g., `/threat_models/{threat_model_id}/diagrams`)
+
+### Output Format
+
+The generated `api-workflows.json` should follow this structure:
+
+```json
+{
+  "version": "1.0.0",
+  "workflows": {
+    "object_name": {
+      "method_name": [
+        {
+          "action": "METHOD /path",
+          "description": "Brief purpose",
+          "prereqs": ["prerequisite-step-id"]
+        }
+      ]
+    }
+  }
+}
+```
+
+### Related Files
+
+- **OpenAPI Specification**: `docs/reference/apis/tmi-openapi.json`
+- **Existing Workflows**: `docs/reference/apis/api-workflows.json`
+- **Arazzo Specification**: `docs/reference/apis/tmi.arazzo.yaml` (workflow sequences in OpenAPI Initiative format)

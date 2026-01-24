@@ -1,3 +1,6 @@
+<!-- Migrated from: docs/developer/addons/addons-design.md on 2026-01-24 -->
+<!-- This wiki page contains verified user-facing documentation derived from the design specification -->
+
 # Addon System
 
 This page explains TMI's addon system, which allows administrators to register webhook-based extensions that users can invoke on-demand to enhance threat modeling workflows.
@@ -226,19 +229,24 @@ Before creating addons, you need:
 1. **Administrator privileges** (configured in YAML):
    ```yaml
    administrators:
-     - subject: "admin@example.com"
+     # User admin by provider ID (preferred)
+     - provider: "google"
+       provider_id: "101155414856250184779"
+       email: "admin@example.com"
        subject_type: "user"
-     - subject: "security-team"
+     # Group-based admin
+     - provider: "microsoft"
+       group_name: "security-team"
        subject_type: "group"
    ```
 
 2. **Active webhook subscription**:
    ```bash
-   POST /webhook/subscriptions
+   POST /webhooks/subscriptions
    {
      "name": "STRIDE Analyzer Service",
      "url": "https://analyzer.example.com/webhooks/tmi",
-     "events": [],  # Addons don't need event subscriptions
+     "events": ["addon.invoked"],  # At least one event required
      "secret": "your-hmac-secret"
    }
    ```
@@ -308,27 +316,26 @@ Set custom quotas for specific users:
 
 **Database update** (no API yet):
 ```sql
+-- Use owner_internal_uuid from users table
 INSERT INTO addon_invocation_quotas
-  (owner_id, max_active_invocations, max_invocations_per_hour)
+  (owner_internal_uuid, max_active_invocations, max_invocations_per_hour, created_at, modified_at)
 VALUES
-  ('user-uuid', 5, 50)
-ON CONFLICT (owner_id) DO UPDATE
+  ('user-internal-uuid', 5, 50, NOW(), NOW())
+ON CONFLICT (owner_internal_uuid) DO UPDATE
 SET max_active_invocations = EXCLUDED.max_active_invocations,
-    max_invocations_per_hour = EXCLUDED.max_invocations_per_hour;
+    max_invocations_per_hour = EXCLUDED.max_invocations_per_hour,
+    modified_at = NOW();
 ```
 
 **Check quota usage**:
 ```sql
--- View custom quotas
-SELECT owner_id, max_active_invocations, max_invocations_per_hour
-FROM addon_invocation_quotas;
-
--- Check current usage
-SELECT owner_id, COUNT(*) as active_invocations
-FROM addon_invocations
-WHERE status IN ('pending', 'in_progress')
-GROUP BY owner_id;
+-- View custom quotas with user info
+SELECT q.owner_internal_uuid, u.email, u.name, q.max_active_invocations, q.max_invocations_per_hour
+FROM addon_invocation_quotas q
+JOIN users u ON q.owner_internal_uuid = u.internal_uuid;
 ```
+
+For detailed operator configuration including database schema, Redis monitoring, and backup procedures, see the [Addon Configuration Guide](https://github.com/ericfitz/tmi/blob/main/docs/migrated/operator/addons/addon-configuration.md).
 
 ### Monitoring Invocations
 
@@ -419,14 +426,14 @@ When a user invokes your addon, you receive:
 ```http
 POST /webhooks/tmi
 Content-Type: application/json
-X-Webhook-Event: addon_invocation
+X-Webhook-Event: addon.invoked
 X-Invocation-Id: abc-123-def-456
 X-Addon-Id: 550e8400-e29b-41d4-a716-446655440000
 X-Webhook-Signature: sha256=abc123...
 User-Agent: TMI-Addon-Worker/1.0
 
 {
-  "event_type": "addon_invocation",
+  "event_type": "addon.invoked",
   "invocation_id": "abc-123-def-456",
   "addon_id": "550e8400-e29b-41d4-a716-446655440000",
   "threat_model_id": "threat-model-uuid",
@@ -609,9 +616,9 @@ if __name__ == '__main__':
 2. **Register webhook and addon**:
    ```bash
    # Create webhook
-   curl -X POST https://api.tmi.dev/webhook/subscriptions \
+   curl -X POST https://api.tmi.dev/webhooks/subscriptions \
      -H "Authorization: Bearer $TOKEN" \
-     -d '{"name":"Test","url":"https://abc.ngrok.io/webhooks/tmi","events":[],"secret":"test"}'
+     -d '{"name":"Test","url":"https://abc.ngrok.io/webhooks/tmi","events":["addon.invoked"],"secret":"test-secret-min16"}'
 
    # Create addon (admin token required)
    curl -X POST https://api.tmi.dev/addons \
@@ -674,7 +681,7 @@ if __name__ == '__main__':
 GET /addons/{addon_id}
 
 # Check webhook status
-GET /webhook/subscriptions/{webhook_id}
+GET /webhooks/subscriptions/{webhook_id}
 
 # Check invocation
 GET /invocations/{invocation_id}
@@ -722,6 +729,13 @@ GET /invocations?status=failed
 - [[Webhook-Integration]] - Webhook system overview
 - [[Issue-Tracker-Integration]] - Integration patterns
 - [[REST-API-Reference]] - Complete API documentation
-- [Addon Configuration Guide](https://github.com/ericfitz/tmi/blob/master/docs/operator/addons/addon-configuration.md)
-- [Addon Development Guide](https://github.com/ericfitz/tmi/blob/master/docs/developer/addons/addon-development-guide.md)
-- [Addon Design Document](https://github.com/ericfitz/tmi/blob/master/docs/developer/addons/addons-design.md)
+- [Addon Configuration Guide](https://github.com/ericfitz/tmi/blob/main/docs/migrated/operator/addons/addon-configuration.md) - Operator configuration, database schema, Redis monitoring
+- [Addon Design Document](https://github.com/ericfitz/tmi/blob/main/docs/developer/addons/addons-design.md) - Technical design specification
+
+<!-- Migrated from: docs/developer/addons/addon-development-guide.md on 2026-01-24 -->
+<!-- Updated with content from: docs/operator/addons/addon-configuration.md on 2026-01-24 -->
+<!-- Verification: Corrected event_type from addon_invocation to addon.invoked per source code -->
+<!-- Verification: Corrected webhook path from /webhook/ to /webhooks/ per OpenAPI spec -->
+<!-- Verification: Corrected events array from [] to ["addon.invoked"] per OpenAPI minItems requirement -->
+<!-- Verification: Corrected administrator config format from subject-based to provider/provider_id format -->
+<!-- Verification: Corrected column name from owner_id to owner_internal_uuid per GORM models -->

@@ -430,9 +430,13 @@ Presenter's selected cells.
 
 ### State Synchronization
 
-#### resync_request
+<!-- Migrated from: docs/developer/websocket-sync-protocol.md on 2025-01-24 -->
 
-Request full diagram state resync.
+TMI uses a multi-message synchronization protocol for efficient state management:
+
+#### sync_status_request
+
+Check server's current update vector without receiving full state.
 
 **Sent by**: Any user
 
@@ -441,13 +445,13 @@ Request full diagram state resync.
 **Structure**:
 ```json
 {
-  "message_type": "resync_request"
+  "message_type": "sync_status_request"
 }
 ```
 
-#### resync_response
+#### sync_status_response
 
-Full diagram state for resync.
+Server responds with current update vector.
 
 **Sent by**: Server
 
@@ -456,14 +460,55 @@ Full diagram state for resync.
 **Structure**:
 ```json
 {
-  "message_type": "resync_response",
-  "diagram_json": {
-    "cells": [...],
-    "assets": [...]
-  },
-  "version": 42
+  "message_type": "sync_status_response",
+  "update_vector": 42
 }
 ```
+
+#### sync_request
+
+Request full diagram state if client is stale. If `update_vector` matches server's, server sends `sync_status_response` instead.
+
+**Sent by**: Any user
+
+**Received by**: Server
+
+**Structure**:
+```json
+{
+  "message_type": "sync_request",
+  "update_vector": 40
+}
+```
+
+#### diagram_state
+
+Full diagram state sent on initial connection or in response to `sync_request`.
+
+**Sent by**: Server
+
+**Received by**: Requesting user (or all users on initial connection)
+
+**Structure**:
+```json
+{
+  "message_type": "diagram_state",
+  "diagram_id": "uuid",
+  "update_vector": 42,
+  "cells": [...]
+}
+```
+
+**Sync Protocol Flow**:
+1. Client can send `sync_status_request` to check if they're current
+2. Server responds with `sync_status_response` containing `update_vector`
+3. If client's vector differs, client sends `sync_request` with their vector
+4. Server sends `diagram_state` with full state if client is stale
+
+**Conflict Detection**: TMI uses cell-level state validation. Operations are validated against current cell existence:
+- **Add**: If cell exists, treated as idempotent update
+- **Update**: Rejected if cell doesn't exist
+- **Remove**: Idempotent if cell doesn't exist
 
 ### History
 
@@ -766,15 +811,19 @@ client.addCell({
 
 ## Connection Management
 
+<!-- Migrated from: docs/reference/collaboration-protocol.md on 2025-01-24 -->
+
 ### Timeouts
 
-**Read Timeout**: 60 seconds with ping/pong keepalive
+**Read Timeout**: 90 seconds (3x ping interval)
 
 **Write Timeout**: 10 seconds per message
 
+**Max Message Size**: 64 KB
+
 ### Keepalive
 
-Server sends ping frames every 30 seconds. Client should respond with pong.
+Server sends WebSocket ping frames every 30 seconds. Client must respond with pong frames. If no message or pong is received within 90 seconds, the connection is automatically closed.
 
 ```javascript
 ws.addEventListener('ping', () => {
@@ -810,13 +859,29 @@ ws.onopen = () => {
 
 ### Session Cleanup
 
-Sessions automatically cleanup after 15 minutes of inactivity (no connected clients).
+Sessions automatically cleanup after 5 minutes of inactivity by default (configurable via `WEBSOCKET_INACTIVITY_TIMEOUT_SECONDS` environment variable, minimum 15 seconds). Empty sessions (no connected clients) are cleaned up immediately.
+
+### Host Disconnection
+
+When the session host disconnects:
+1. Session state changes to "terminating"
+2. All participants receive an error message: "Host has disconnected"
+3. All participant connections are closed
+4. Session is removed from the server
+
+The session cannot continue without the host. This ensures the host maintains control over the collaboration session lifecycle.
+
+### Presenter Disconnection
+
+When the current presenter disconnects (but is not the host):
+1. The host automatically becomes the new presenter
+2. If the host is not connected, the first participant with writer permissions becomes presenter
+3. If no writer-permission participants remain, the presenter role is cleared
+4. A `participants_update` is broadcast to all clients
 
 ## Rate Limits
 
-**Message Size**: 4KB maximum per message
-
-**Operation Size**: 50KB maximum per operation
+**Message Size**: 64KB maximum per message
 
 **Rate Limiting**: Server may throttle excessive message rates
 
@@ -868,6 +933,106 @@ Sessions automatically cleanup after 15 minutes of inactivity (no connected clie
 ws.send(JSON.stringify({ message_type: 'resync_request' }));
 ```
 
+## Node Position and Size Format
+
+<!-- Migrated from: docs/developer/integration/client-websocket-integration-guide.md on 2025-01-24 -->
+
+The TMI API supports **two formats** for node position and size properties:
+
+**Format 1 (Nested - Legacy)**:
+```json
+{
+  "id": "uuid",
+  "shape": "process",
+  "position": { "x": 100, "y": 200 },
+  "size": { "width": 80, "height": 60 }
+}
+```
+
+**Format 2 (Flat - Recommended)**:
+```json
+{
+  "id": "uuid",
+  "shape": "process",
+  "x": 100,
+  "y": 200,
+  "width": 80,
+  "height": 60
+}
+```
+
+**Key Points**:
+- **Input**: The API accepts both formats when creating or updating nodes
+- **Output**: The API always returns flat format (Format 2) in responses
+- **Minimum dimensions**: width >= 40, height >= 30
+- **Migration**: Existing clients using nested format will continue to work
+
+## Collaboration Session REST API
+
+<!-- Migrated from: docs/developer/integration/client-websocket-integration-guide.md on 2025-01-24 -->
+
+Before establishing a WebSocket connection, use the REST API to manage collaboration sessions:
+
+### Discovering Sessions
+
+**GET /me/sessions** - List all active sessions the user can access
+
+### Creating a Session
+
+**POST /threat_models/{id}/diagrams/{id}/collaborate** - Create new session
+- Returns 201 on success
+- Returns 409 if session already exists (use PUT to join)
+
+### Joining a Session
+
+**PUT /threat_models/{id}/diagrams/{id}/collaborate** - Join existing session
+- Returns 200 on success
+- Returns 404 if no session exists (use POST to create)
+
+### Leaving a Session
+
+**DELETE /threat_models/{id}/diagrams/{id}/collaborate** - Leave session
+
+### Session Join Flow
+
+**Critical**: Complete the REST API call before establishing the WebSocket connection:
+
+1. Call POST `/collaborate` to create or PUT to join
+2. Verify success via HTTP status code (201 or 200)
+3. Connect to WebSocket using the `websocket_url` from the response
+4. Handle initial state sync message
+
+## Echo Prevention
+
+<!-- Migrated from: docs/developer/integration/client-websocket-integration-guide.md on 2025-01-24 -->
+
+When applying remote operations, prevent echo loops by tracking a flag:
+
+```javascript
+handleDiagramOperation(message) {
+  if (message.user_id === this.currentUser.email) {
+    return; // Skip own operations echoed back
+  }
+
+  this.isApplyingRemoteChange = true;
+  try {
+    this.applyOperationToEditor(message.operation);
+  } finally {
+    this.isApplyingRemoteChange = false;
+  }
+}
+```
+
+When sending local changes, check the flag:
+```javascript
+diagramEditor.on('cellChanged', (change) => {
+  if (this.isApplyingRemoteChange) {
+    return; // Don't send WebSocket message for remote changes
+  }
+  this.sendOperation(change);
+});
+```
+
 ## Related Documentation
 
 - [[API-Overview]] - API authentication and design
@@ -875,4 +1040,7 @@ ws.send(JSON.stringify({ message_type: 'resync_request' }));
 - [[API-Workflows]] - Common usage patterns
 - [[Working-with-Data-Flow-Diagrams]] - Diagram editing guide
 - [[Collaborative-Threat-Modeling]] - Collaboration features
+- [[WebSocket-Test-Harness]] - Go-based tool for testing WebSocket collaboration
 - [AsyncAPI Specification](https://github.com/ericfitz/tmi/blob/master/docs/reference/apis/tmi-asyncapi.yml)
+- [Collaboration Protocol Flow](https://github.com/ericfitz/tmi/blob/master/docs/migrated/reference/collaboration-protocol.md) - Detailed protocol documentation with message sequences
+- [Client WebSocket Integration Guide](https://github.com/ericfitz/tmi/blob/master/docs/migrated/developer/integration/client-websocket-integration-guide.md) - Comprehensive client implementation patterns

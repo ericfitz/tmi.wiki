@@ -19,7 +19,7 @@ This document describes the system architecture, component design, data models, 
 ```
 ┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
 │   Web Clients   │◄──►│   Load Balancer  │◄──►│  TMI Server(s)  │
-│  (React/Vue/etc)│    │   (Nginx/HAProxy)│    │   (Go/Echo)     │
+│  (React/Vue/etc)│    │   (Nginx/HAProxy)│    │   (Go/Gin)      │
 └─────────────────┘    └──────────────────┘    └─────────────────┘
                                                         │
                                                         ▼
@@ -128,7 +128,7 @@ TMI follows DDD principles to organize business logic:
 **Handler Pattern**:
 ```go
 // api/threat_model_handlers.go
-func CreateThreatModel(c echo.Context) error {
+func CreateThreatModel(c *gin.Context) error {
     // 1. Parse request
     // 2. Validate input
     // 3. Apply business logic
@@ -389,7 +389,22 @@ Identified security risk or vulnerability.
 
 ## Authentication and Authorization
 
-### OAuth 2.0 Flow
+<!-- Migrated from: docs/reference/architecture/oauth-flow-diagrams.md on 2025-01-24 -->
+
+TMI implements comprehensive authentication flows including:
+- **OAuth 2.0 with PKCE** (RFC 7636) for enhanced security
+- **SAML 2.0** for enterprise SSO integration
+- **JWT tokens** for API authentication (HS256, RS256, or ES256 signing)
+
+For detailed sequence diagrams and visual documentation of all authentication flows, see the TMI source repository at `docs/migrated/reference/architecture/oauth-flow-diagrams.md`, which includes:
+- Complete PKCE flow sequences with Redis state management
+- Token refresh flows and lifecycle diagrams
+- State management and CSRF protection details
+- Multi-provider support (Google, GitHub, Microsoft, TMI test provider)
+- SAML SP-initiated and IdP-initiated flows
+- Error handling scenarios
+
+### OAuth 2.0 Flow Overview
 
 ```
 [Client] → [OAuth Provider] → [TMI Auth] → [JWT Token] → [Protected Resources]
@@ -420,6 +435,108 @@ Identified security risk or vulnerability.
      "expires_in": 86400
    }
    ```
+
+### User Identification Architecture
+
+<!-- Migrated from: docs/developer/planning/user-identification-architecture.md on 2025-01-24 -->
+
+TMI uses a consolidated user identification architecture with clear separation between internal and external identifiers:
+
+#### User Identity Fields
+
+| Field | Purpose | Visibility |
+|-------|---------|------------|
+| `internal_uuid` | Database primary key, foreign keys, rate limiting, quotas | Internal only (never in API responses) |
+| `provider` | OAuth provider name (tmi, google, github, microsoft, azure) | Internal and API |
+| `provider_user_id` | Provider's user identifier (in JWT `sub` claim) | In API `id` field |
+| `email` | User's email address | API responses |
+| `name` | Display name | API responses |
+
+#### Key Design Decisions
+
+1. **Provider-Scoped Users**: Users from different OAuth providers are treated as separate users, even with the same email address. `alice@google` and `alice@github` are distinct users.
+
+2. **Consolidated Schema**: All user data is stored in a single `users` table with `(provider, provider_user_id)` as a unique constraint. No separate `user_providers` table.
+
+3. **JWT Claims**: The JWT `sub` claim always contains the `provider_user_id`, never the `internal_uuid`. This ensures external systems work with provider identifiers.
+
+4. **Context Utilities**: Handler code uses `GetUserFromContext()`, `GetUserInternalUUID()`, and `GetUserProviderID()` for type-safe access to user identity.
+
+5. **Redis Caching**: User lookups are cached with 15-minute TTL to reduce database queries.
+
+#### Database Schema
+
+```sql
+CREATE TABLE users (
+    internal_uuid UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    provider TEXT NOT NULL,
+    provider_user_id TEXT NOT NULL,
+    email TEXT NOT NULL,
+    name TEXT NOT NULL,
+    -- ... other fields
+    UNIQUE(provider, provider_user_id)
+);
+```
+
+### User and Group Management
+
+<!-- Migrated from: docs/developer/planning/user-group-management-decisions.md on 2025-01-24 -->
+
+TMI provides comprehensive user and group management through admin APIs and provider-scoped endpoints.
+
+#### User Deletion Strategy
+
+TMI uses hard deletion with automatic ownership transfer:
+
+1. Begin transaction
+2. For each owned threat model:
+   - Find alternate owner (another user with 'owner' role)
+   - If alternate owner exists: Transfer ownership + remove deleting user's permissions
+   - If no alternate owner: Delete threat model (CASCADE deletes diagrams, threats, etc.)
+3. Delete remaining permissions (reader/writer on other threat models)
+4. Delete user record (CASCADE deletes related entities)
+5. Commit transaction
+6. Audit log deletion with statistics
+
+This ensures:
+- Data consistency with existing self-deletion flow
+- Transactional integrity (no orphaned resources)
+- Automatic ownership transfer preserves collaborative work
+- Hard deletion complies with data minimization principles
+
+#### Group Management
+
+Groups in TMI follow a provider-scoped model:
+- **Provider-specific groups**: Come from IdP claims (SAML/OAuth)
+- **Provider-independent groups**: Created by admins with `provider="*"`
+- **Special "everyone" group**: Grants access to all authenticated users
+
+#### Authorization Middleware
+
+TMI uses layered authorization middleware:
+
+1. **Admin-Only** (`AdministratorMiddleware`): All `/admin/*` endpoints require administrator privileges
+2. **Same-Provider** (`SameProviderMiddleware`): SAML/OAuth endpoints validate JWT idp claim matches path parameter
+3. **SAML-Only** (`SAMLProviderOnlyMiddleware`): Rejects non-SAML providers
+
+#### Admin API Endpoints
+
+| Endpoint | Method | Purpose |
+|----------|--------|---------|
+| `/admin/users` | GET | List all users with filtering |
+| `/admin/users/{id}` | GET/PATCH | Get/update user details |
+| `/admin/users` | DELETE | Delete user by provider + provider_id |
+| `/admin/groups` | GET/POST | List/create groups |
+| `/admin/groups/{id}` | GET/PATCH | Get/update group details |
+
+#### SAML UI Endpoints
+
+| Endpoint | Purpose |
+|----------|---------|
+| `/saml/providers/{idp}/users` | List users from caller's SAML provider |
+| `/oauth2/providers/{idp}/groups` | List groups from caller's provider |
+
+**Security**: Users can only access data from their own provider (prevents cross-provider information leakage).
 
 ### Role-Based Access Control (RBAC)
 
@@ -813,6 +930,54 @@ ws://localhost:8080/threat_models/{tm_id}/diagrams/{diagram_id}/ws?token={jwt}
 **GitOps**: Infrastructure and application deployment automation
 
 **Blue-Green Deployment**: Zero-downtime deployment strategy
+
+## Implementation Reference
+
+### User and Group Management APIs
+
+<!-- Updated from: docs/migrated/developer/planning/user-group-management-apis.md on 2025-01-24 -->
+
+TMI provides comprehensive admin-level user and group management APIs:
+
+**Admin-Only APIs (Cross-Provider)** - All implemented:
+- `GET/PATCH/DELETE /admin/users` - List, update, delete users across all providers
+- `GET/POST/PATCH/DELETE /admin/groups` - Manage groups including provider-independent groups (provider="*")
+- Note: Group deletion returns 501 (placeholder for future implementation)
+
+**SAML UI-Driven APIs (Provider-Scoped)** - All implemented:
+- `GET /saml/providers/{idp}/users` - List users for SAML provider autocomplete
+- Enhanced `GET /oauth2/providers/{idp}/groups` with authorization checks
+
+**Implementation Components**:
+- Database stores: `api/user_store.go`, `api/group_store.go`
+- Admin handlers: `api/admin_user_handlers.go`, `api/admin_group_handlers.go`
+- SAML handlers: `api/saml_user_handlers.go`
+- Provider auth middleware: `api/provider_auth_middleware.go`
+
+For complete design decisions, see the source repository: `docs/migrated/developer/planning/user-group-management-decisions.md`
+
+## Source Repository Reference Materials
+
+<!-- Migrated from: docs/reference/README.md on 2025-01-24 -->
+
+The TMI source repository contains comprehensive reference documentation organized in the `docs/reference/` directory:
+
+### Directory Structure
+
+| Directory | Content |
+|-----------|---------|
+| `docs/reference/architecture/` | System architecture diagrams, OAuth flow diagrams, ADRs |
+| `docs/reference/schemas/` | Database schema definitions and data models |
+| `docs/reference/apis/` | OpenAPI, AsyncAPI, and Arazzo specifications |
+
+### Key Reference Files
+
+- **`collaboration-protocol.md`** - Complete WebSocket collaboration protocol specification including roles (Host, Participant, Presenter), message types, session lifecycle, undo/redo mechanics, and security considerations
+- **`tmi-openapi.json`** - OpenAPI 3.0.3 specification for the REST API
+- **`tmi-asyncapi.yml`** - AsyncAPI specification for WebSocket real-time collaboration
+- **`tmi.arazzo.yaml`** / **`tmi.arazzo.json`** - Arazzo workflow specifications with PKCE OAuth flows
+
+For detailed API specifications, see [[API-Specifications]].
 
 ## Next Steps
 

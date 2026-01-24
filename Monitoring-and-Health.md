@@ -1,5 +1,7 @@
 # Monitoring and Health
 
+<!-- Migrated from: docs/operator/monitoring/README.md on 2025-01-24 -->
+
 This guide covers monitoring, health checks, metrics collection, log aggregation, and alerting for TMI operations.
 
 ## Overview
@@ -18,18 +20,30 @@ Effective monitoring is critical for maintaining TMI's availability, performance
 ### Server Health
 
 ```bash
-# Basic health check
-curl https://tmi.example.com/version
+# Basic health check (root endpoint returns API info with health status)
+curl https://tmi.example.com/
 
-# Expected response:
+# Expected response structure:
 {
-  "version": "1.0.0",
-  "build": "2025-11-12",
-  "go_version": "1.24"
+  "status": {
+    "code": "OK",           # "OK" or "DEGRADED"
+    "time": "2025-01-24T..."
+  },
+  "service": {
+    "name": "TMI",
+    "build": "0.272.2-abc123"
+  },
+  "api": {
+    "version": "1.0.0",
+    "specification": "https://github.com/ericfitz/tmi/..."
+  }
 }
 
+# When status is DEGRADED, health details are included:
+# "health": { "database": {...}, "redis": {...} }
+
 # Check OAuth providers
-curl https://api.tmi.example.com/oauth2/providers
+curl https://tmi.example.com/oauth2/providers
 ```
 
 ### Database Health
@@ -71,15 +85,15 @@ redis-cli -h redis-host -a password info stats | grep keyspace_hits
 ### TMI Observability Stack
 
 ```
-[TMI Application] → [Metrics Collection] → [Time Series DB]
-                 → [Log Aggregation]   → [Log Storage]
-                 → [Health Checks]     → [Alerting System]
+[TMI Application] --> [Metrics Collection] --> [Time Series DB]
+                 --> [Log Aggregation]   --> [Log Storage]
+                 --> [Health Checks]     --> [Alerting System]
 ```
 
 ### Key Components
 
-- **Metrics Collection**: Application and system metrics (Prometheus)
-- **Log Aggregation**: Centralized logging (Promtail/Loki, ELK Stack)
+- **Metrics Collection**: Application and system metrics (Prometheus recommended)
+- **Log Aggregation**: Centralized logging (Promtail/Loki native, ELK Stack alternative)
 - **Health Monitoring**: Service availability and performance
 - **Alerting System**: Proactive issue notification
 - **Dashboards**: Visualization (Grafana)
@@ -88,7 +102,7 @@ redis-cli -h redis-host -a password info stats | grep keyspace_hits
 
 ### Application Metrics
 
-TMI exposes metrics for monitoring application health and performance.
+TMI tracks performance metrics internally via `api/performance_monitor.go`.
 
 #### HTTP Metrics
 
@@ -198,21 +212,22 @@ Monitor infrastructure resources:
 
 ### Structured Logging
 
-TMI uses structured JSON logging for machine-readable logs.
+TMI uses structured JSON logging via the `internal/slogging` package.
 
 #### Log Configuration
 
 ```yaml
+# Configuration options verified in source code (internal/config/config.go)
 logging:
   level: "info"                    # debug, info, warn, error
-  log_dir: "/var/log/tmi"
-  max_age_days: 30                 # Log retention
-  max_size_mb: 100                 # Max file size
-  max_backups: 10                  # Number of rotated files
-  also_log_to_console: true        # Dual logging
+  log_dir: "logs"                  # Default: "logs" (dev), "/var/log/tmi" (prod)
+  max_age_days: 7                  # Log retention (default: 7)
+  max_size_mb: 100                 # Max file size (default: 100)
+  max_backups: 10                  # Number of rotated files (default: 10)
+  also_log_to_console: true        # Dual logging (default: true)
   log_api_requests: false          # Request logging
   log_websocket_messages: false    # WebSocket message logging
-  redact_auth_tokens: true         # Security
+  redact_auth_tokens: true         # Security redaction
 ```
 
 #### Log Categories
@@ -326,20 +341,36 @@ message: "websocket"
 
 #### API Health Check
 
-```bash
-# Version endpoint
-curl https://api.tmi.example.com/version
+The root endpoint (`/`) provides comprehensive health information:
 
-# Response includes:
+```bash
+# Root endpoint returns API info with health status
+curl https://tmi.example.com/
+
+# Response structure:
 {
-  "version": "1.0.0",
-  "build": "2025-11-12",
-  "go_version": "1.24"
+  "status": {
+    "code": "OK",           # "OK" when healthy, "DEGRADED" when issues detected
+    "time": "2025-01-24T12:00:00Z"
+  },
+  "service": {
+    "name": "TMI",
+    "build": "0.272.2-abc123"
+  },
+  "api": {
+    "version": "1.0.0",
+    "specification": "https://github.com/ericfitz/tmi/blob/main/docs/reference/apis/tmi-openapi.json"
+  }
 }
 
-# OAuth provider check
-curl https://api.tmi.example.com/oauth2/providers
+# When DEGRADED, health details are included:
+# "health": {
+#   "database": { "status": "OK" | "UNHEALTHY", "message": "..." },
+#   "redis": { "status": "OK" | "UNHEALTHY", "message": "..." }
+# }
 
+# OAuth provider check
+curl https://tmi.example.com/oauth2/providers
 # Response lists enabled providers
 ```
 
@@ -351,17 +382,20 @@ Create a health check script:
 #!/bin/bash
 # health-check.sh
 
-HEALTH_URL="https://api.tmi.example.com/version"
+HEALTH_URL="https://tmi.example.com/"
 LOG_FILE="/var/log/tmi/health-check.log"
 
-if curl -f -s "$HEALTH_URL" > /dev/null 2>&1; then
+RESPONSE=$(curl -s "$HEALTH_URL")
+STATUS=$(echo "$RESPONSE" | jq -r '.status.code')
+
+if [ "$STATUS" = "OK" ]; then
     echo "$(date): TMI server is healthy" >> $LOG_FILE
     exit 0
 else
-    echo "$(date): TMI server is unhealthy" >> $LOG_FILE
+    echo "$(date): TMI server status: $STATUS" >> $LOG_FILE
     # Send alert
     curl -X POST https://alerts.example.com/webhook \
-      -d '{"service": "tmi", "status": "unhealthy"}'
+      -d '{"service": "tmi", "status": "'"$STATUS"'"}'
     exit 1
 fi
 ```
@@ -380,7 +414,7 @@ If running on Kubernetes, configure liveness and readiness probes:
 ```yaml
 livenessProbe:
   httpGet:
-    path: /version
+    path: /
     port: 8080
   initialDelaySeconds: 30
   periodSeconds: 10
@@ -388,7 +422,7 @@ livenessProbe:
 
 readinessProbe:
   httpGet:
-    path: /version
+    path: /
     port: 8080
   initialDelaySeconds: 5
   periodSeconds: 5
@@ -662,10 +696,12 @@ Panels to include:
 
 **Symptom**: Metrics not showing in monitoring system
 
+**Note**: TMI does not expose a `/metrics` endpoint natively. You need to configure external metrics collection.
+
 **Check**:
 ```bash
-# Verify metrics endpoint
-curl http://localhost:8080/metrics
+# Verify TMI root endpoint is responding
+curl http://localhost:8080/
 
 # Check Prometheus scrape configuration
 # Check Prometheus targets

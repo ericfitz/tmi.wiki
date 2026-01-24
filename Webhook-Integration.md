@@ -1,5 +1,7 @@
 # Webhook Integration
 
+<!-- Migrated from: docs/developer/integration/webhook-subscriptions.md on 2025-01-24 -->
+
 This page explains how to set up and use TMI's webhook system to receive real-time notifications when threat models, diagrams, and other resources change.
 
 ## Overview
@@ -377,9 +379,10 @@ app.post('/webhooks/tmi', (req, res) => {
 
 ### Default Quotas (Per Owner)
 
+<!-- Verified against api/webhook_store.go constants -->
 - **Max Subscriptions**: 10 active subscriptions
-- **Subscription Creation**: 5 requests/minute, 100 requests/day
-- **Event Publication**: 100 events/minute
+- **Subscription Creation**: 10 requests/minute, 20 requests/day
+- **Event Publication**: 12 events/minute
 
 ### Custom Quotas
 
@@ -678,10 +681,109 @@ curl https://api.tmi.dev/webhook/deliveries \
 3. Return 2xx for successful processing
 4. Check network connectivity
 
+## Webhook Operations (for Operators)
+
+This section covers operational management of the webhook system.
+
+### Worker Configuration
+
+TMI runs four background workers for webhook processing:
+
+| Worker | Interval | Source File |
+|--------|----------|-------------|
+| Event Consumer | 5-second block | `api/webhook_event_consumer.go` |
+| Challenge Worker | 30 seconds | `api/webhook_challenge_worker.go` |
+| Delivery Worker | 2 seconds | `api/webhook_delivery_worker.go` |
+| Cleanup Worker | 1 hour | `api/webhook_cleanup_worker.go` |
+
+Workers start automatically when the server starts with Redis and PostgreSQL available.
+
+### Default Quotas
+
+Per-owner webhook quotas (from `api/webhook_store.go`):
+
+| Limit | Default Value |
+|-------|---------------|
+| Max Subscriptions | 10 |
+| Max Events Per Minute | 12 |
+| Max Subscription Requests Per Minute | 10 |
+| Max Subscription Requests Per Day | 20 |
+
+### Redis Configuration
+
+The webhook system uses Redis Streams:
+
+```redis
+# Check stream exists
+XINFO STREAM tmi:events
+
+# Check consumer groups
+XINFO GROUPS tmi:events
+# Expected group: webhook-consumers
+
+# View rate limit keys
+KEYS webhook:ratelimit:sub:*
+KEYS webhook:ratelimit:events:*
+```
+
+### Database Tables
+
+Webhook tables (created by migration 002_business_domain.up.sql):
+
+- `webhook_subscriptions` - Subscription definitions
+- `webhook_deliveries` - Delivery records and status
+- `webhook_quotas` - Per-owner rate limits
+- `webhook_url_deny_list` - SSRF prevention patterns
+
+### Monitoring Queries
+
+```sql
+-- Active subscriptions
+SELECT COUNT(*) FROM webhook_subscriptions WHERE status = 'active';
+
+-- Delivery status breakdown
+SELECT status, COUNT(*) as count
+FROM webhook_deliveries
+GROUP BY status;
+
+-- High failure rate subscriptions
+SELECT id, name, url, publication_failures, last_successful_use
+FROM webhook_subscriptions
+WHERE status = 'active' AND publication_failures > 5
+ORDER BY publication_failures DESC;
+
+-- Pending deliveries (backlog)
+SELECT COUNT(*) as pending_count
+FROM webhook_deliveries
+WHERE status = 'pending';
+```
+
+### Log Patterns
+
+Monitor webhook activity:
+
+```bash
+# Event consumer activity
+grep "webhook-consumer" /var/log/tmi/tmi.log
+
+# Challenge verification
+grep "challenge worker" /var/log/tmi/tmi.log
+
+# Delivery attempts
+grep "delivering webhook" /var/log/tmi/tmi.log
+
+# Worker errors
+grep "ERROR.*webhook" /var/log/tmi/tmi.log
+```
+
+For complete operational documentation, see the [Webhook Operations Guide](https://github.com/ericfitz/tmi/blob/main/docs/migrated/operator/webhook-configuration.md).
+
 ## Related Documentation
 
 - [[Addon-System]] - Webhook-based add-on system
 - [[Issue-Tracker-Integration]] - Integrate with issue trackers
 - [[REST-API-Reference]] - Complete API documentation
-- [Webhook Developer Guide](https://github.com/ericfitz/tmi/blob/master/docs/developer/integration/webhook-subscriptions.md)
-- [Webhook Operations Guide](https://github.com/ericfitz/tmi/blob/master/docs/operator/webhook-configuration.md)
+- [[Database-Operations]] - Database management
+- [[Monitoring-and-Health]] - System monitoring
+- [Webhook Developer Guide](https://github.com/ericfitz/tmi/blob/main/docs/developer/integration/webhook-subscriptions.md)
+- [Webhook Operations Guide](https://github.com/ericfitz/tmi/blob/main/docs/migrated/operator/webhook-configuration.md)

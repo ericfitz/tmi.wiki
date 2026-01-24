@@ -3,6 +3,7 @@
 <!-- Migrated from: docs/operator/database/postgresql-schema.md on 2025-01-24 -->
 <!-- Migrated from: docs/operator/database/redis-schema.md on 2025-01-24 -->
 <!-- Migrated from: docs/reference/schemas/database-schema-complete.md on 2025-01-24 -->
+<!-- Migrated from: docs/reference/schemas/README.md on 2025-01-24 -->
 
 TMI uses two primary data stores: PostgreSQL for persistent data and Redis for real-time collaboration and caching.
 
@@ -249,12 +250,34 @@ redis-cli MONITOR
 
 ## Schema Source Code
 
+<!-- Migrated from: docs/reference/legacy-migrations/README.md on 2025-01-24 -->
+
 The definitive schema is defined in:
-- **`api/models/models.go`** - GORM model definitions for all tables (single source of truth)
+- **`api/models/models.go`** - 25 GORM model definitions for all tables (single source of truth)
+- **`api/validation/validators.go`** - Business rules (replaces PostgreSQL CHECK constraints)
+- **`api/seed/seed.go`** - Required initial data (everyone group, webhook deny list)
 
 To view the complete schema with all field types and constraints, refer to the source code.
 
-**Note**: Legacy SQL migration files exist in `docs/reference/legacy-migrations/` for historical reference. These were used before the transition to GORM AutoMigrate and are no longer authoritative.
+### Legacy SQL Migrations
+
+TMI originally used [golang-migrate](https://github.com/golang-migrate/migrate) with PostgreSQL-specific SQL migration files. When multi-database support was added (PostgreSQL, Oracle, MySQL, SQL Server, SQLite), the architecture was changed to use GORM AutoMigrate.
+
+Legacy SQL migration files exist in `docs/reference/legacy-migrations/` for historical reference. These are preserved for:
+
+1. **Reference**: Understanding the original PostgreSQL-specific schema design
+2. **Documentation**: Viewing what triggers, partial indexes, and CHECK constraints were used
+3. **Troubleshooting**: Comparing GORM-generated schema with the original design
+
+**PostgreSQL-Specific Features (No Longer Used)**:
+- Partial indexes (e.g., `WHERE deleted_at IS NULL`)
+- GIN indexes for JSONB columns
+- Covering indexes (INCLUDE clause)
+- PostgreSQL triggers for `modified_at` timestamps
+- CHECK constraints for enum validation
+- Native UUID type (GORM uses `varchar(36)` for Oracle compatibility)
+
+**Note**: These legacy migration files are **not executed** by the current codebase. They are for reference only.
 
 ## Viewing the Database Schema
 
@@ -269,8 +292,58 @@ psql -U tmi_dev -d tmi_dev -c "\d+ threat_models"
 pg_dump -U tmi_dev -d tmi_dev --schema-only > schema.sql
 ```
 
+## WebSocket Message Schemas
+
+The TMI WebSocket API uses JSON messages for real-time collaboration. See [[WebSocket-API-Reference]] for complete documentation.
+
+### Common Message Fields
+
+All WebSocket messages include:
+- `message_type` - Message type identifier
+- `timestamp` - ISO 8601 timestamp
+
+### Collaboration Message Examples
+
+```json
+// Diagram operation message
+{
+  "message_type": "diagram_operation",
+  "user_internal_uuid": "UUID",
+  "operation_id": "UUID",
+  "sequence_number": 1,
+  "operation": {
+    "type": "patch",
+    "cells": [
+      {
+        "id": "cell-id",
+        "operation": "add|update|remove",
+        "data": {}
+      }
+    ]
+  },
+  "timestamp": "2025-01-24T12:00:00Z"
+}
+
+// Presenter mode messages
+{
+  "message_type": "current_presenter",
+  "current_presenter": "UUID",
+  "timestamp": "2025-01-24T12:00:00Z"
+}
+
+// Session management
+{
+  "event": "join|leave|session_ended",
+  "user_internal_uuid": "UUID",
+  "message": "optional reason",
+  "timestamp": "2025-01-24T12:00:00Z"
+}
+```
+
 ## Related Documentation
 
 - [[Database-Operations]] - Operational procedures
 - [[Database-Setup]] - Initial database deployment
 - [[Performance-and-Scaling]] - Optimize schema for scale
+- [[WebSocket-API-Reference]] - WebSocket message format details
+- [[Configuration-Reference]] - Server and application configuration

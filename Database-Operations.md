@@ -1,5 +1,8 @@
 # Database Operations
 
+<!-- Migrated from: docs/operator/database/postgresql-operations.md on 2025-01-24 -->
+<!-- Updated: Corrected migration system from golang-migrate to GORM AutoMigrate -->
+
 This guide covers PostgreSQL and Redis operations, backup/restore procedures, migrations, and database maintenance for TMI.
 
 ## Overview
@@ -112,62 +115,50 @@ POSTGRES_SSL_MODE=require  # Use 'require' for production
 
 #### Database Migrations
 
-TMI uses golang-migrate for schema management. Migrations are in `auth/migrations/`.
+TMI uses GORM AutoMigrate for schema management. The schema is defined in `api/models/models.go`.
 
-**Migration Versions**:
-1. `000001_initial_schema.up.sql` - Base tables
-2. `000002_add_indexes.up.sql` - Performance indexes
-3. `000003_add_constraints.up.sql` - Foreign keys
-4. `000004_add_refresh_tokens.up.sql` - OAuth refresh tokens
-5. `000005_add_user_providers.up.sql` - Multi-provider auth
-6. `000006_update_schema.up.sql` - Schema refinements
-7. `000007_add_missing_indexes.up.sql` - Additional indexes
-8. `000008_add_additional_constraints.up.sql` - CHECK constraints
+**IMPORTANT**: TMI no longer uses SQL migration files. The single source of truth for database schema is the GORM model definitions.
 
 **Running Migrations**:
 
 ```bash
-# From local machine (recommended for initial setup)
-cd tmi
-export POSTGRES_HOST=your-host
-export POSTGRES_PORT=5432
-export POSTGRES_USER=tmi_user
-export POSTGRES_PASSWORD=your-password
-export POSTGRES_DATABASE=tmi
-export POSTGRES_SSL_MODE=require
+# Using Make target (recommended)
+make migrate-database
 
-# Build and run migrations
-make build-migrate
-./bin/migrate up
+# Or run directly with config file
+go run cmd/migrate/main.go --config=config-development.yml
 
-# Check migration status
-./bin/migrate version
+# Validate schema only (no migrations)
+go run cmd/migrate/main.go --config=config-development.yml --validate
+
+# Skip data seeding
+go run cmd/migrate/main.go --config=config-development.yml --seed=false
 ```
 
 **Automated Migrations** (via TMI server):
 
 TMI server can run migrations automatically on startup. This is the recommended approach for production.
 
+**Note**: GORM AutoMigrate is additive - it creates missing tables and columns but does not drop existing ones.
+
 #### Schema Validation
 
 Validate database schema matches expected structure:
 
 ```bash
-# Using check-db tool
-go run cmd/check-db/main.go
+# Using Make target (recommended)
+make check-database
 
-# Or from built binary
-make build-check-db
-./bin/check-db
+# Or run directly
+go run cmd/check-db/main.go
 ```
 
 Output includes:
 - Connection status
 - Table existence verification
-- Column validation (name, type, nullability)
-- Index verification
-- Constraint validation
 - Row counts per table
+
+The validation system uses `internal/dbschema/schema.go` as the expected schema definition and `internal/dbschema/validator.go` for validation logic.
 
 #### Schema Information Queries
 
@@ -1027,8 +1018,7 @@ heroku pg:info --app tmi-server
 
 ## Additional Resources
 
-- [PostgreSQL Operations Guide](https://github.com/ericfitz/tmi/blob/main/docs/operator/database/postgresql-operations.md) - Detailed PostgreSQL documentation
-- [PostgreSQL Schema Reference](https://github.com/ericfitz/tmi/blob/main/docs/operator/database/postgresql-schema.md) - Complete schema documentation
-- [Redis Schema Reference](https://github.com/ericfitz/tmi/blob/main/docs/operator/database/redis-schema.md) - Redis key patterns and caching strategies
+- [[Database-Schema-Reference]] - Complete schema documentation
+- [[Database-Setup]] - Initial database deployment
 
 <!-- Migrated from: docs/operator/database/README.md on 2025-01-24 -->

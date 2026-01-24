@@ -588,30 +588,242 @@ Content-Type: application/json
 
 ## Users
 
-User management and profile information.
+<!-- Migrated from: docs/developer/planning/user-group-management-implementation-status.md on 2025-01-24 -->
+
+User management and profile information. Includes self-service endpoints (`/me`) and administrator endpoints (`/admin`).
 
 ### Get Current User
 
 ```http
-GET /users/me
+GET /me
 Authorization: Bearer {token}
 ```
 
 **Response** (200 OK):
 ```json
 {
-  "id": "user-uuid",
+  "internal_uuid": "550e8400-e29b-41d4-a716-446655440000",
   "email": "alice@example.com",
   "name": "Alice Smith",
-  "created_at": "2025-01-01T00:00:00Z"
+  "provider": "google",
+  "created_at": "2025-01-01T00:00:00Z",
+  "last_login": "2025-01-24T10:30:00Z"
 }
 ```
 
-### List Users (Admin Only)
+### Admin User Management
+
+These endpoints require administrator privileges.
+
+#### List All Users (Admin)
 
 ```http
-GET /users
+GET /admin/users
 Authorization: Bearer {admin-token}
+```
+
+**Query Parameters**:
+- `provider` (string): Filter by identity provider (e.g., `google`, `saml_okta`)
+- `email` (string): Filter by email (case-insensitive substring match)
+- `created_after` (RFC3339): Filter by creation date
+- `created_before` (RFC3339): Filter by creation date
+- `last_login_after` (RFC3339): Filter by last login date
+- `last_login_before` (RFC3339): Filter by last login date
+- `limit` (integer): Number of results (default: 50, max: 500)
+- `offset` (integer): Pagination offset (default: 0)
+- `sort_by` (string): Sort field (`created_at`, `last_login`, `email`)
+- `sort_order` (string): Sort direction (`asc`, `desc`)
+
+**Response** (200 OK):
+```json
+{
+  "users": [
+    {
+      "internal_uuid": "550e8400-e29b-41d4-a716-446655440000",
+      "provider": "google",
+      "provider_user_id": "alice@example.com",
+      "email": "alice@example.com",
+      "name": "Alice Smith",
+      "email_verified": true,
+      "created_at": "2025-01-01T00:00:00Z",
+      "last_login": "2025-01-24T10:30:00Z",
+      "is_admin": false,
+      "active_threat_models": 5
+    }
+  ],
+  "total": 150,
+  "limit": 50,
+  "offset": 0
+}
+```
+
+#### Get User (Admin)
+
+```http
+GET /admin/users/{internal_uuid}
+Authorization: Bearer {admin-token}
+```
+
+**Response** (200 OK): Same structure as list item with enriched fields.
+
+#### Update User (Admin)
+
+```http
+PATCH /admin/users/{internal_uuid}
+Authorization: Bearer {admin-token}
+Content-Type: application/json
+
+{
+  "email": "newemail@example.com",
+  "name": "Updated Name",
+  "email_verified": true
+}
+```
+
+**Response** (200 OK): Updated user object.
+
+#### Delete User (Admin)
+
+```http
+DELETE /admin/users/{internal_uuid}
+Authorization: Bearer {admin-token}
+```
+
+**Behavior**:
+- Transfers ownership of threat models to alternate owners if available
+- Deletes threat models with no alternate owners
+- Removes all user permissions and sessions
+- Audit logs deletion with statistics
+
+**Response**: 204 No Content
+
+### Admin Group Management
+
+Groups can be identity provider groups (from SAML/OAuth) or TMI-managed groups.
+
+#### List All Groups (Admin)
+
+```http
+GET /admin/groups
+Authorization: Bearer {admin-token}
+```
+
+**Query Parameters**:
+- `provider` (string): Filter by provider (`*` for TMI-managed groups)
+- `group_name` (string): Filter by name (case-insensitive substring match)
+- `used_in_authorizations` (boolean): Filter by authorization usage
+- `limit` (integer): Number of results (default: 50, max: 500)
+- `offset` (integer): Pagination offset (default: 0)
+- `sort_by` (string): Sort field (`group_name`, `first_used`, `last_used`, `usage_count`)
+- `sort_order` (string): Sort direction (`asc`, `desc`)
+
+**Response** (200 OK):
+```json
+{
+  "groups": [
+    {
+      "internal_uuid": "550e8400-e29b-41d4-a716-446655440001",
+      "provider": "saml_okta",
+      "group_name": "security-team",
+      "name": "Security Team",
+      "description": "Corporate security team",
+      "first_used": "2025-01-01T00:00:00Z",
+      "last_used": "2025-01-24T10:30:00Z",
+      "usage_count": 15,
+      "used_in_authorizations": true,
+      "used_in_admin_grants": false
+    }
+  ],
+  "total": 25,
+  "limit": 50,
+  "offset": 0
+}
+```
+
+#### Create Group (Admin)
+
+```http
+POST /admin/groups
+Authorization: Bearer {admin-token}
+Content-Type: application/json
+
+{
+  "group_name": "custom-reviewers",
+  "name": "Custom Reviewers",
+  "description": "TMI-managed reviewer group"
+}
+```
+
+**Note**: Creates a TMI-managed group (provider="*"). IdP groups are created automatically when referenced.
+
+**Response** (201 Created): Created group object.
+
+#### Update Group (Admin)
+
+```http
+PATCH /admin/groups/{internal_uuid}
+Authorization: Bearer {admin-token}
+Content-Type: application/json
+
+{
+  "name": "Updated Group Name",
+  "description": "Updated description"
+}
+```
+
+**Response** (200 OK): Updated group object.
+
+#### Delete Group (Admin)
+
+```http
+DELETE /admin/groups/{internal_uuid}
+Authorization: Bearer {admin-token}
+```
+
+**Note**: Cannot delete protected groups (e.g., `everyone`).
+
+**Response**: 204 No Content
+
+#### Group Membership (Admin)
+
+```http
+GET /admin/groups/{internal_uuid}/members
+POST /admin/groups/{internal_uuid}/members
+DELETE /admin/groups/{internal_uuid}/members/{user_uuid}
+```
+
+Manage members for TMI-managed groups. IdP group membership is managed by the identity provider.
+
+### SAML User Listing
+
+For SAML integrations, users can list other users from their same provider (for UI autocomplete).
+
+```http
+GET /saml/providers/{idp}/users
+Authorization: Bearer {token}
+```
+
+**Security**: Requires authenticated user from the same SAML provider.
+
+**Query Parameters**:
+- `email` (string): Filter by email (case-insensitive substring match)
+- `limit` (integer): Number of results (default: 100, max: 500)
+- `offset` (integer): Pagination offset (default: 0)
+
+**Response** (200 OK):
+```json
+{
+  "idp": "saml_okta",
+  "users": [
+    {
+      "internal_uuid": "550e8400-e29b-41d4-a716-446655440000",
+      "email": "alice@example.com",
+      "name": "Alice Smith",
+      "last_login": "2025-01-24T10:30:00Z"
+    }
+  ],
+  "total": 50
+}
 ```
 
 ## Health

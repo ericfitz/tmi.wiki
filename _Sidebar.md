@@ -42,6 +42,7 @@
 - [Testing](Testing)
 - [Contributing](Contributing)
 - [Extending TMI](Extending-TMI)
+- [Principal-Based Identity Migration](Principal-Based-Identity-Migration)
 
 ## Integrations
 - [Issue Tracker Integration](Issue-Tracker-Integration)
