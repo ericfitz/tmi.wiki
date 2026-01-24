@@ -1,5 +1,7 @@
 # Getting Started with Development
 
+<!-- Migrated from: docs/developer/README.md on 2025-01-24 -->
+
 This guide helps you set up your local development environment for both the TMI server (Go) and TMI web application (Angular/TypeScript).
 
 ## Overview
@@ -69,11 +71,13 @@ The web application will be available at http://localhost:4200
 
 ### 1. Environment Configuration
 
-TMI uses YAML configuration files. The development config is auto-generated:
+<!-- Migrated from: docs/developer/setup/development-setup.md on 2025-01-24 -->
+
+TMI uses YAML configuration files. Copy `config-example.yml` to `config-development.yml` on first setup:
 
 ```bash
-# Generated automatically on first run
-config-development.yml
+# Copy example config and customize
+cp config-example.yml config-development.yml
 ```
 
 Configuration includes:
@@ -128,22 +132,22 @@ oauth:
       userinfo_url: https://www.googleapis.com/oauth2/v2/userinfo
 ```
 
-#### Test OAuth Provider
+#### TMI Test OAuth Provider
 
-For development, you can use the built-in test provider (no configuration needed):
+For development, you can use the built-in TMI provider (no configuration needed):
 
 ```bash
-# Access test OAuth
-curl "http://localhost:8080/oauth2/authorize?idp=test"
+# Access TMI OAuth provider (creates random user)
+curl "http://localhost:8080/oauth2/authorize?idp=tmi"
 ```
 
-The test provider creates random users: `testuser-12345678@test.tmi`
+The TMI provider creates users like: `testuser-12345678@tmi.local`
 
 For predictable test users, use login hints:
 
 ```bash
-# Create specific test user 'alice@test.tmi'
-curl "http://localhost:8080/oauth2/authorize?idp=test&login_hint=alice"
+# Create specific test user 'alice@tmi.local'
+curl "http://localhost:8080/oauth2/authorize?idp=tmi&login_hint=alice"
 ```
 
 ### 4. Available Make Commands
@@ -454,7 +458,7 @@ go run main.go --env ../../.env.dev up
 
 1. Check OAuth config in `config-development.yml`
 2. Verify redirect URI matches OAuth provider
-3. Use test provider for development: `?idp=test`
+3. Use TMI provider for development: `?idp=tmi`
 4. Check server logs: `tail -f logs/server.log`
 
 ## Next Steps
