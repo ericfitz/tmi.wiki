@@ -29,6 +29,54 @@ TMI supports real-time collaborative threat modeling, allowing multiple team mem
 - Redis-based synchronization
 - Optimistic locking where needed
 
+## Session Participant List
+
+The collaboration dialog displays a list of all participants in the current session. Each participant row shows five columns of information:
+
+### Column Layout
+
+| Column | Purpose | Details |
+|--------|---------|---------|
+| **User Type** | Identifies host vs participant | Host shows co-present icon; participants show person icon. Tooltip displays localized role name. |
+| **Permissions** | Shows edit access level | Writer shows edit icon; reader shows edit-off icon. Tooltip displays the permission level. |
+| **Username** | Displays participant name | Shows the user's display name with email in tooltip for disambiguation. |
+| **Presenter** | Presenter mode controls | Context-sensitive icon and controls based on user's presenter state. |
+| **Remove** | Session management | Host can remove participants from the session. |
+
+### Presenter Mode States
+
+The presenter column displays different controls based on the user's role and presenter status:
+
+**For the Host:**
+- When presenter: Podium icon (active) with "Presenter" tooltip
+- When not presenter: Podium icon (inactive) with no action
+
+**For Participants:**
+- **Hand Down State**: Shows "Person Raised Hand" icon; clicking sends a presenter request
+- **Hand Raised State**: Shows "Person Raised Hand" icon in green; waiting for host approval
+- **Presenter State**: Shows "Podium" icon indicating active presenter role
+
+**Host Controls for Participants:**
+- When a participant is presenter, the host sees a podium icon with close overlay to take back presenter privileges
+- When a participant has a pending request, the host can approve or deny via context menu
+
+### State Transitions
+
+Presenter state transitions are managed via WebSocket messages:
+
+1. **Requesting**: Participant clicks hand icon -> sends `presenter_request` -> transitions to hand raised state
+2. **Approved**: Host approves -> `change_presenter` message -> participant transitions to presenter state
+3. **Denied**: Host denies -> `presenter_denied` message -> participant returns to hand down state
+4. **Revoked**: Host takes back -> `change_presenter` message -> presenter returns to hand down state
+
+### Session Roles
+
+| Role | Icon | Description |
+|------|------|-------------|
+| Host | Co-present icon | Session creator with full management permissions |
+| Participant | Person icon | Session member with permissions based on threat model access |
+| Presenter | Podium icon | Current presenter who can guide the session view |
+
 ## Sharing Threat Models
 
 ### Managing Access
