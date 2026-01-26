@@ -57,7 +57,7 @@ If your organization has deployed TMI on its own infrastructure:
 3. **Authenticate**
    - Use the authentication method configured by your organization
    - This may be:
-     - Corporate SAML or OAuth provider
+     - Corporate SAML or OAuth provider *many organizations refer to use of their own SAML provider as "SSO"*
      - GitHub
      - Google
      - Other SAML/OAuth providers
@@ -79,7 +79,7 @@ TMI works best with modern web browsers:
 - Local storage enabled
 - WebSocket support (for real-time collaboration)
 
-### Recommended Settings
+### Recommended Settings (if you encounter problems signing in)
 - Allow pop-ups from tmi.dev (for OAuth flows)
 - Enable third-party cookies (for OAuth providers)
 
@@ -100,8 +100,8 @@ If accessing the hosted service, ensure:
 For self-hosted deployments, ensure:
 
 - Network access to your TMI server URL
-- WebSocket (WSS) support through your network/firewall
-- Access to configured OAuth providers
+- WebSocket (WSS) support from your client to your TMI server URL
+- Access to configured OAuth or SAML provider(s)
 
 ### Corporate Networks
 
@@ -166,7 +166,7 @@ Contact your IT department if you have connectivity issues.
 ### Authentication
 
 - TMI uses OAuth 2.0 for secure authentication
-- Passwords are never stored by TMI
+- Passwords are never received or stored by TMI
 - Authentication is handled by your OAuth provider
 
 ### Communication
