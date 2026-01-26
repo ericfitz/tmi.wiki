@@ -4,6 +4,51 @@ This page provides solutions to frequently encountered problems with TMI deploym
 
 ## Authentication Problems
 
+### Owner Shown as Read-Only When Creating Threat Models
+
+<!-- Migrated from: docs/fixes/authorization-email-fallback-fix.md on 2025-01-25 -->
+
+**Symptoms**:
+- User creates a new threat model but sees read-only access
+- Permission shown as null or reader instead of owner
+- Cannot edit threat model immediately after creation
+
+**Root Cause**: Backend bug where `owner.provider_id` contains the user's email address instead of the OAuth provider ID.
+
+The authorization service compares the threat model owner against the current user using `provider` and `provider_id`. When the backend stores email in `provider_id`:
+
+```typescript
+// What the backend returns:
+owner: {
+  provider: "google",
+  provider_id: "user@example.com"  // EMAIL (incorrect)
+}
+
+// What the frontend expects:
+currentUser: {
+  provider: "google",
+  provider_id: "101155414856250184779"  // OAUTH PROVIDER ID
+}
+```
+
+This mismatch causes permission calculation to fail.
+
+**Frontend Workaround**: The `ThreatModelAuthorizationService` includes an email fallback:
+
+1. **Primary match**: Compares `provider` and `provider_id` (OAuth ID)
+2. **Fallback match**: If `provider_id` doesn't match, compares the owner's `provider_id` against the user's email
+3. **Warning log**: When fallback is used, logs a warning about the backend bug
+
+The relevant code is in `src/app/pages/tm/services/threat-model-authorization.service.ts` in the `calculateUserPermission` method.
+
+**Identifying This Issue**:
+- Check browser console for the warning: "Owner matched via email fallback - backend is storing email in provider_id field"
+- Enable debug logging to see detailed permission calculation
+
+**Backend Fix Required**: The backend should store the actual OAuth provider ID in the `provider_id` field, not the email address. The email should only be in the `email` field.
+
+**Related**: See [[Principal-Based-Identity-Migration]] for the Principal-based identity architecture.
+
 ### OAuth Login Fails
 
 **Symptoms**:
