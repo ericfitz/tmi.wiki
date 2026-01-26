@@ -104,6 +104,177 @@ log:
 }
 ```
 
+## Web Application Debug Logging
+
+<!-- Migrated from: docs/developer/setup/core-services.md on 2026-01-25 -->
+
+The TMI web application (Angular) uses a LoggerService for standardized client-side logging with component-specific filtering and ISO8601 timestamps.
+
+### Logger Service Features
+
+- ISO8601 timestamp format for all log messages
+- Four log levels: DEBUG, INFO, WARN, ERROR
+- Environment-configurable log level threshold
+- Component-specific debug logging for granular control
+- Automatic redaction of sensitive URL parameters
+
+### Using the Logger Service
+
+```typescript
+import { LoggerService, LogLevel } from '../../core/services/logger.service';
+
+@Component({
+  // ...
+})
+export class MyComponent {
+  constructor(private logger: LoggerService) {
+    // Component-specific debug logging (preferred for DEBUG level)
+    logger.debugComponent('MyComponent', 'Detailed debugging information');
+    logger.debugComponent('MyComponent', 'State changed', { oldState, newState });
+
+    // General log levels
+    logger.info('Informational message');
+    logger.warn('Warning message');
+    logger.error('Error message');
+
+    // Include additional data with any log level
+    logger.error('Failed to load user data', error);
+  }
+}
+```
+
+### Component-Specific Debug Logging
+
+The `debugComponent()` method provides fine-grained control over debug logging by component name.
+
+**Benefits:**
+- Filter debug logs by specific components during development
+- Reduce console noise by enabling only relevant debug output
+- Better organize debug logs by application area
+
+**Configuration in environment files:**
+
+```typescript
+// src/environments/environment.ts
+export const environment = {
+  // ...
+  logLevel: 'DEBUG',
+  debugComponents: ['AppDiagramService', 'websocket-api', 'DfdCollaborationService'],
+};
+```
+
+When `debugComponents` is defined, only debug logs from those components will be shown. When undefined or empty, all debug logs are shown (if log level permits).
+
+### Environment Log Level Configuration
+
+Configure log levels in environment files:
+
+| Environment | File | Log Level | Description |
+|-------------|------|-----------|-------------|
+| Development | `environment.ts` | DEBUG | Show all logs for debugging |
+| Test | `environment.test.ts` | WARN | Only warnings and errors |
+| Staging | `environment.staging.ts` | WARN | Only warnings and errors |
+| Production | `environment.prod.ts` | ERROR | Only errors |
+
+### Log Level Hierarchy
+
+From most to least verbose:
+
+1. **DEBUG** - Detailed information for debugging purposes
+2. **INFO** - General informational messages about system operation
+3. **WARN** - Potential issues that are not yet errors
+4. **ERROR** - Error conditions that should be addressed
+
+Each level includes all higher-priority levels. Setting the level to WARN will show both WARN and ERROR messages, but not INFO or DEBUG.
+
+### Runtime Log Level Changes
+
+You can change the log level at runtime:
+
+```typescript
+import { LogLevel, LoggerService } from '../../core/services/logger.service';
+
+// Temporarily enable verbose logging
+logger.setLogLevel(LogLevel.DEBUG);
+```
+
+### Available Debug Component Names
+
+Below is the list of component names used throughout the application for `debugComponent()` logging. Use these names when configuring `debugComponents` in your environment:
+
+**Application Layer (DFD):**
+- `AppDfdFacade`, `AppDfdOrchestrator`, `AppDiagramLoadingService`
+- `AppDiagramOperationBroadcaster`, `AppDiagramResyncService`, `AppDiagramService`
+- `AppEdgeService`, `AppExportService`, `AppGraphOperationManager`
+- `AppHistoryService`, `AppNotificationService`, `AppOperationRejectionHandler`
+- `AppPersistenceCoordinator`, `AppRemoteOperationHandler`, `AppStateService`
+
+**Executors (DFD):**
+- `BaseOperationExecutor`, `BatchOperationExecutor`, `EdgeOperationExecutor`
+- `LoadDiagramExecutor`, `NodeOperationExecutor`
+
+**Validators (DFD):**
+- `BaseOperationValidator`
+
+**Infrastructure Layer (DFD):**
+- `InfraDfdWebsocketAdapter`, `InfraEdgeService`, `InfraLocalStorageAdapter`
+- `InfraNodeService`, `InfraRestPersistenceStrategy`, `InfraX6GraphAdapter`
+- `InfraX6SelectionAdapter`, `WebSocketPersistenceStrategy`
+
+**X6 Adapters (DFD):**
+- `X6CoreOperations`, `X6Embedding`, `X6EventHandlers`, `X6EventLogger`
+- `X6Graph`, `X6Keyboard`, `X6Tooltip`, `ZOrderService`
+
+**Presentation Layer (DFD):**
+- `DfdComponent`, `DfdDiagram`, `DfdEdge`, `DfdEdgeQuery`
+- `DfdEventHandlers`, `DfdExport`, `DfdPortStateManager`, `DfdState`
+- `DfdStateStore`, `DfdTooltip`, `DfdVisualEffects`, `Embedding`
+- `UiPresenterCoordinator`, `UiPresenterCursorDisplayService`
+
+**Core Services:**
+- `Api`, `api`, `DfdCollaborationService`, `SecurityConfigService`
+- `ServerConnection`, `SessionManager`, `websocket-api`
+
+**Collaboration:**
+- `CollaborationComponent`, `CollaborationDialog`, `CollaborationSession`
+- `GraphHistoryCoordinator`, `WebSocketCollaboration`
+
+**Threat Modeling:**
+- `TM`, `TmEdit`, `TmEditComponent`, `ThreatEditorDialog`
+- `ThreatModelAuthorizationService`, `ThreatModelReportService`
+- `ThreatModelResolver`, `ThreatModelService`, `ThreatModelValidator`
+- `SvgCacheService`, `SvgOptimizationService`
+
+**Authentication and Authorization:**
+- `Auth`, `AuthGuard`, `HomeGuard`, `RoleGuard`
+
+**Utilities:**
+- `CellDataExtractionService`, `CellRelationshipValidation`, `Notification`
+
+**Other:**
+- `App`, `Dashboard`, `DFD`
+
+### Example: Debugging Collaboration Issues
+
+To debug collaboration-related issues, configure your environment:
+
+```typescript
+export const environment = {
+  // ...
+  logLevel: 'DEBUG',
+  debugComponents: [
+    'DfdCollaborationService',
+    'CollaborationSession',
+    'WebSocketCollaboration',
+    'websocket-api',
+    'AppDiagramOperationBroadcaster',
+    'AppRemoteOperationHandler',
+  ],
+};
+```
+
+This configuration shows only debug logs related to collaboration, filtering out noise from other components.
+
 ## Log Analysis
 
 ### Reading TMI Logs
