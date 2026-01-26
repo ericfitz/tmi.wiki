@@ -119,6 +119,85 @@ TMI follows DDD principles to organize business logic:
 - `presenter_cursor` - Cursor position in presenter mode
 - `join`/`leave` - Collaboration session events
 
+### 4. Architecture Validation
+
+<!-- Migrated from: docs/reference/architecture/validation.md on 2026-01-25 -->
+
+TMI uses automated tools to enforce architecture boundaries and validate design decisions.
+
+#### ESLint Architecture Rules
+
+The TMI-UX project uses ESLint rules (defined in `eslint.config.js`) to enforce architecture boundaries automatically:
+
+**Core Layer Isolation** (`src/app/core/**`):
+- Core services cannot import from feature modules (`pages/*`, `auth/services/*`)
+- Solution: Use interfaces in `core/interfaces/` for cross-layer communication
+
+**Domain Layer Purity** (`src/app/**/domain/**`):
+- Domain objects cannot depend on Angular (`@angular/core`, `@angular/common`)
+- Domain objects cannot depend on RxJS (`rxjs`, `rxjs/*`)
+- Domain objects cannot depend on infrastructure, application, or service layers
+- Domain objects cannot depend on third-party framework libraries (`@antv/*`, `@jsverse/*`)
+- Keep domain objects as pure TypeScript classes with business logic only
+
+**Import Restrictions**:
+- No imports from `*.module` files (use standalone components instead)
+- No importing entire `@angular/material` library (import specific modules)
+- Prefer `@app/shared/imports` for common imports
+
+**Service Provisioning**:
+- Root services use `providedIn: 'root'`
+- Feature services provided in component `providers` array
+
+#### Running Architecture Validation
+
+```bash
+# Run all linting including architecture rules
+pnpm run lint:all
+
+# Run only TypeScript/architecture linting
+pnpm run lint
+
+# Fix auto-fixable issues
+pnpm run lint:all --fix
+```
+
+#### Circular Dependency Detection
+
+Use [madge](https://github.com/pahen/madge) to detect and visualize circular dependencies:
+
+```bash
+# Install madge globally
+npm install -g madge
+
+# Check for circular dependencies
+madge --circular src/
+
+# Generate visual dependency graph
+madge --image graph.svg src/
+```
+
+#### Layer Boundary Verification
+
+- **Core** - Should not depend on features
+- **Features** - Can depend on core
+- **Domain** - Should have no external dependencies (pure TypeScript)
+- **Infrastructure** - Can depend on domain and core
+
+#### Architecture Metrics
+
+Track these metrics to monitor architecture health:
+
+| Metric | Target |
+|--------|--------|
+| Circular Dependencies | 0 |
+| Core to Feature Imports | 0 |
+| Domain to Framework Imports | 0 |
+| Domain Services with Angular/RxJS | 0 |
+| NgModule Files (except third-party) | 0 |
+
+For complete validation procedures and troubleshooting, see the TMI-UX source repository at `docs/migrated/reference/architecture/validation.md`.
+
 ## Component Architecture
 
 ### Server Components (Go)
@@ -252,6 +331,41 @@ The DFD editor follows a layered architecture with clear separation of concerns:
 - **Single Responsibility**: Event processing is separated from state management, enabling independent testing and maintenance.
 
 For implementation details, see the source repository: `docs/migrated/refactoring/app-state-service-refactor-plan.md`
+
+**Visual Effects Pipeline** (`pages/dfd/infrastructure/services/`):
+
+<!-- Migrated from: docs/reference/architecture/dfd-change-propagation/visual-effects-pipeline.md on 2026-01-25 -->
+
+The visual effects system provides immediate visual feedback for user interactions while avoiding interference with semantic change propagation and the history system. Key services:
+
+- `InfraVisualEffectsService` - Manages creation highlights with fade-out animations
+- `InfraX6SelectionAdapter` - Handles X6-specific selection implementation and visual effects
+- `InfraPortStateService` - Manages port visibility state and connection tracking
+- `DfdStateStore` - Local UI state store (cells$, selectedNode$, canUndo$, canRedo$, isLoading$)
+
+**Visual Effect Types**:
+
+| Effect Type | Trigger | Implementation |
+|-------------|---------|----------------|
+| Selection Effects | User selects cells | `InfraX6SelectionAdapter.applySelectionEffect()` applies red glow filter and stroke styling |
+| Hover Effects | Mouse enters/leaves cell | `InfraX6SelectionAdapter.applyHoverEffect()` applies brightness filter |
+| Creation Highlights | Programmatic cell creation | `InfraVisualEffectsService.applyCreationHighlight()` with 500ms fade animation |
+| Port Visibility | Connection interactions | `InfraPortStateService` shows/hides ports based on connections and hover state |
+
+**History Suppression**: Visual effects use `AppOperationStateManager.executeVisualEffect()` to execute styling changes without polluting the undo/redo history.
+
+**Styling Constants** (from `DFD_STYLING` in `pages/dfd/constants/styling-constants.ts`):
+- Selection: Red glow (`rgba(255, 0, 0, 0.8)`), 8px blur, stroke color `#000000`, stroke width 2px
+- Hover: Red glow (`rgba(255, 0, 0, 0.6)`), 4px blur
+- Creation: Blue glow (`rgba(0, 150, 255, 0.9)`), 12px blur, 500ms fade duration
+
+**State Synchronization**: The system manages multiple state stores:
+- `DfdStateStore` - Local UI state (cells$, selectedNode$, canUndo$, canRedo$, isLoading$)
+- `AppStateService` - Collaborative state (pendingOperations, syncState, conflicts)
+- X6 Graph - Source of truth for diagram structure
+
+For detailed diagrams and flow documentation, see the source repository: `docs/migrated/reference/architecture/dfd-change-propagation/visual-effects-pipeline.md`
+
 
 **Threat Management** (`pages/threats/`):
 - STRIDE-based threat analysis
@@ -1015,6 +1129,269 @@ The `docs/reference/features/` directory contains technical documentation for ma
 - **`tmi.arazzo.yaml`** / **`tmi.arazzo.json`** - Arazzo workflow specifications with PKCE OAuth flows
 
 For detailed API specifications, see [[API-Specifications]].
+
+
+## Validation Framework
+
+<!-- Migrated from: docs/developer/features/validation-framework.md on 2026-01-25 -->
+
+The ThreatModel validation system provides comprehensive validation for threat model objects, ensuring they conform to the OpenAPI specification and maintain internal consistency. The system is designed to be flexible and extensible, supporting different diagram types and validation requirements.
+
+### Basic Usage
+
+#### Service Injection
+
+```typescript
+import { ThreatModelValidatorService } from './validation';
+
+@Component({...})
+export class ThreatModelComponent {
+  constructor(private validator: ThreatModelValidatorService) {}
+}
+```
+
+#### Validation Methods
+
+```typescript
+// Full validation (schema + diagrams + references + custom rules)
+const result = this.validator.validate(threatModel);
+
+if (result.valid) {
+  console.log('Threat model is valid!');
+} else {
+  console.log('Validation errors:', result.errors);
+  console.log('Warnings:', result.warnings);
+}
+
+// Schema-only validation (faster, useful during editing)
+const schemaResult = this.validator.validateSchema(threatModel);
+
+// Reference-only validation (useful for incremental validation)
+const refResult = this.validator.validateReferences(threatModel);
+```
+
+### Validation Configuration
+
+```typescript
+import { ValidationConfig, FieldValidationRule } from './validation';
+
+const customRules: FieldValidationRule[] = [
+  {
+    field: 'name',
+    required: true,
+    type: 'string',
+    minLength: 5,
+    maxLength: 100,
+    pattern: /^[A-Za-z0-9\s-]+$/,
+  },
+  {
+    field: 'custom_field',
+    required: false,
+    customValidator: (value, context) => {
+      if (value && !value.startsWith('PREFIX_')) {
+        return ValidationUtils.createError(
+          'INVALID_PREFIX',
+          'Custom field must start with PREFIX_',
+          context.currentPath + '.custom_field',
+        );
+      }
+      return null;
+    },
+  },
+];
+
+const config: Partial<ValidationConfig> = {
+  includeWarnings: true,  // Include warnings in result (default: true)
+  failFast: false,        // Stop on first error (default: false)
+  maxErrors: 50,          // Maximum errors before stopping (default: 100)
+  customRules,            // Additional field validation rules
+};
+
+const result = this.validator.validate(threatModel, config);
+```
+
+### Custom Diagram Validators
+
+Extend validation for new diagram types by implementing the `DiagramValidator` interface:
+
+```typescript
+import { DiagramValidator, ValidationContext, ValidationError } from './validation';
+
+class CustomDiagramValidator implements DiagramValidator {
+  diagramType = 'CUSTOM-2.0.0';
+  versionPattern = /^CUSTOM-2\.\d+\.\d+$/;
+
+  validate(diagram: any, context: ValidationContext): ValidationError[] {
+    const errors: ValidationError[] = [];
+
+    if (!diagram.customProperty) {
+      errors.push(
+        ValidationUtils.createError(
+          'MISSING_CUSTOM_PROPERTY',
+          'Custom diagrams must have customProperty',
+          ValidationUtils.buildPath(context.currentPath, 'customProperty'),
+        ),
+      );
+    }
+
+    return errors;
+  }
+
+  validateCells(cells: any[], context: ValidationContext): ValidationError[] {
+    // Custom cell validation logic
+    return [];
+  }
+}
+
+// Register the custom validator
+this.validator.registerDiagramValidator(new CustomDiagramValidator());
+```
+
+### Validation Results
+
+The validation result provides detailed information about validation status:
+
+```typescript
+interface ValidationResult {
+  valid: boolean;                    // Overall validation status
+  errors: ValidationError[];         // Blocking errors
+  warnings: ValidationError[];       // Non-blocking warnings
+  metadata: {
+    timestamp: string;               // ISO 8601 timestamp
+    validatorVersion: string;        // Validator version (1.0.0)
+    duration: number;                // Validation time in milliseconds
+  };
+}
+
+interface ValidationError {
+  code: string;                      // Error code for programmatic handling
+  message: string;                   // Human-readable message
+  path: string;                      // JSONPath to the field
+  severity: 'error' | 'warning' | 'info';
+  context?: Record<string, unknown>; // Additional context data
+}
+```
+
+### Error Codes Reference
+
+#### Schema Validation Errors
+
+| Code | Description |
+|------|-------------|
+| `FIELD_REQUIRED` | Required field is missing |
+| `INVALID_TYPE` | Field type doesn't match expected type |
+| `INVALID_ENUM_VALUE` | Value is not in allowed enum values |
+| `MIN_LENGTH_VIOLATION` | String/array is too short |
+| `MAX_LENGTH_VIOLATION` | String/array is too long |
+| `PATTERN_MISMATCH` | String doesn't match required pattern |
+
+#### Reference Validation Errors
+
+| Code | Description |
+|------|-------------|
+| `INVALID_DIAGRAM_REFERENCE` | Threat references non-existent diagram |
+| `INVALID_CELL_REFERENCE` | Threat references non-existent cell |
+| `INVALID_THREAT_MODEL_REFERENCE` | Threat has wrong threat_model_id |
+| `OWNER_NOT_IN_AUTHORIZATION` | Owner not present in authorization list |
+| `ORPHANED_CELL_REFERENCE` | Cell ID specified without diagram ID |
+| `ORPHANED_THREATS` | Threats not associated with any diagram |
+
+#### Diagram Validation Errors
+
+| Code | Description |
+|------|-------------|
+| `UNSUPPORTED_DIAGRAM_TYPE` | No validator found for diagram type |
+| `INVALID_CELL` | Cell object is malformed |
+| `MISSING_CELL_ID` | Cell is missing required ID |
+| `INVALID_CELL_ID` | Cell ID is not a valid UUID |
+| `MISSING_SHAPE` | Cell is missing shape property |
+| `INVALID_CELL_TYPE` | Cell shape is not a valid node or edge type |
+| `DUPLICATE_CELL_IDS` | Multiple cells have same ID |
+| `INVALID_EDGE_SOURCE` | Edge source references non-existent cell |
+| `INVALID_EDGE_TARGET` | Edge target references non-existent cell |
+| `SELF_REFERENCING_EDGE` | Edge source equals target |
+| `MISSING_POSITION` | Node missing position coordinates |
+| `MISSING_SIZE` | Node missing size dimensions |
+| `INVALID_DIMENSIONS` | Node dimensions below minimum requirements |
+
+#### System Errors
+
+| Code | Description |
+|------|-------------|
+| `VALIDATION_EXCEPTION` | Internal validation error |
+| `MAX_ERRORS_EXCEEDED` | Too many errors found |
+
+### Common Usage Patterns
+
+#### Import Validation
+
+```typescript
+async importThreatModel(file: File) {
+  try {
+    const data = JSON.parse(await file.text());
+    const result = this.validator.validate(data);
+
+    if (!result.valid) {
+      this.showValidationErrors(result.errors);
+      return;
+    }
+
+    await this.threatModelService.importThreatModel(data);
+  } catch (error) {
+    console.error('Import failed:', error);
+  }
+}
+```
+
+#### Real-time Validation
+
+```typescript
+@Component({...})
+export class ThreatModelEditComponent {
+  private validationSubject = new Subject<any>();
+
+  ngOnInit() {
+    // Debounced validation for performance
+    this.validationSubject.pipe(
+      debounceTime(500),
+      distinctUntilChanged(),
+      switchMap(threatModel =>
+        of(this.validator.validateSchema(threatModel))
+      )
+    ).subscribe(result => {
+      this.validationErrors = result.errors;
+      this.validationWarnings = result.warnings;
+    });
+  }
+
+  onThreatModelChange(threatModel: any) {
+    this.validationSubject.next(threatModel);
+  }
+}
+```
+
+### Performance Considerations
+
+1. **Use schema-only validation** (`validateSchema`) during editing for faster feedback
+2. **Use full validation** (`validate`) before saving or importing
+3. **Debounce validation** in real-time scenarios to avoid excessive processing
+4. **Configure maxErrors** to limit processing when many errors are expected
+5. **Use failFast** for quick feedback when only the first error matters
+
+### Extending the System
+
+#### Adding New Diagram Types
+
+1. Implement the `DiagramValidator` interface
+2. Define validation rules for the new type
+3. Register the validator with `registerDiagramValidator()`
+4. The system automatically handles version patterns (e.g., `DFD-1.0.x`)
+
+#### Adding Custom Field Validation
+
+1. Create `FieldValidationRule` objects
+2. Include them in validation config via `customRules`
+3. Use `customValidator` function for complex logic
 
 ## Next Steps
 
