@@ -1033,6 +1033,133 @@ diagramEditor.on('cellChanged', (change) => {
 });
 ```
 
+## TMI-UX Client Architecture
+
+<!-- Migrated from: tmi-ux/docs/reference/architecture/dfd-change-propagation/collaborative-operations-flow.md on 2025-01-25 -->
+
+This section describes the internal architecture of the TMI-UX Angular client for handling collaborative diagram operations.
+
+### Service Architecture Overview
+
+The TMI-UX client implements a layered architecture for WebSocket communication:
+
+| Layer | Service | Responsibility |
+|-------|---------|----------------|
+| **Core** | `WebSocketAdapter` | Low-level WebSocket connection management |
+| **Infrastructure** | `InfraWebsocketCollaborationAdapter` | Diagram operation sending, permission checks, deduplication |
+| **Application** | `AppStateService` | State management, event coordination, sync handling |
+| **Application** | `AppRemoteOperationHandler` | Processing incoming remote operations |
+| **Application** | `AppDiagramResyncService` | Debounced resynchronization from REST API |
+| **Presentation** | `UiPresenterCursorService` | Presenter cursor broadcasting |
+| **Presentation** | `UiPresenterSelectionService` | Presenter selection sync |
+
+### Outgoing Operations Flow
+
+When a local user makes a diagram change:
+
+1. **X6 Graph Event** - The AntV X6 graph library emits a cell change event
+2. **Event Handler** - `AppEventHandlersService` captures the event
+3. **Visual Filter** - Visual-only changes (e.g., hover effects) are filtered out
+4. **Permission Check** - `InfraWebsocketCollaborationAdapter.sendDiagramOperation()` verifies:
+   - If collaborating: checks `DfdCollaborationService.hasPermission('edit')`
+   - Fallback to threat model permission while collaboration permissions load
+   - If solo: checks threat model permission (writer required)
+5. **Deduplication** - Multiple operations on the same cell are merged:
+   - `remove` operations take precedence over any other
+   - `add + update` merges into single `add` with combined data
+   - `update + update` merges data objects
+6. **Message Creation** - Creates `diagram_operation_request` with UUID and base_vector
+7. **WebSocket Send** - `WebSocketAdapter.sendTMIMessage()` transmits to server
+8. **Queue Handling** - If disconnected, operation is queued for retry when connection restores
+
+### Incoming Operations Flow
+
+When a remote operation is received:
+
+1. **WebSocket Message** - `InfraDfdWebsocketAdapter` receives `diagram_operation` message
+2. **Self-Filter** - Operations from the current user are skipped (echo prevention)
+3. **Event Emission** - `AppStateService` emits `applyBatchedOperationsEvent$`
+4. **Remote Handler** - `AppRemoteOperationHandler` subscribes and processes:
+   - Sets `isApplyingRemoteChange = true` to prevent re-broadcasting
+   - Converts `CellOperation` (WebSocket format) to `GraphOperation` (internal format)
+   - Executes through `AppGraphOperationManager`
+5. **History Suppression** - `AppOperationStateManager.executeRemoteOperation()` temporarily disables X6 history plugin
+6. **Graph Update** - Cell is added/updated/removed in the X6 graph
+7. **Visual Effects** - Remote creations show green highlight (vs blue for local)
+8. **Flag Reset** - `isApplyingRemoteChange = false` restored
+
+### State Correction and Resync
+
+When the client detects state divergence:
+
+1. **Sync Check** - `sync_status_response` received with different `update_vector`
+2. **Trigger** - `AppStateService` emits `triggerResyncEvent$`
+3. **Debounce** - `AppDiagramResyncService` debounces multiple triggers (1 second default)
+4. **REST Fetch** - Latest diagram fetched via `ThreatModelService.getDiagramById()`
+5. **Graph Clear** - Current graph cells cleared
+6. **Reload** - Fresh cells loaded through `AppDiagramLoadingService`
+7. **Vector Update** - Local `update_vector` set to server's value
+8. **Complete** - `AppStateService.resyncComplete()` marks sync as successful
+
+### Presenter Mode
+
+When presenter mode is active:
+
+**Cursor Broadcasting** (`UiPresenterCursorService`):
+1. Mouse movement tracked on graph container
+2. Throttled to configured interval (50ms default)
+3. Position filtered if outside viewport
+4. Significant movement threshold applied (5px)
+5. Graph coordinates computed via `graph.clientToGraph()`
+6. `presenter_cursor` message sent via `InfraWebsocketCollaborationAdapter`
+
+**Selection Sync** (`UiPresenterSelectionService`):
+1. Listens to X6 `selection:changed` events
+2. Only broadcasts if current user is presenter and mode is active
+3. Sends `presenter_selection` message with selected cell IDs
+4. Non-presenters receive and apply selection to their graph
+
+### Key Message Types Summary
+
+| Category | Message Type | Direction | Description |
+|----------|--------------|-----------|-------------|
+| **Diagram** | `diagram_operation_request` | Client -> Server | Cell add/update/remove operations |
+| **Diagram** | `diagram_operation` | Server -> Client | Broadcast of applied operation |
+| **History** | `undo_request` | Client -> Server | Request server-side undo |
+| **History** | `redo_request` | Client -> Server | Request server-side redo |
+| **History** | `history_operation` | Server -> Client | Undo/redo result |
+| **Sync** | `sync_request` | Client -> Server | Request full diagram refresh |
+| **Sync** | `sync_status_request` | Client -> Server | Check current update vector |
+| **Sync** | `sync_status_response` | Server -> Client | Current server update vector |
+| **Sync** | `diagram_state` | Server -> Client | Full diagram state |
+| **Presenter** | `presenter_cursor` | Presenter -> All | Presenter cursor position |
+| **Presenter** | `presenter_selection` | Presenter -> All | Presenter selection changes |
+| **Presenter** | `presenter_request` | Client -> Server | Request to become presenter |
+| **Presenter** | `presenter_denied` | Server -> Client | Presenter request denied |
+| **Presenter** | `current_presenter` | Server -> All | Current presenter announcement |
+| **Session** | `participants_update` | Server -> All | Full participant list update |
+| **Error** | `authorization_denied` | Server -> Client | Operation rejected due to permissions |
+| **Error** | `error` | Server -> Client | General error message |
+
+### Error Handling Strategy
+
+The client implements graceful degradation:
+
+1. **Retryable Errors** (network, timeout):
+   - Operations queued with configurable retry count (default 3)
+   - Processed when connection restores
+   - Old operations (>5 minutes) discarded
+
+2. **Permission Errors** (401, 403):
+   - Not retried
+   - Error propagated to user
+   - UI updated to read-only if needed
+
+3. **WebSocket Fallback**:
+   - If WebSocket operation fails, REST API fallback attempted
+   - Full diagram state saved via PATCH endpoint
+   - Ensures data persistence even during connection issues
+
 ## Related Documentation
 
 - [[API-Overview]] - API authentication and design
