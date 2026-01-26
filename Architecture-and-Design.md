@@ -366,6 +366,112 @@ The visual effects system provides immediate visual feedback for user interactio
 
 For detailed diagrams and flow documentation, see the source repository: `docs/migrated/reference/architecture/dfd-change-propagation/visual-effects-pipeline.md`
 
+**Unified Operation Flow Layer** (`pages/dfd/application/`):
+
+<!-- Migrated from: docs/reference/architecture/unified-operation-flow.md on 2026-01-25 -->
+
+The DFD editor uses a unified operation flow architecture where ALL graph modifications flow through a single, well-defined pipeline. This ensures consistency, enables proper history tracking, supports real-time collaboration, and provides a single point for persistence operations.
+
+**Key Principles**:
+1. **Single Source of Truth**: All changes flow through `AppGraphOperationManager`
+2. **Source Awareness**: Every operation knows its origin (user, remote, load, undo/redo)
+3. **Converged Pipeline**: Maximum code reuse across different operation sources
+4. **History at the Right Level**: Track graph-interaction-level operations, not low-level X6 events
+5. **Coordinated Side Effects**: History, broadcasting, and auto-save are coordinated based on operation source
+
+**Operation Sources**:
+
+| Source | Description | Record History? | Broadcast? | Auto-Save? |
+|--------|-------------|-----------------|------------|------------|
+| `user-interaction` | Direct user actions in the UI | Yes | If in collaboration session | If NOT in session |
+| `remote-collaboration` | Operations from other users via WebSocket | No | No (already broadcast) | No (handled by remote) |
+| `diagram-load` | Loading diagram from server/storage | No | No | No |
+| `undo-redo` | Undo/redo operations from history | No | If in session | If NOT in session |
+| `auto-correction` | System corrections (e.g., z-order fixes) | No | Maybe | Maybe |
+
+**Unified Operation Pipeline**:
+
+```
+┌────────────────────────────────────────────────────────────┐
+│                    OPERATION SOURCES                        │
+├─────────────┬──────────────┬──────────────┬────────────────┤
+│ User Action │ Diagram Load │ Remote Ops   │ Undo/Redo      │
+│ (UI Events) │ (REST/WS)    │ (WebSocket)  │ (History Svc)  │
+└──────┬──────┴──────┬───────┴──────┬───────┴────────┬───────┘
+       │             │              │                │
+       ▼             ▼              ▼                ▼
+┌────────────────────────────────────────────────────────────┐
+│             CONVERT TO GraphOperation                       │
+│  - NodeOperations: create-node, update-node, delete-node   │
+│  - EdgeOperations: create-edge, update-edge, delete-edge   │
+│  - BatchOperations: batch of multiple operations           │
+│  - LoadOperations: load-diagram with full cell array       │
+└───────────────────────────┬────────────────────────────────┘
+                            │
+                            ▼
+┌────────────────────────────────────────────────────────────┐
+│          AppGraphOperationManager.execute()                 │
+│  - Routes operation to appropriate executor                 │
+│  - Provides OperationContext with source, flags, metadata  │
+│  - Manages operation lifecycle and error handling          │
+└───────────────────────────┬────────────────────────────────┘
+                            │
+                            ▼
+┌────────────────────────────────────────────────────────────┐
+│                   OPERATION EXECUTORS                       │
+│  - NodeOperationExecutor: Handles node operations          │
+│  - EdgeOperationExecutor: Handles edge operations          │
+│  - BatchOperationExecutor: Handles batch operations        │
+│  - LoadDiagramExecutor: Handles diagram loading            │
+└───────────────────────────┬────────────────────────────────┘
+                            │
+                            ▼
+┌────────────────────────────────────────────────────────────┐
+│             INFRASTRUCTURE SERVICES                         │
+│  - InfraNodeService: Creates/modifies nodes in X6          │
+│  - InfraEdgeService: Creates/modifies edges in X6          │
+│  - InfraX6GraphAdapter: Low-level X6 graph operations      │
+└───────────────────────────┬────────────────────────────────┘
+                            │
+                            ▼
+┌────────────────────────────────────────────────────────────┐
+│           POST-OPERATION PROCESSING                         │
+│  - Operation completed successfully                         │
+│  - OperationResult returned with affected cell IDs         │
+│  - History recorded (if user-interaction)                  │
+│  - Broadcast/auto-save triggered (based on session mode)   │
+└────────────────────────────────────────────────────────────┘
+```
+
+**Service Responsibilities**:
+
+| Service | Role | Does NOT |
+|---------|------|----------|
+| `AppDfdOrchestrator` | High-level coordination and public API | Directly modify graph, handle history, manage persistence |
+| `AppGraphOperationManager` | Operation routing and lifecycle management | Know about history, broadcasting, or persistence |
+| Operation Executors | Execute specific operation types via infrastructure | Record history, broadcast, or trigger persistence |
+| `AppOperationStateManager` | Manage operation state flags and drag tracking | Modify graph or record history directly |
+| `AppHistoryService` | Custom undo/redo history management | Trigger persistence directly |
+| `AppRemoteOperationHandler` | Handle operations from remote collaboration | Broadcast back (would create infinite loop) |
+| `AppPersistenceCoordinator` | Save diagram to server or local storage | Modify graph state |
+
+**State Flags**:
+
+Managed by `AppOperationStateManager`:
+- `isApplyingRemoteChange`: Suppress history and broadcast
+- `isDiagramLoading`: Suppress history and broadcast
+- `isUndoRedoOperation`: Suppress history, allow broadcast/save
+
+**Benefits of Unified Architecture**:
+- **Consistency**: All operations follow same path, no special cases
+- **Testability**: Single pipeline to test, mock at clear boundaries
+- **Observability**: All operations emit events, easy to track
+- **Extensibility**: Add new operation types by implementing executors
+- **Collaboration Support**: Remote operations integrate seamlessly
+
+For complete implementation details including code examples and history entry format, see the source repository: `docs/migrated/reference/architecture/unified-operation-flow.md`
+
+
 
 **Threat Management** (`pages/threats/`):
 - STRIDE-based threat analysis
@@ -919,6 +1025,83 @@ Certain fields are server-controlled and cannot be modified by users:
 
 Attempts by users to change created_at or modified_at values are rejected.
 
+### Client-Side Authorization Enforcement
+
+<!-- Migrated from: docs/analysis/README_TM_EDIT_ANALYSIS.md on 2026-01-25 -->
+
+The Angular application enforces role-based access control in the UI through a reactive authorization service and component-level permission checks.
+
+**ThreatModelAuthorizationService** (`pages/tm/services/threat-model-authorization.service.ts`):
+
+A centralized service that manages threat model authorization state reactively:
+
+```typescript
+// Observable streams for reactive permission checking
+get canEdit$(): Observable<boolean>           // Writer or Owner
+get canManagePermissions$(): Observable<boolean>  // Owner only
+get currentUserPermission$(): Observable<'reader' | 'writer' | 'owner' | null>
+
+// Synchronous methods for imperative checks
+canEdit(): boolean
+canManagePermissions(): boolean
+getCurrentUserPermission(): 'reader' | 'writer' | 'owner' | null
+```
+
+**Permission Checking Patterns**:
+
+Components subscribe to the authorization service and update local properties:
+
+```typescript
+// In component initialization
+this.authorizationService.canEdit$.subscribe(canEdit => {
+  this.canEdit = canEdit;
+  this.updateFormEditability();  // Enable/disable form controls
+});
+```
+
+**Template-Level Enforcement**:
+
+UI elements are conditionally rendered or disabled based on permissions:
+
+```html
+<!-- Hide action buttons for readers -->
+@if (canEdit) {
+  <button (click)="addAsset()">Add Asset</button>
+}
+
+<!-- Show visual indicator for read-only mode -->
+@if (!canEdit && !isNewThreatModel) {
+  <mat-icon [matTooltip]="'common.readOnlyTooltip' | transloco">edit_off</mat-icon>
+}
+```
+
+**Dialog Read-Only Mode**:
+
+All editor dialogs receive an `isReadOnly` flag to disable editing when the user has reader permissions:
+
+```typescript
+const dialogData: AssetEditorDialogData = {
+  asset: existingAsset,
+  isReadOnly: !this.canEdit,  // Passed to dialog
+};
+```
+
+**Method Guards**:
+
+Component methods that modify data include early-return guards:
+
+```typescript
+addAsset(): void {
+  if (!this.canEdit) {
+    this.logger.warn('Cannot add asset - insufficient permissions');
+    return;
+  }
+  // ... proceed with add operation
+}
+```
+
+This client-side enforcement complements the server-side RBAC to provide defense in depth and a better user experience by preventing unauthorized actions before API calls.
+
 ## Collaboration Architecture
 
 ### Real-time Collaboration System
@@ -1169,8 +1352,11 @@ The TMI source repository contains comprehensive reference documentation organiz
 |-----------|---------|
 | `docs/reference/architecture/` | System architecture diagrams, OAuth flow diagrams, ADRs |
 | `docs/reference/features/` | Feature implementation documentation |
+| `docs/reference/libraries/` | Third-party library integration guides (see [[DFD-Graphing-Library-Reference]]) |
 | `docs/reference/schemas/` | Database schema definitions and data models |
 | `docs/reference/apis/` | OpenAPI, AsyncAPI, and Arazzo specifications |
+
+<!-- Migrated from: docs/reference/libraries/README.md on 2026-01-25 -->
 
 ### Feature Documentation
 
