@@ -154,6 +154,31 @@ At each trust boundary:
 - Strong protections in place
 - Low attacker motivation
 
+### Threat Severity Values
+
+TMI uses the following severity values for threats:
+
+| Severity | Description |
+|----------|-------------|
+| **Critical** | Exploitable vulnerability enables complete system compromise, data breach, or safety impact; requires immediate action. |
+| **High** | Significant impact or high likelihood; enables major unauthorized access, privilege escalation, or service disruption. |
+| **Medium** | Moderate impact or likelihood; limited data exposure, partial functionality impairment, or requires chained exploits. |
+| **Low** | Minimal impact or low likelihood; negligible business impact, requires specific conditions or user interaction. |
+| **Informational** | No direct exploitability; recommendation, best practice deviation, or configuration improvement. |
+| **Unknown** | Threat severity has not yet been assessed. |
+
+### Threat Priority Values
+
+TMI uses the following priority values for threats:
+
+| Priority | Description |
+|----------|-------------|
+| **Immediate (P0)** | Must be addressed urgently; active exploitation, regulatory violation, or critical business exposure. |
+| **High (P1)** | Requires prompt resolution; high-risk exposure or upcoming release deadline. |
+| **Medium (P2)** | Address within standard development cycles; moderate exposure. |
+| **Low (P3)** | Include in backlog for future cycles; no immediate exposure. |
+| **Deferred (P4)** | Postponed with documented business approval; tracked but not scheduled. |
+
 ### Risk Level Calculation
 
 Common approaches:
@@ -237,30 +262,22 @@ For each threat, document:
 
 ## Threat Lifecycle
 
-### Status Management
+### Threat Status Values
 
-**New**:
-- Just identified
-- Not yet analyzed
+TMI uses the following status values for individual threats:
 
-**Investigating**:
-- Analysis in progress
-- Determining impact and likelihood
-- Researching mitigations
-
-**Mitigated**:
-- Controls implemented
-- Risk reduced to acceptable level
-- Verification complete
-
-**Accepted**:
-- Risk consciously accepted
-- Documented approval
-- Ongoing monitoring
-
-**Not Applicable**:
-- Upon review, not a valid threat
-- Assumptions were incorrect
+| Status | Description |
+|--------|-------------|
+| **Open** | The finding has been identified and documented but no action has been initiated. |
+| **Confirmed** | The threat has been validated as legitimate through analysis or evidence. |
+| **Mitigation Planned** | A remediation or mitigation strategy has been defined and assigned. |
+| **Mitigation In Progress** | Implementation of controls, code changes, or countermeasures is underway. |
+| **Verification Pending** | Mitigation is complete; security team must test or review effectiveness. |
+| **Resolved** | The threat is fully mitigated and verified; residual risk is acceptable. |
+| **Accepted** | The threat is acknowledged but intentionally not mitigated (e.g., due to business justification); requires formal risk acceptance. |
+| **False Positive** | Investigation determined the finding is not a valid threat; no further action required. |
+| **Deferred** | Action is postponed with approval (e.g., for future sprints); includes rationale and due date. |
+| **Closed** | The finding is archived after resolution, acceptance, or invalidation, with audit trail. |
 
 ### Tracking Progress
 

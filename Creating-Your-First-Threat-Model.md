@@ -31,6 +31,23 @@ This guide walks you through creating your first threat model in TMI, from start
 
 4. **Click "Create"**
 
+### Threat Model Status Values
+
+As your security review progresses, update the threat model status to reflect its current state:
+
+| Status | Description |
+|--------|-------------|
+| **Not Started** | The security review has been initiated but no assessment activities have begun. |
+| **In Progress** | Active assessment is underway, including threat modeling, code review, or testing. |
+| **Pending Review** | Assessment artifacts (e.g., reports, findings) await formal review by security leads or approvers. |
+| **Remediation Required** | Vulnerabilities or issues have been identified; development must address them. |
+| **Remediation In Progress** | Fixes for identified issues are being implemented by the development team. |
+| **Verification Pending** | Remediation is complete; security team must verify effectiveness. |
+| **Approved** | All issues are resolved and verified; the application meets security criteria for release or deployment. |
+| **Rejected** | The review failed critical criteria; significant rework is required before re-submission. |
+| **Deferred** | The review is paused (e.g., due to resource constraints or application changes); resumption is planned. |
+| **Closed** | The review is fully completed and archived, with no further action needed. |
+
 ## Step 2: Add a Data Flow Diagram
 
 Data flow diagrams (DFDs) help visualize your system's components and interactions.
