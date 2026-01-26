@@ -759,9 +759,35 @@ Significant contributions may lead to:
 
 ## AI-Assisted Development
 
-<!-- Migrated from: docs/agent/README.md on 2026-01-24 -->
+<!-- Migrated from: docs/agent/README.md on 2026-01-25 -->
 
-TMI supports AI-assisted development through detailed context documentation. When using AI coding assistants:
+TMI supports AI-assisted development through detailed context documentation. The `docs/agent/` directory contains context and implementation guidance for AI coding agents working on this project, including architecture proposals, implementation plans, design documents, and technical context.
+
+### Agent Documentation Contents
+
+The agent documentation directory includes:
+
+**Design and Planning Documents:**
+- **collaboration-participant-list-ux-design.md** - UX design for collaboration participant list feature
+- **pdf-report-diagram-rendering-design.md** - Design document for pre-rendered diagram storage to enable full diagram inclusion in PDF reports
+
+**Testing Documentation:**
+- **dfd-integration-testing-approach.md** - Integration testing approach for DFD services
+- **dfd-integration-test-plan.md** - Comprehensive integration test plan for DFD graph component
+
+**Implementation Guides:**
+- **developers-guide-antvx6-graphing-library.md** - Developer guide for working with the AntV X6 graphing library
+
+**Reference Information:**
+- **interesting-x6-events.txt** - Log samples of X6 graph events showing actual event data
+
+### Related Documentation
+
+When working with AI tools on TMI, also reference:
+
+- **Architecture**: `docs/reference/architecture/` - Architecture overview, service provisioning standards, naming conventions, session management
+- **Developer Docs**: `docs/developer/` - Environment configuration, testing utilities, core services setup
+- **Technical References**: `docs/reference/` - X6 complete guide, collaborative editing implementation, security headers
 
 ### Authentication Context
 
@@ -784,6 +810,14 @@ When working with TMI authentication:
 - Use structured logging with `github.com/ericfitz/tmi/internal/slogging`
 - Follow the testing patterns in existing test files
 - Always use Make targets (never run `go test` or `go run` directly)
+
+### Usage Guidelines for AI Agents
+
+1. **Implementation Plans**: Use `docs/agent/` for storing implementation plans, progress tracking, and design documents
+2. **Context Documents**: Store technical context and background information there
+3. **Testing Strategies**: Document testing approaches and plans
+4. **Research Notes**: Keep research findings and technical analysis there
+5. **Update Directory Contents**: AI assistants should update the directory README when adding or removing files
 
 ## Getting Help
 
