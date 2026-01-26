@@ -514,10 +514,215 @@ Implementation: `app-dfd.facade.ts` (`deleteSelectedCells()`, `cut()`, `copy()`,
 
 For implementation details, see the source repository: `docs/migrated/development/HISTORY_TRACKING_IMPLEMENTATION.md`
 
+**User Actions Flow**:
+
+<!-- Migrated from: docs/reference/architecture/dfd-change-propagation/user-actions-flow.md on 2026-01-25 -->
+
+User interactions with the DFD graph follow different propagation paths depending on whether the user is in collaborative mode or solo editing mode. The system implements filtering to ensure only semantic changes trigger saves and broadcasts.
+
+**Key Services and Their Roles**:
+
+| Service | Role |
+|---------|------|
+| `AppDfdFacade` | Single entry point for most graph operations (node/edge creation, deletion, clipboard) |
+| `AppEventHandlersService` | Handles keyboard events, context menu, and user interactions |
+| `InfraWebsocketCollaborationAdapter` | Broadcasts changes via WebSocket in collaborative mode |
+| `AppOperationStateManager` | Controls operation state flags, drag tracking, and coordinates with history |
+| `AppHistoryService` | Manages undo/redo stacks and history entries |
+| `AppDiagramService` | Handles saving and loading diagram data via REST or WebSocket |
+| `AppStateService` | Manages local component state and collaborative state |
+| `InfraVisualEffectsService` | Applies visual effects (creation highlights) without affecting history |
+
+**User Action Categories**:
+
+1. **Node Creation**: User adds node via toolbar -> `AppDfdFacade.createNodeWithIntelligentPositioning()` -> `InfraNodeService.addGraphNode()` -> X6 graph adds node -> X6 event `node:added` -> `AppDfdFacade.handleNodeAdded()` creates `CreateNodeOperation` for history
+
+2. **Node Drag/Move**: User drags node -> X6 handles mouse events and updates position -> On drag completion, `AppDfdFacade.handleDragCompletion()` creates `UpdateNodeOperation` with position change for history
+
+3. **Node Deletion**: User selects and presses Delete -> `AppEventHandlersService.onDeleteSelected()` -> Starts atomic operation via broadcaster -> `InfraX6SelectionAdapter.deleteSelected()` -> Creates `DeleteNodeOperation`/`DeleteEdgeOperation` for each cell
+
+4. **Edge Creation**: User drags from source port -> X6 validates connection -> `AppEdgeService.handleEdgeAdded()` validates DFD rules -> Creates `CreateEdgeOperation` for history
+
+**Collaborative vs Solo Mode Decision**:
+
+```
+Change Event
+    |
+    v
+DfdCollaborationService.isCollaborating()?
+    |
+    +-- Yes --> Has edit permissions?
+    |               |
+    |               +-- Yes --> InfraWebsocketCollaborationAdapter.sendDiagramOperation()
+    |               |               --> WebSocket broadcast to collaborators
+    |               |
+    |               +-- No --> Block change, show error
+    |
+    +-- No --> Solo mode: record in AppHistoryService
+                    --> Trigger auto-save via AppDiagramService.saveDiagramChanges()
+```
+
+**History Filtering Logic**:
+
+The system filters changes to determine what should be recorded in history:
+
+- **Position/size changes**: Included in history as semantic changes
+- **Visual attributes only** (filters, selection styling): Excluded from history via `AppOperationStateManager.executeVisualEffect()`
+- **Tool changes**: Filtered out during history processing
+- **Remote changes during sync**: Excluded via `isApplyingRemoteChange` flag
+
+**Performance Considerations**:
+
+- **Batching**: Multiple related changes are batched into single operations via `AppOperationStateManager.executeAtomicOperation()`
+- **Filtering**: Visual-only changes are filtered to reduce noise
+- **Debouncing**: Auto-save is debounced via `AppHistoryService` to prevent excessive API calls
+- **History Limits**: History stacks are capped to prevent memory issues
+
+For implementation details, see the source repository: `docs/migrated/reference/architecture/dfd-change-propagation/user-actions-flow.md`
+
+
+
 **Threat Management** (`pages/threats/`):
 - STRIDE-based threat analysis
 - Threat categorization
 - Mitigation tracking
+
+#### 4. Service Provisioning Standards
+
+<!-- Migrated from: docs/reference/architecture/service-provisioning.md on 2026-01-25 -->
+
+This section defines the standards for providing services in the TMI-UX Angular application. Following these standards ensures consistent behavior, prevents circular dependencies, and maintains a clean architecture.
+
+##### Key Principles
+
+**1. Use Root-Level Provisioning for Shared Services**
+
+Services that manage application-wide state or are used across multiple components should use root-level provisioning:
+
+```typescript
+@Injectable({
+  providedIn: 'root',
+})
+export class AuthService {
+  // Service implementation
+}
+```
+
+**Examples of services that should be root-provided:**
+- Authentication services (`AuthService`)
+- API services (`ApiService`, `ThreatModelService`)
+- Logging services (`LoggerService`)
+- Global state management services
+- WebSocket services for real-time collaboration
+
+**2. Use Component-Level Provisioning for Component-Specific Services**
+
+Services that are tightly coupled to a specific component's lifecycle should be provided at the component level:
+
+```typescript
+@Component({
+  selector: 'app-example',
+  providers: [ComponentSpecificService],
+})
+export class ExampleComponent {
+  // Component implementation
+}
+```
+
+**Examples of services that should be component-provided:**
+- Graph adapters (e.g., X6 adapters in DFD component)
+- Event handlers specific to a component
+- History managers for undo/redo within a component
+- Services that manage component-specific UI state
+
+##### Common Pitfalls to Avoid
+
+**1. Duplicate Provisioning**
+
+Bad: Providing a root-level service again in a component
+
+```typescript
+// service.ts
+@Injectable({
+  providedIn: 'root'  // Already provided at root
+})
+export class SharedService {}
+
+// component.ts
+@Component({
+  providers: [SharedService]  // DON'T DO THIS - creates duplicate instance
+})
+```
+
+Good: Use the root-provided instance
+
+```typescript
+// component.ts
+@Component({
+  // No providers array needed for root-provided services
+})
+export class ExampleComponent {
+  constructor(private sharedService: SharedService) {}
+}
+```
+
+**2. Circular Dependencies**
+
+Bad: Core services depending on feature services
+
+```typescript
+// In core/services/
+export class CoreService {
+  constructor(private featureService: FeatureService) {} // Upward dependency
+}
+```
+
+Good: Use dependency injection tokens or interfaces
+
+```typescript
+// In core/services/
+export const FEATURE_HANDLER = new InjectionToken<FeatureHandler>('FeatureHandler');
+
+export class CoreService {
+  constructor(@Optional() @Inject(FEATURE_HANDLER) private handler?: FeatureHandler) {}
+}
+```
+
+##### Service Categories and Provisioning Guidelines
+
+| Category | Location | Provisioning | Examples |
+|----------|----------|--------------|----------|
+| Core Services | `src/app/core/services/` | `providedIn: 'root'` | `ApiService`, `LoggerService`, `AuthService` |
+| Feature Services | `src/app/pages/[feature]/services/` | Context-dependent | Shared: root; Component-specific: component |
+| Infrastructure Adapters | `src/app/pages/[feature]/infrastructure/adapters/` | Component providers | X6 graph adapters, DOM manipulation services |
+| Shared UI Services | `src/app/shared/services/` | `providedIn: 'root'` | `NotificationService`, `DialogService` |
+
+##### Migration Checklist
+
+When reviewing or refactoring services:
+
+1. Check if the service is already provided at root level
+2. Remove duplicate provisioning from component providers arrays
+3. Verify no circular dependencies exist
+4. Ensure core services don't import from feature modules
+5. Test that singleton behavior is preserved where expected
+6. Document any exceptions to these standards with clear justification
+
+##### Testing Considerations
+
+- Unit tests should mock dependencies appropriately
+- Integration tests should verify singleton behavior
+- Use `TestBed.configureTestingModule()` to override provisioning in tests when needed
+
+##### Exceptions
+
+Some valid exceptions to these standards include:
+
+1. **Testing isolation:** Providing a service at component level for easier testing
+2. **Multiple instances required:** Rare cases where multiple service instances are needed
+3. **Legacy code:** Existing patterns that are too risky to refactor immediately
+
+All exceptions should be documented with a comment explaining the reasoning.
 
 ## Data Architecture
 
