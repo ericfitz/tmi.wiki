@@ -471,7 +471,48 @@ Managed by `AppOperationStateManager`:
 
 For complete implementation details including code examples and history entry format, see the source repository: `docs/migrated/reference/architecture/unified-operation-flow.md`
 
+**History Tracking Patterns** (`pages/dfd/application/`):
 
+<!-- Migrated from: docs/development/HISTORY_TRACKING_IMPLEMENTATION.md on 2026-01-25 -->
+
+The DFD editor implements a custom GraphOperation history system for undo/redo functionality, replacing X6's built-in history plugin. The system uses three distinct patterns:
+
+**Retroactive Pattern** - Used when X6 creates elements via user interaction (dragging to create nodes/edges):
+1. X6 creates the element and fires an event (e.g., `node:added`, `edge:connected`)
+2. Event handler validates the element and creates a retroactive GraphOperation with `metadata.retroactive = true`
+3. Operation executor detects element exists and captures state for history
+
+Implementation: `app-edge.service.ts` (`handleEdgeAdded()`), `app-dfd.facade.ts` (`handleNodeAdded()`), `edge-operation-executor.ts` / `node-operation-executor.ts`
+
+**Drag Completion Pattern** - Used for operations with multiple interim events (movement, resizing, vertices):
+1. X6 fires continuous events during drag
+2. `AppOperationStateManager` tracks drag state; `dragCompleted$` fires on mouseup
+3. Drag completion handler creates GraphOperation with before/after state (only final state recorded)
+
+Implementation: `app-dfd.facade.ts` (`handleDragCompletion()`, `_handleNodeMove()`, `_handleNodeResize()`, `_handleEdgeVerticesDrag()`)
+
+**Direct Operation Pattern** - Used for explicit user actions (delete, cut, paste):
+1. User triggers action; code creates GraphOperation BEFORE modifying X6
+2. Execute operation which modifies X6 and records in history
+
+Implementation: `app-dfd.facade.ts` (`deleteSelectedCells()`, `cut()`, `copy()`, `paste()`)
+
+**Supported Operations**:
+- Node: Creation (retroactive), Movement (drag), Resizing (drag), Deletion (direct), Label editing (direct), Embedding (event)
+- Edge: Creation (retroactive), Deletion (direct), Label editing (direct), Vertices drag (drag), Reconnection (event)
+- Clipboard: Cut (direct), Paste (retroactive), Copy (no history)
+
+**Key Services**:
+| Service | Responsibility |
+|---------|---------------|
+| `AppGraphOperationManager` | Executes GraphOperations and manages operation pipeline |
+| `AppOperationStateManager` | Tracks drag state and coordinates history operations |
+| `AppHistoryService` | Manages undo/redo stack |
+| `NodeOperationExecutor` / `EdgeOperationExecutor` | Handle create/update/delete operations |
+
+**Excluded Operations**: Z-Order changes, metadata changes, and data asset assignment are intentionally excluded from history tracking.
+
+For implementation details, see the source repository: `docs/migrated/development/HISTORY_TRACKING_IMPLEMENTATION.md`
 
 **Threat Management** (`pages/threats/`):
 - STRIDE-based threat analysis
