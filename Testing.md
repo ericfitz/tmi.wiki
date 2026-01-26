@@ -699,6 +699,126 @@ describe('Diagram Editor', () => {
 });
 ```
 
+### DFD Component Integration Test Plan
+
+<!-- Migrated from: docs/agent/dfd-integration-test-plan.md on 2026-01-25 -->
+
+This section defines a comprehensive browser-based integration test plan for the DFD (Data Flow Diagram) component. The plan prioritizes catching selection styling persistence issues while providing complete coverage of all DFD features.
+
+**Note:** This is a planned test suite. Existing DFD integration tests use Vitest and are located in `src/app/pages/dfd/integration/`. Those tests are currently skipped pending conversion to browser-based E2E tests due to Angular CDK JIT compilation issues in the Vitest environment.
+
+#### Testing Philosophy
+
+The DFD component requires browser-first integration testing because:
+- Real browser environments test actual user interactions
+- DOM verification inspects actual SVG elements and CSS properties
+- Visual regression detection catches styling issues that unit tests miss
+- Performance monitoring measures actual browser rendering performance
+
+#### Critical Issues Priority
+
+| Priority | Issue | Impact | Test Focus |
+|----------|-------|--------|------------|
+| 1 (Highest) | Selection Styling Persistence | After undo operations, restored cells retain selection styling (glow effects, tools) | Verify clean state restoration after undo/redo |
+| 2 | Visual Effects State Management | Visual effects may accumulate or persist across operations | State transitions maintain correct styling throughout workflows |
+| 3 | History System Integration | Visual effects may pollute undo/redo history | History contains only structural changes, not visual effects |
+
+#### Proposed Test Structure
+
+\`\`\`
+cypress/e2e/dfd/
+├── critical/
+│   ├── selection-styling-persistence.cy.ts    # Priority 1 bug
+│   ├── visual-effects-consistency.cy.ts       # Visual state management
+│   └── history-system-integrity.cy.ts         # History filtering
+├── core-features/
+│   ├── node-creation-workflows.cy.ts          # Node creation and styling
+│   ├── edge-creation-connections.cy.ts        # Edge creation and validation
+│   ├── drag-drop-operations.cy.ts             # Movement and positioning
+│   └── port-management.cy.ts                  # Port visibility and connections
+├── user-workflows/
+│   ├── complete-diagram-creation.cy.ts        # End-to-end workflows
+│   ├── context-menu-operations.cy.ts          # Right-click operations
+│   ├── keyboard-interactions.cy.ts            # Keyboard shortcuts
+│   └── multi-user-collaboration.cy.ts         # Real-time collaboration
+├── advanced-features/
+│   ├── z-order-embedding.cy.ts                # Layer management
+│   ├── export-functionality.cy.ts             # Export to various formats
+│   ├── label-editing.cy.ts                    # In-place text editing
+│   └── performance-testing.cy.ts              # Large diagram performance
+└── browser-specific/
+    ├── responsive-behavior.cy.ts              # Window resize, zoom, pan
+    ├── cross-browser-compatibility.cy.ts      # Browser-specific behaviors
+    └── accessibility-testing.cy.ts            # Keyboard navigation, a11y
+\`\`\`
+
+#### Critical Test: Selection Styling Persistence
+
+The highest priority test verifies that deleted and restored cells have clean state:
+
+\`\`\`typescript
+describe('Selection Styling Persistence Bug', () => {
+  it('should restore deleted nodes without selection styling', () => {
+    // Create node
+    cy.dfdCreateNode('actor', { x: 100, y: 100 });
+    cy.dfdGetNode('actor').should('be.visible');
+
+    // Select node and verify selection styling
+    cy.dfdSelectNode('actor');
+    cy.dfdVerifySelectionStyling('actor', true);
+    cy.dfdVerifyTools('actor', ['button-remove', 'boundary']);
+
+    // Delete selected node
+    cy.dfdDeleteSelected();
+    cy.dfdGetNodes().should('have.length', 0);
+
+    // Undo deletion - CRITICAL VERIFICATION
+    cy.dfdUndo();
+    cy.dfdGetNodes().should('have.length', 1);
+
+    // VERIFY: No selection styling artifacts
+    cy.dfdVerifySelectionStyling('actor', false);
+    cy.dfdVerifyTools('actor', []);
+    cy.dfdVerifyCleanState('actor');
+
+    // VERIFY: Graph selection is empty
+    cy.dfdGetSelectedCells().should('have.length', 0);
+  });
+});
+\`\`\`
+
+#### Styling Constants Reference
+
+Tests should use centralized styling constants from \`src/app/pages/dfd/constants/styling-constants.ts\`:
+
+| Constant | Value | Usage |
+|----------|-------|-------|
+| \`DFD_STYLING.SELECTION.GLOW_COLOR\` | \`rgba(255, 0, 0, 0.8)\` | Selection glow effect |
+| \`DFD_STYLING.HOVER.GLOW_COLOR\` | \`rgba(255, 0, 0, 0.6)\` | Hover glow effect |
+| \`DFD_STYLING.CREATION.GLOW_COLOR\` | \`rgba(0, 150, 255, 0.9)\` | Creation highlight (blue) |
+| \`DFD_STYLING.CREATION.FADE_DURATION_MS\` | \`500\` | Fade animation duration |
+| \`DFD_STYLING.SELECTION.GLOW_BLUR_RADIUS\` | \`8\` | Selection blur radius |
+
+#### Implementation Priority
+
+| Phase | Week | Focus |
+|-------|------|-------|
+| 1 | Week 1 | Selection styling persistence tests, visual effects state management, basic Cypress infrastructure |
+| 2 | Week 2 | Node/edge creation workflows, history system integration, port management and connections |
+| 3 | Week 3 | Complete user workflows, performance testing, browser-specific behaviors |
+| 4 | Week 4 | Multi-user collaboration, export functionality, cross-browser compatibility |
+
+#### Success Criteria
+
+- Selection styling persistence eliminated - no selection artifacts after undo
+- Visual effects state management - clean state transitions
+- History system integrity - only structural changes in history
+- Complete workflow testing - end-to-end diagram creation
+- Performance validation - large diagrams handle smoothly
+- Real DOM verification - actual SVG and CSS inspection
+
+For the complete test plan with all test scenarios and implementation details, see \`docs/migrated/agent/dfd-integration-test-plan.md\`.
+
 ## WebSocket Testing
 
 ### Manual WebSocket Testing
