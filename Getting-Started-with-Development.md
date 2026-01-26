@@ -395,6 +395,93 @@ tmi-ux/
 └── package.json         # Dependencies and scripts
 ```
 
+## File Naming Conventions
+
+<!-- Migrated from: docs/reference/architecture/naming-conventions.md on 2026-01-25 -->
+
+This section outlines the file naming conventions for the TMI-UX project.
+
+### File Naming Standards
+
+| Type | Pattern | Example | Usage |
+|------|---------|---------|-------|
+| Components | `*.component.ts` | `user-preferences-dialog.component.ts` | All Angular components |
+| Services | `*.service.ts` | `threat-model.service.ts` | All @Injectable() classes that provide business logic |
+| Guards | `*.guard.ts` | `auth.guard.ts` | All route guards |
+| Interceptors | `*.interceptor.ts` | `jwt.interceptor.ts` | All HTTP interceptors |
+| Resolvers | `*.resolver.ts` | `threat-model.resolver.ts` | All route resolvers |
+| Models | `*.model.ts` | `threat-model.model.ts` | Data models and interface definitions |
+| Interfaces | `*.interface.ts` | `auth.interface.ts` | Interface definitions (alternative to .model.ts) |
+| Types | `*.types.ts` | `websocket-message.types.ts` | Type definitions and type aliases |
+| Constants | `*-constants.ts` | `styling-constants.ts` | Constant values and configuration objects |
+| Utilities | `*.util.ts` or `*.utils.ts` | `cell-normalization.util.ts` | Utility functions and helper methods |
+| Adapters | `*.adapter.ts` | `infra-x6-graph.adapter.ts` | Infrastructure adapters for external libraries |
+| Tests | `*.spec.ts` | `auth.service.spec.ts` | Unit tests |
+| Routes | `*.routes.ts` | `tm.routes.ts` | Route configuration files |
+| State | `*.state.ts` | `dfd.state.ts` | State management files |
+| Barrel Exports | `index.ts` | `src/app/shared/index.ts` | Re-exporting multiple items from a directory |
+
+### DFD Module Structure (Domain-Driven Design)
+
+The DFD (Data Flow Diagram) module uses a layered DDD architecture:
+
+```
+src/app/pages/dfd/
+├── application/            # Application services (orchestration, coordinators)
+│   ├── executors/         # Operation executors
+│   ├── services/          # app-*.service.ts files
+│   └── validators/        # Operation validators
+├── domain/                # Domain models and events
+│   ├── entities/          # Domain entities
+│   ├── events/            # Domain events
+│   └── value-objects/     # Value objects
+├── infrastructure/        # External library adapters
+│   ├── adapters/          # infra-*.adapter.ts files
+│   ├── constants/         # Infrastructure configuration
+│   ├── interfaces/        # Adapter interfaces
+│   └── services/          # infra-*.service.ts files
+├── presentation/          # UI components and services
+│   ├── components/        # UI components
+│   └── services/          # ui-*.service.ts files
+├── constants/             # Shared constants
+├── interfaces/            # Shared interfaces
+├── state/                 # State management
+├── types/                 # Type definitions
+└── utils/                 # Utility functions
+```
+
+### Naming Rules
+
+1. **Use kebab-case** for file names
+   - Correct: `threat-model.service.ts`
+   - Incorrect: `ThreatModelService.ts` or `threat_model_service.ts`
+
+2. **Be descriptive** in naming
+   - Correct: `threat-model-authorization.service.ts`
+   - Incorrect: `tm-auth.service.ts`
+
+3. **Group related files** by feature
+   - Keep related components, services, and models together
+   - Use barrel exports (index.ts) for clean imports
+
+4. **Match class names** to file names
+   - File: `threat-model.service.ts`
+   - Class: `ThreatModelService`
+
+5. **Use layer prefixes** in DFD module
+   - Application layer: `app-*.service.ts`
+   - Infrastructure layer: `infra-*.service.ts`, `infra-*.adapter.ts`
+   - Presentation layer: `ui-*.service.ts`
+
+### Migration Notes
+
+When renaming files:
+
+1. Update all imports in the codebase
+2. Update any barrel exports (index.ts files)
+3. Check for impacts on tests
+4. Run build and tests to verify
+
 ## Common Development Tasks
 
 ### Adding a New API Endpoint (Server)
