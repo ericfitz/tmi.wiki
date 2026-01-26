@@ -89,16 +89,21 @@ See [Setting Up Authentication](Setting-Up-Authentication) for detailed OAuth se
 
 ## Web Application Configuration (Angular Frontend)
 
+<!-- Migrated from: docs/developer/setup/environment-configuration.md on 2025-01-25 -->
+
 The TMI UX web application is configured through environment files located in `src/environments/`.
 
 ### Environment Files
 
 - `environment.ts` - Default development environment
+- `environment.dev.ts` - Development configuration (used by `ng serve`)
 - `environment.prod.ts` - Production environment
 - `environment.staging.ts` - Staging environment
 - `environment.test.ts` - Test environment
 - `environment.local.ts` - Local development (git-ignored)
+- `environment.hosted-container.ts` - Containerized deployment
 - `environment.example.ts` - Template with documentation
+- `environment.interface.ts` - TypeScript interface definition
 
 ### Environment Settings
 
@@ -106,16 +111,33 @@ The TMI UX web application is configured through environment files located in `s
 |---------|---------|-------------|
 | `production` | false | Enable production mode |
 | `logLevel` | ERROR | Logging verbosity (DEBUG, INFO, WARN, ERROR) |
+| `debugComponents` | [] | Component-specific debug logging (e.g., ['DFD', 'AUTH']) |
 | `apiUrl` | https://api.example.com/v1 | API server URL |
-| `authTokenExpiryMinutes` | 60 | Authentication token validity |
+| `authTokenExpiryMinutes` | 60 | Authentication token validity in minutes |
 | `operatorName` | TMI Operator | Name of service operator |
 | `operatorContact` | contact@example.com | Contact information |
+| `operatorJurisdiction` | (empty) | Jurisdiction information for the operator |
 | `serverPort` | 4200 | Server listening port |
 | `serverInterface` | 0.0.0.0 | Server listening interface |
 | `enableTLS` | false | Enable HTTPS |
 | `tlsKeyPath` | undefined | Path to TLS private key |
 | `tlsCertPath` | undefined | Path to TLS certificate |
 | `tlsSubjectName` | System hostname | TLS subject name |
+| `defaultAuthProvider` | undefined | Default authentication provider |
+| `securityConfig` | (object) | Security configuration for HTTP headers |
+
+#### Security Configuration (`securityConfig`)
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `enableHSTS` | true | Enable HTTP Strict Transport Security |
+| `hstsMaxAge` | 31536000 | HSTS max-age in seconds (1 year) |
+| `hstsIncludeSubDomains` | true | Include subdomains in HSTS policy |
+| `hstsPreload` | false | Enable HSTS preload (use with caution) |
+| `cspReportUri` | undefined | CSP violation reporting endpoint |
+| `frameOptions` | DENY | X-Frame-Options header (DENY or SAMEORIGIN) |
+| `referrerPolicy` | strict-origin-when-cross-origin | Referrer-Policy header |
+| `permissionsPolicy` | camera=(), microphone=(), geolocation=() | Permissions-Policy header |
 
 ### Running with Different Environments
 
