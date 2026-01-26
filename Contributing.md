@@ -435,7 +435,7 @@ The TMI documentation is organized by audience and purpose across multiple repos
 
 | Directory | Contents |
 |-----------|----------|
-| `reference/architecture/` | `overview.md`, `validation.md`, `violations.md`, `service-provisioning.md`, `naming-conventions.md`, `session-management.md`, `autosave-data-modeling.md`, `dfd-change-propagation/` |
+| `reference/architecture/` | `overview.md`, `validation.md`, `violations.md` (all resolved), `service-provisioning.md`, `naming-conventions.md`, `session-management.md`, `autosave-data-modeling.md`, `dfd-change-propagation/` |
 | `reference/libraries/` | `x6-complete-guide.md` - Comprehensive X6 graph library documentation |
 | `reference/features/` | `collaborative-editing.md`, `dfd-user-interaction-guide.md` |
 | `reference/security/` | `headers.md` - HTTP security header implementation |

@@ -139,6 +139,54 @@ The TMI UX web application is configured through environment files located in `s
 | `referrerPolicy` | strict-origin-when-cross-origin | Referrer-Policy header |
 | `permissionsPolicy` | camera=(), microphone=(), geolocation=() | Permissions-Policy header |
 
+### Component-Specific Debug Logging
+
+<!-- Migrated from: docs/developer/setup/core-services.md on 2025-01-25 -->
+
+The `debugComponents` configuration allows fine-grained control over debug logging by component. When `debugComponents` is defined, only debug logs from listed components appear (if log level permits). When undefined or empty, all debug logs appear.
+
+**Configuration Example:**
+```typescript
+export const environment = {
+  logLevel: 'DEBUG',
+  debugComponents: ['DfdCollaborationService', 'websocket-api', 'AppDiagramService'],
+};
+```
+
+**Available Debug Component Names:**
+
+| Category | Components |
+|----------|------------|
+| Application Layer (DFD) | AppDfdFacade, AppDfdOrchestrator, AppDiagramLoadingService, AppDiagramOperationBroadcaster, AppDiagramResyncService, AppDiagramService, AppEdgeService, AppExportService, AppGraphOperationManager, AppHistoryService, AppNotificationService, AppOperationRejectionHandler, AppPersistenceCoordinator, AppRemoteOperationHandler, AppStateService |
+| Executors (DFD) | BaseOperationExecutor, BatchOperationExecutor, EdgeOperationExecutor, LoadDiagramExecutor, NodeOperationExecutor |
+| Validators (DFD) | BaseOperationValidator |
+| Infrastructure Layer (DFD) | InfraDfdWebsocketAdapter, InfraEdgeService, InfraLocalStorageAdapter, InfraNodeService, InfraRestPersistenceStrategy, InfraX6GraphAdapter, InfraX6SelectionAdapter, WebSocketPersistenceStrategy |
+| X6 Adapters (DFD) | X6CoreOperations, X6Embedding, X6EventHandlers, X6EventLogger, X6Graph, X6Keyboard, X6Tooltip, ZOrderService |
+| Presentation Layer (DFD) | DfdComponent, DfdDiagram, DfdEdge, DfdEdgeQuery, DfdEventHandlers, DfdExport, DfdPortStateManager, DfdState, DfdStateStore, DfdTooltip, DfdVisualEffects, Embedding, UiPresenterCoordinator, UiPresenterCursorDisplayService |
+| Core Services | Api, api, DfdCollaborationService, SecurityConfigService, ServerConnection, SessionManager, websocket-api |
+| Collaboration | CollaborationComponent, CollaborationDialog, CollaborationSession, GraphHistoryCoordinator, WebSocketCollaboration |
+| Threat Modeling | TM, TmEdit, TmEditComponent, ThreatEditorDialog, ThreatModelAuthorizationService, ThreatModelReportService, ThreatModelResolver, ThreatModelService, ThreatModelValidator, SvgCacheService, SvgOptimizationService |
+| Authentication | Auth, AuthGuard, HomeGuard, RoleGuard |
+| Utilities | CellDataExtractionService, CellRelationshipValidation, Notification |
+| Other | App, Dashboard, DFD |
+
+**Example: Debugging Collaboration Issues:**
+```typescript
+export const environment = {
+  logLevel: 'DEBUG',
+  debugComponents: [
+    'DfdCollaborationService',
+    'CollaborationSession',
+    'WebSocketCollaboration',
+    'websocket-api',
+    'AppDiagramOperationBroadcaster',
+    'AppRemoteOperationHandler',
+  ],
+};
+```
+
+This configuration shows only debug logs related to collaboration, filtering out noise from other components.
+
 ### Running with Different Environments
 
 ```bash
