@@ -332,6 +332,51 @@ The DFD editor follows a layered architecture with clear separation of concerns:
 
 For implementation details, see the source repository: `docs/migrated/refactoring/app-state-service-refactor-plan.md`
 
+**DFD Change Propagation Architecture**:
+
+<!-- Migrated from: docs/reference/architecture/dfd-change-propagation/index.md on 2026-01-25 -->
+
+The DFD component implements a sophisticated change propagation system for handling user interactions, collaborative editing, auto-save, and visual effects. The system has evolved into a complex architecture with:
+- 15+ services involved in change propagation
+- 20+ decision points that affect flow
+- 4 different pathways for node creation
+- 3 state stores requiring synchronization
+- 500+ lines of coordination logic in the main DfdComponent (actual: 2274+ lines)
+
+**Architecture Strengths**:
+- Robust collaborative editing with real-time synchronization
+- Sophisticated history management that excludes visual-only changes
+- Comprehensive auto-save system that prevents data loss
+- Flexible visual effects that provide immediate user feedback
+
+**Known Architectural Issues**:
+1. Multiple Code Paths: Similar operations can follow different code paths depending on context
+2. Scattered Orchestration: Logic spread across the DfdComponent and multiple services
+3. Complex State Management: Overlapping responsibilities between stores
+4. Permission Checking Complexity: Race conditions and unclear fallback logic
+5. Auto-save Logic Duplication: Repeated across different event sources
+
+**Change Propagation Patterns**:
+
+The system implements four distinct patterns for propagating changes:
+
+| Pattern | Flow | Use Case |
+|---------|------|----------|
+| Local User Actions | X6 Events -> History System -> Auto-save | Direct user interactions |
+| Collaborative Mode | X6 Events -> Diagram Operation Broadcast -> WebSocket | Multi-user editing |
+| Remote Operations | WebSocket -> State Service -> Direct Graph Updates | Receiving remote changes |
+| Visual Effects | Visual Effects Service -> Direct Styling (history excluded) | Non-semantic visual feedback |
+
+**Developer Guidelines**:
+
+When working on **DFD features**: Review the user actions flow to understand current behavior, check which systems changes will affect, and consider impact on both solo and collaborative modes.
+
+When working on **collaborative editing**: Understand WebSocket message handling, review permission checking complexity, and study state synchronization patterns.
+
+When working on **auto-save/persistence**: Understand the auto-save triggering logic, review history filtering mechanisms, and consider performance implications.
+
+For comprehensive documentation including Mermaid flow diagrams, see the TMI source repository at `docs/migrated/reference/architecture/dfd-change-propagation/`.
+
 **Visual Effects Pipeline** (`pages/dfd/infrastructure/services/`):
 
 <!-- Migrated from: docs/reference/architecture/dfd-change-propagation/visual-effects-pipeline.md on 2026-01-25 -->
