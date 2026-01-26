@@ -81,7 +81,7 @@ TMI works best with modern web browsers:
 
 ### Recommended Settings (if you encounter problems signing in)
 - Allow pop-ups from tmi.dev (for OAuth flows)
-- Enable third-party cookies (for OAuth providers)
+- Enable third-party cookies (only if required by your OAuth provider)
 
 ## Network Requirements
 
