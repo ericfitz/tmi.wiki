@@ -666,6 +666,79 @@ TMI uses layered authorization middleware:
 
 **Security**: Users can only access data from their own provider (prevents cross-provider information leakage).
 
+### Client-Side Session Management
+
+<!-- Migrated from: docs/reference/architecture/session-management.md on 2026-01-25 -->
+
+TMI-UX implements comprehensive client-side session management that ensures users are automatically logged out when authentication tokens expire, with advance warning and the option to extend their session.
+
+#### Session Management Components
+
+**AuthService** (`src/app/auth/services/auth.service.ts`):
+- Token storage, validation, and refresh
+- Key methods: `getValidToken()`, `refreshToken()`, `isTokenValid()`, `shouldRefreshToken()` (15-minute window), `logout()`
+
+**SessionManagerService** (`src/app/auth/services/session-manager.service.ts`):
+- Timer-based session lifecycle management
+- Monitors token expiry times and sets appropriate timers
+- Shows warning dialog 5 minutes before token expiry for inactive users
+- Coordinates with AuthService for token refresh
+
+**JWT Interceptor** (`src/app/auth/interceptors/jwt.interceptor.ts`):
+- Automatic token attachment and reactive refresh
+- Adds Bearer tokens to API requests
+- Handles 401 responses with automatic token refresh and retry
+
+**SessionExpiryDialogComponent** (`src/app/core/components/session-expiry-dialog/`):
+- Shows countdown timer 5 minutes before session expiry
+- Provides "Extend Session" and "Logout" buttons
+- Automatically dismisses when user takes action or time expires
+
+#### Session Types
+
+| Type | Token Structure | Expiry | Refresh Mechanism |
+|------|----------------|--------|-------------------|
+| OAuth (Google, GitHub, etc.) | JWT access + refresh token | 1 hour (access), longer (refresh) | `/oauth2/refresh` endpoint |
+| Local Development | Fake JWT token | Configurable via `authTokenExpiryMinutes` | N/A (self-contained) |
+| Test User | Mock JWT token | Same as local | Creates new mock token |
+
+#### Session Lifecycle
+
+1. **Login**: User authenticates -> AuthService stores token -> SessionManager starts expiry timers
+2. **Active Session**: Activity check timer runs every minute, proactive refresh 15 minutes before expiry for active users
+3. **Warning**: 5 minutes before expiry (for inactive users), SessionExpiryDialog shows countdown
+4. **Extension**: User clicks "Extend Session" -> token refreshed -> timers reset
+5. **Logout**: Manual, automatic (expired), or failed refresh -> all timers stopped -> redirect to home
+
+#### Timer Settings
+
+- **warningTime**: 5 minutes before expiry to show warning for inactive users
+- **proactiveRefreshTime**: 15 minutes before expiry for proactive refresh of active users
+- **activityCheckInterval**: 1 minute for checking user activity
+
+#### Token Refresh Scenarios
+
+**Proactive Refresh** (for active users):
+- Activity check timer detects active user with token expiring within 15 minutes
+- Automatic background refresh without user interaction
+
+**Warning Dialog Refresh** (for inactive users):
+- Warning dialog appears 5 minutes before expiry
+- User clicks "Extend Session" to trigger refresh
+
+**Reactive Refresh** (401 handling):
+- JWT Interceptor detects 401 response
+- Attempts token refresh and retries original request
+
+#### Security Considerations
+
+- **Token Encryption**: Tokens encrypted in localStorage using browser fingerprint
+- **Session Fixation Prevention**: OAuth flows include CSRF protection via state parameters
+- **Token Rotation**: Refresh tokens rotated on each refresh
+- **Cross-tab Behavior**: All tabs share the same token storage; logout in one tab affects all tabs
+
+For complete session management details including sequence diagrams, see the source repository: `docs/migrated/reference/architecture/session-management.md`
+
 ### Role-Based Access Control (RBAC)
 
 <!-- Migrated from: docs/reference/architecture/AUTHORIZATION.md on 2025-01-24 -->
