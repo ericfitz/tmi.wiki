@@ -213,8 +213,69 @@ Configure in user settings:
 - Notification frequency
 - Specific event types
 
+## Technical Architecture
+
+<!-- Migrated from: tmi-ux/docs/reference/features/collaborative-editing.md on 2026-01-25 -->
+
+### Diagram Collaboration Flow
+
+The collaborative diagram editing system uses a server-authoritative architecture:
+
+**Starting a Session:**
+
+1. User loads a diagram locally
+2. User initiates collaboration via the UI (REST API call to create session)
+3. Server creates the session and returns WebSocket URL
+4. Users with "owner" or "writer" roles can enable collaboration
+
+**Joining a Session:**
+
+1. User navigates to available collaboration sessions (filtered by permissions)
+2. User selects a diagram to collaborate on
+3. Server sends complete diagram state via `diagram_state_sync` message
+4. Client initializes the diagram editor with synchronized state
+
+**Editing During Collaboration:**
+
+1. User makes a change to the diagram
+2. Client sends `diagram_operation` message to server via WebSocket
+3. Server updates global state and broadcasts to all collaborating clients
+4. On conflict: Server sends `state_correction` message to resync clients
+
+### Conflict Resolution
+
+- **Update Vector**: Each diagram has a version number for conflict detection
+- **Server-Authoritative State**: Server maintains canonical state
+- **Optimistic Updates**: Changes applied locally, rolled back if rejected
+- **State Correction**: Automatic resynchronization when conflicts detected
+
+### WebSocket Message Types
+
+| Message Type          | Direction           | Purpose                          |
+| --------------------- | ------------------- | -------------------------------- |
+| `join_session`        | Client -> Server    | Join collaboration session       |
+| `leave_session`       | Client -> Server    | Leave collaboration session      |
+| `diagram_operation`   | Bidirectional       | Diagram change operations        |
+| `diagram_state_sync`  | Server -> Client    | Full state synchronization       |
+| `state_correction`    | Server -> Client    | Conflict resolution              |
+| `presenter_request`   | Client -> Server    | Request presenter role           |
+| `change_presenter`    | Server -> Client    | Presenter assignment change      |
+| `presenter_cursor`    | Client -> Server    | Cursor position for presenter    |
+
+### X6 Integration
+
+The DFD editor uses AntV X6 (v2.x) for graph visualization with:
+
+- **Event Tracking**: `node:added`, `node:removed`, `edge:added`, `edge:removed`, position/size changes
+- **History Management**: Custom `AppHistoryService` for collaborative undo/redo
+- **Remote Operations**: `AppRemoteOperationHandlerService` applies incoming changes
+- **Presenter Cursors**: `ui-presenter-cursor.service.ts` for cursor sharing
+
+For detailed X6 API reference, see [DFD Graphing Library Reference](DFD-Graphing-Library-Reference).
+
 ## Next Steps
 
 - Review [Managing Threats](Managing-Threats)
 - Learn about [Issue Tracker Integration](Issue-Tracker-Integration)
 - Explore [Using Notes and Documentation](Using-Notes-and-Documentation)
+- See [Architecture and Design](Architecture-and-Design) for system-wide architecture
