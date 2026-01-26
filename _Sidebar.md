@@ -42,6 +42,7 @@
 - [Testing](Testing)
 - [Contributing](Contributing)
 - [Extending TMI](Extending-TMI)
+- [Dependency Upgrade Plans](Dependency-Upgrade-Plans)
 - [Principal-Based Identity Migration](Principal-Based-Identity-Migration)
 
 ## Integrations
