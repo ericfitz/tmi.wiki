@@ -425,28 +425,71 @@ export class ThreatModelService {
 
 ### Documentation Structure
 
-<!-- Migrated from: docs/README.md on 2026-01-24 -->
+<!-- Migrated from: tmi-ux/docs/README.md on 2026-01-25 -->
 
-The TMI documentation is organized by audience and purpose:
+The TMI documentation is organized by audience and purpose across multiple repositories:
 
-**Local Documentation** (in `docs/` directory):
+#### TMI-UX Local Documentation (`tmi-ux/docs/`)
+
+**Reference Documentation** (`reference/`):
+
+| Directory | Contents |
+|-----------|----------|
+| `reference/architecture/` | `overview.md`, `validation.md`, `violations.md`, `service-provisioning.md`, `naming-conventions.md`, `session-management.md`, `autosave-data-modeling.md`, `dfd-change-propagation/` |
+| `reference/libraries/` | `x6-complete-guide.md` - Comprehensive X6 graph library documentation |
+| `reference/features/` | `collaborative-editing.md`, `dfd-user-interaction-guide.md` |
+| `reference/security/` | `headers.md` - HTTP security header implementation |
+
+**Developer Documentation** (`developer/`):
+
+| Directory | Contents |
+|-----------|----------|
+| `developer/setup/` | `environment-configuration.md`, `core-services.md`, `import-constants.md` |
+| `developer/testing/` | `testing-utilities.md` - Testing utilities and patterns |
+| `developer/features/` | `validation-framework.md` |
+
+**AI Agent Documentation** (`agent/`):
+- `collaboration-participant-list-ux-design.md` - Collaboration UX design
+- `dfd-integration-testing-approach.md` - DFD integration testing strategy
+- `dfd-integration-test-plan.md` - DFD integration test plan
+- `developers-guide-antvx6-graphing-library.md` - X6 developer guide
+- `interesting-x6-events.txt` - X6 event samples
+- `pdf-report-diagram-rendering-design.md` - PDF diagram rendering design
+
+**Supporting Files** (in `docs/reference/`):
+- `authentication-component-architecture.png` - Authentication component architecture diagram
+- `authentication-flow.png` - OAuth authentication flow diagram
+
+#### TMI Server Local Documentation (`tmi/docs/`)
+
 - `docs/developer/` - Development documentation (setup, testing, integration)
 - `docs/operator/` - Operations documentation (deployment, database, monitoring)
 - `docs/reference/` - Reference materials (API specs, schemas, architecture)
 
-**Wiki Documentation** (GitHub wiki):
-- Getting Started - End-user guides
-- Deployment - Operator deployment guides
-- Development - Contributor documentation
-- API Reference - Technical API documentation
+#### Wiki Documentation (GitHub wiki)
 
-**Documentation Conventions**:
-- **File Naming**: Use `kebab-case.md` naming convention
+- **Getting Started** - End-user guides for threat modeling
+- **Deployment** - Operator deployment guides
+- **Operation** - SRE/DevOps running TMI
+- **Development** - Contributor documentation
+- **API Reference** - Technical API documentation
+
+#### Documentation Conventions
+
+- **File Naming**: Use `kebab-case.md` naming convention (lowercase with hyphens, except README.md)
 - **Cross-References**: Maintain links between related documents
-- **Audience-Focused**: Each section serves a specific audience
-- **Verification**: All file references should be verified to exist
+- **Audience-Focused**: Each section serves a specific audience (developers, operators, end-users, AI agents)
+- **Verification**: All file references should be verified to exist before committing
 
-When adding new documentation:
+#### Quick Navigation for New Developers
+
+1. Start with `CLAUDE.md` in the repository root for AI assistant guidance and project overview
+2. Read the [Architecture Guide](Architecture-and-Design.md)
+3. Review Service Provisioning Standards (`docs/reference/architecture/service-provisioning.md`)
+4. Check Environment Configuration (`docs/developer/setup/environment-configuration.md`)
+
+#### When Adding New Documentation
+
 1. Choose the appropriate location based on primary audience
 2. Use descriptive, hyphenated filenames
 3. Update README files in parent directories
