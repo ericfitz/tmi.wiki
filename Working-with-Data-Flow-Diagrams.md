@@ -359,8 +359,103 @@ Potential export options:
 - Explore [Collaborative Threat Modeling](Collaborative-Threat-Modeling)
 - Review [Creating Your First Threat Model](Creating-Your-First-Threat-Model)
 
+## Advanced Interactions
+
+<!-- Migrated from: tmi-ux/docs/reference/features/dfd-user-interaction-guide.md on 2026-01-25 -->
+
+This section covers detailed interaction behaviors and visual feedback for power users.
+
+### Visual Feedback
+
+The DFD editor provides visual feedback for various interaction states:
+
+| State | Visual Effect |
+|-------|---------------|
+| **Hover** | Subtle red glow around component |
+| **Selected** | Strong red glow around component |
+| **Creating** | Blue glow that fades over 500ms (green for remote/collaborative changes) |
+| **Embedding Target** | Orange border (3px, #ff6b00) when dragging over valid parent |
+| **Invalid Embedding** | Red flash (300ms) when attempting invalid embedding |
+
+### Embedding Rules
+
+Not all embedding combinations are valid:
+
+| Scenario | Allowed? | Notes |
+|----------|----------|-------|
+| Process into Security Boundary | Yes | Common pattern |
+| Security Boundary into Security Boundary | Yes | Nested boundaries |
+| Process into Process | Yes | Nested processes |
+| Any into Text Box | No | Text boxes cannot contain components |
+| Text Box into Any | No | Text boxes cannot be embedded |
+| Security Boundary into Process | No | Security boundaries can only be embedded into other security boundaries |
+| Circular (A into B into A) | No | Circular embedding prevented |
+
+When an invalid embedding is attempted:
+- No orange highlight appears during drag
+- On release, a red flash appears on the dragged component
+- A notification explains why the embedding failed
+
+### Z-Order (Layering)
+
+Components have a z-order that determines which appears in front:
+
+| Element Type | Default Z-Index |
+|--------------|-----------------|
+| Security Boundary (unembedded) | 1 (always behind) |
+| Regular Nodes | 10 |
+| Text Box | 20 (always in front) |
+| Embedded child | Parent z-index + 1 |
+| Edges | Max of source/target z-index |
+
+You can adjust z-order via right-click context menu:
+- **Move Forward/Backward**: Adjust by one layer
+- **Move to Front/Back**: Move to extreme position within category
+
+### Keyboard Shortcuts
+
+| Shortcut | Action |
+|----------|--------|
+| Delete / Backspace | Delete selected components |
+| Ctrl+Z / Cmd+Z | Undo |
+| Ctrl+Y / Cmd+Shift+Z | Redo |
+| Shift + Mouse Drag | Pan the canvas |
+| Shift + Mouse Wheel | Zoom in/out |
+
+### Graph Navigation
+
+**Zooming:**
+- Hold Shift + scroll mouse wheel
+- Zoom factor: 1.1x per scroll
+- Range: 20% to 300%
+- Zooms centered on mouse cursor
+
+**Panning:**
+- Hold Shift + drag with left mouse button
+
+**Grid:**
+- 10px grid spacing
+- Snap-to-grid enabled by default
+- Hold Shift while dragging to temporarily disable snap
+
+### Connection Ports
+
+When hovering over a component, four connection ports appear (top, right, bottom, left). When creating a new connection:
+- All available ports on all components become visible
+- Valid target ports show green highlight
+- Connections snap to nearby ports (within 20px)
+
+### Edge (Data Flow) Management
+
+When an edge is selected, tools appear:
+- **Blue circle** at source end: drag to reconnect source
+- **Orange circle** at target end: drag to reconnect target
+- **Red X button**: delete edge
+- **Vertices**: Click on edge to add bend points; drag vertices to reshape; drag onto another vertex to remove
+
 ## Related Topics
 
 - [Understanding the User Interface](Understanding-the-User-Interface)
 - [Using Notes and Documentation](Using-Notes-and-Documentation)
 - [Architecture and Design](Architecture-and-Design)
+- [DFD Graphing Library Reference](DFD-Graphing-Library-Reference)

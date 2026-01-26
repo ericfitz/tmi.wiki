@@ -253,9 +253,13 @@ If you discover a security vulnerability:
 - Test patches in staging before production
 - Maintain an upgrade schedule (monthly recommended)
 
-## HTTP Security Headers (Client-Side)
+## HTTP Security Headers
 
-TMI-UX implements comprehensive HTTP security headers to protect against common web vulnerabilities.
+TMI-UX implements a multi-layered security approach for HTTP headers:
+
+1. **Dynamic CSP**: Content Security Policy is dynamically generated based on environment configuration
+2. **Additional Headers**: Configured at the deployment level (proxy/load balancer)
+3. **Adaptive HSTS**: Enabled only when TLS is available
 
 ### Dynamic Content Security Policy
 
@@ -264,30 +268,42 @@ The Angular application dynamically generates and injects a CSP meta tag that:
 - **Automatically includes your API URL** from environment configuration
 - Supports both HTTP and HTTPS API endpoints
 - Provides XSS protection by restricting script sources
-- Prevents clickjacking via `frame-ancestors`
-- Includes WebSocket support for real-time collaboration
-- Supports Google Fonts and OAuth callbacks
+- Includes mixed content protection with `upgrade-insecure-requests` (production/HTTPS only)
+- Supports WebSocket protocols (`ws:` and `wss:`) for real-time collaboration
+- Supports Google Fonts and FontAwesome CDN integration
+
+**Important CSP Limitations with Meta Tags**:
+- `frame-ancestors` directive is **ignored** in meta tags (use X-Frame-Options header instead)
+- `report-uri` and `report-to` directives are **ignored** in meta tags
+- `sandbox` directive is **ignored** in meta tags
+- These directives **must be set via HTTP headers** at the server/proxy level
 
 **Example CSP Generated**:
 ```
 default-src 'self';
 script-src 'self' 'unsafe-inline' 'unsafe-eval';
-style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
-font-src 'self' https://fonts.gstatic.com data:;
+style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com;
+font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com data:;
 img-src 'self' data: https: blob:;
 connect-src 'self' https://api.example.com wss: ws: https:;
+base-uri 'self';
+form-action 'self';
 object-src 'none';
+media-src 'self';
+worker-src 'self' blob:;
+manifest-src 'self'
 ```
 
 ### Required Deployment Headers
 
-These headers **must** be configured at the server/proxy level (not via meta tags):
+These headers **must** be configured at the server/proxy level:
 
 | Header | Value | Purpose |
 |--------|-------|---------|
-| X-Frame-Options | `DENY` | Prevents clickjacking (CSP frame-ancestors ignored in meta tags) |
+| X-Frame-Options | `DENY` or `SAMEORIGIN` | Prevents clickjacking (CSP frame-ancestors ignored in meta tags) |
 | X-Content-Type-Options | `nosniff` | Prevents MIME type sniffing |
-| Strict-Transport-Security | `max-age=31536000; includeSubDomains` | Forces HTTPS |
+| X-XSS-Protection | `0` | Disable legacy XSS auditor (use CSP instead) |
+| Strict-Transport-Security | `max-age=31536000; includeSubDomains` | Forces HTTPS (TLS only) |
 | Referrer-Policy | `strict-origin-when-cross-origin` | Controls referrer information |
 | Permissions-Policy | `camera=(), microphone=(), geolocation=()` | Disables unused browser APIs |
 
@@ -325,17 +341,19 @@ server {
 
 ### Testing Security Headers
 
+Use the provided security check script:
 ```bash
-# Check headers
-curl -I https://tmi.example.com
-
-# Online validation
-# - https://securityheaders.com
-# - https://observatory.mozilla.org
-# - https://csp-evaluator.withgoogle.com
+pnpm run check:security
 ```
 
-<!-- Migrated from: docs/reference/security/README.md on 2026-01-25 -->
+Or test online with:
+- [Security Headers Scanner](https://securityheaders.com)
+- [Mozilla Observatory](https://observatory.mozilla.org)
+- [CSP Evaluator](https://csp-evaluator.withgoogle.com)
+
+For detailed configuration across all deployment scenarios (standalone, proxy, load balancer, Docker, AWS ALB), see the [Security Headers Configuration Guide](https://github.com/ericfitz/tmi-ux/blob/main/docs/migrated/reference/security/headers.md).
+
+<!-- Migrated from: docs/reference/security/headers.md on 2026-01-25 -->
 
 ## Related Documentation
 

@@ -625,7 +625,19 @@ The system filters changes to determine what should be recorded in history:
 
 For implementation details, see the source repository: `docs/migrated/reference/architecture/dfd-change-propagation/user-actions-flow.md`
 
+**Auto-save Decision Trees** (`pages/dfd/application/services/`):
 
+<!-- Migrated from: docs/reference/architecture/dfd-change-propagation/autosave-decision-tree.md on 2026-01-25 -->
+
+The auto-save system uses comprehensive decision logic documented in Mermaid flowcharts:
+
+- **Primary Auto-save Decision Flow**: Determines when changes should trigger persistence based on load state, collaboration mode, and semantic vs. visual changes
+- **History Recording Decision Tree**: Controls what operations are recorded in undo/redo history
+- **Visual Attribute Detection**: Identifies and filters visual-only changes (selection effects, shadows, port highlights)
+- **Collaboration Mode History Handling**: Manages the relationship between local and server-side history in collaborative sessions
+- **Error Scenarios and Recovery**: Documents save failure handling and history corruption recovery flows
+
+For complete decision tree diagrams, see: `docs/migrated/reference/architecture/dfd-change-propagation/autosave-decision-tree.md`
 
 **Threat Management** (`pages/threats/`):
 - STRIDE-based threat analysis
@@ -768,6 +780,83 @@ Some valid exceptions to these standards include:
 3. **Legacy code:** Existing patterns that are too risky to refactor immediately
 
 All exceptions should be documented with a comment explaining the reasoning.
+
+
+#### 5. PDF Report Generation
+
+<!-- Migrated from: docs/agent/pdf-report-diagram-rendering-design.md on 2026-01-25 -->
+
+TMI generates PDF reports client-side using the `pdf-lib` library with diagram images rendered from stored SVG data.
+
+**Architecture Overview**:
+```
+[DFD Editor] ──save──► [SVG Thumbnail Capture] ──► [API Storage]
+                              │                         │
+                              ▼                         ▼
+                       Base64 SVG Data          diagram.image.svg
+                                                        │
+                                                        ▼
+[PDF Report Request] ──► [ThreatModelReportService] ──► [SVG→PNG Conversion]
+                                    │                         │
+                                    ▼                         ▼
+                            [pdf-lib Document] ◄── [Embedded PNG Images]
+                                    │
+                                    ▼
+                            [Downloaded PDF]
+```
+
+**Key Components**:
+
+- **`ThreatModelReportService`** (`pages/tm/services/threat-model-report.service.ts`): Main service for PDF generation using pdf-lib
+- **`AppExportService`** (`pages/dfd/application/services/app-export.service.ts`): Prepares diagram exports and SVG optimization
+- **`AppSvgOptimizationService`** (`pages/dfd/application/services/app-svg-optimization.service.ts`): SVGO-based SVG optimization for thumbnails
+
+**Diagram Image Storage Model**:
+
+Diagrams store pre-rendered SVG images for use in PDF reports and thumbnails:
+
+```typescript
+interface DiagramImage {
+  svg?: string;         // Base64-encoded SVG representation
+  update_vector?: number; // Version when SVG was generated
+}
+
+interface Diagram {
+  id: string;
+  name: string;
+  // ... other fields
+  image?: DiagramImage;  // Pre-rendered image data
+}
+```
+
+**SVG Capture Flow**:
+
+1. When user saves a diagram or navigates away from the DFD editor, the component captures an SVG thumbnail
+2. The `_captureDiagramSvgThumbnail()` method in `dfd.component.ts` uses X6's `toSVG()` export
+3. SVG is processed and optimized via `AppExportService.processSvg()` with SVGO optimization
+4. Base64-encoded SVG is stored with the diagram via `saveManuallyWithImage()`
+
+**PDF Rendering Flow**:
+
+1. `ThreatModelReportService.generateReport()` creates a pdf-lib document
+2. For each diagram with stored SVG data (`diagram.image?.svg`):
+   - SVG is decoded from base64
+   - `convertSvgToPng()` renders SVG to canvas at 300 DPI for print quality
+   - PNG data is embedded into the PDF document
+3. Fallback behavior shows placeholder text when no SVG is available
+
+**Print Quality Considerations**:
+
+- **DPI Scaling**: Canvas renders at 4.17x scale (300 DPI / 72 PDF points)
+- **Aspect Ratio**: Preserved from original SVG dimensions
+- **Width**: Uses full printable width minus margins
+- **Page Size**: Configurable (US Letter, A4) via user preferences
+
+**Localization Support**:
+
+- Custom fonts loaded per language (Noto Sans family for international character support)
+- RTL support for Arabic and Hebrew
+- Translated section headers and labels via Transloco
 
 ## Data Architecture
 
