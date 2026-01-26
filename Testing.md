@@ -12,6 +12,7 @@ This guide covers testing strategies, tools, and practices for TMI development i
 - [WebSocket Testing](#websocket-testing)
 - [CATS Security Fuzzing](#cats-security-fuzzing)
 - [Coverage Reporting](#coverage-reporting)
+- [TMI-UX Testing Utilities](#tmi-ux-testing-utilities)
 
 ## Testing Philosophy
 
@@ -177,9 +178,11 @@ pnpm run test:coverage
 
 **Test File Naming**: `*.spec.ts`
 
-**Example Component Test**:
+**Example Component Test** (using Vitest):
 ```typescript
 // src/app/pages/tm/tm.component.spec.ts
+import '@angular/compiler';
+import { vi, expect, beforeEach, describe, it } from 'vitest';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { TmComponent } from './tm.component';
 import { ApiService } from '../../core/services/api.service';
@@ -188,11 +191,17 @@ import { of } from 'rxjs';
 describe('TmComponent', () => {
   let component: TmComponent;
   let fixture: ComponentFixture<TmComponent>;
-  let mockApiService: jasmine.SpyObj<ApiService>;
+  let mockApiService: {
+    getThreatModels: ReturnType<typeof vi.fn>;
+  };
 
   beforeEach(async () => {
-    // Create mock
-    mockApiService = jasmine.createSpyObj('ApiService', ['getThreatModels']);
+    vi.clearAllMocks();
+
+    // Create mock using Vitest
+    mockApiService = {
+      getThreatModels: vi.fn()
+    };
 
     await TestBed.configureTestingModule({
       imports: [TmComponent],
@@ -215,7 +224,7 @@ describe('TmComponent', () => {
       { id: '1', name: 'TM 1' },
       { id: '2', name: 'TM 2' }
     ];
-    mockApiService.getThreatModels.and.returnValue(of(mockThreatModels));
+    mockApiService.getThreatModels.mockReturnValue(of(mockThreatModels));
 
     // Act
     component.ngOnInit();
@@ -1501,14 +1510,117 @@ newman run postman/comprehensive-test-collection.json
 pnpm run test:e2e:clean
 
 # Run in headed mode to see what's happening
-pnpm run test:e2e:open
 
-# Check screenshots
-ls cypress/screenshots/
+## TMI-UX Testing Utilities
 
-# Check videos
-ls cypress/videos/
+<!-- Migrated from: docs/testing/UNIT_TEST_CHECKLIST.md on 2026-01-25 -->
+
+TMI-UX provides standardized testing utilities in the \`src/testing/\` directory to make testing easier, more consistent, and more maintainable.
+
+### Unit Test Implementation Checklist
+
+
+## TMI-UX Testing Utilities
+
+<!-- Migrated from: docs/testing/UNIT_TEST_PROGRESS.md on 2026-01-25 -->
+
+TMI-UX uses Vitest with promise-based async patterns (no `done()` callbacks). This section documents established patterns and utilities for service unit testing.
+
+### Service Test Coverage
+
+<!-- Updated from: docs/testing/UNIT_TEST_PLAN_SUMMARY.md verification on 2026-01-25 -->
+
+| Metric | Value |
+|--------|-------|
+| Total Services | 72 |
+| Services with Tests | 66 (91.7%) |
+| Services Needing Tests | 6 (8.3%) |
+
+**Services still requiring tests:**
+1. `client-credential.service.ts` - Client credential management
+2. `user-preferences.service.ts` - User preferences storage
+3. `threat-model-report.service.ts` - Report generation
+4. `import-orchestrator.service.ts` - Multi-step import workflow (high complexity)
+5. `app-websocket-event-processor.service.ts` - WebSocket event processing
+6. `ui-presenter-cursor-display.service.ts` - Cursor rendering
+
+Unit tests have been implemented across the following categories:
+
+**Core Services** (`src/app/core/services/`):
+- Dialog direction, theme, operator, server connection
+- Addon, administrator, quota, webhook management
+- Collaboration session and DFD collaboration state
+
+**TM Services** (`src/app/pages/tm/services/`):
+- Authorization checking and role management
+- Import utilities: ID translation, field filtering, reference rewriting
+- Provider adapters and authorization preparation
+
+**DFD Application Services** (`src/app/pages/dfd/application/services/`):
+- Diagram loading, state management, history (undo/redo)
+- Export and SVG optimization
+- Operation state management and broadcasting
+- Event handling and rejection recovery
+
+**DFD Presentation Services** (`src/app/pages/dfd/presentation/services/`):
+- Tooltip content and positioning
+- Presenter coordination with WebSocket
+- Cursor tracking and selection broadcasting
+
+**Shared Services** (`src/app/shared/services/`):
+- Notification with spam prevention
+- Form validation with multiple validators
+- Framework JSON loading
+- Cell data extraction from X6 and threat models
+
+**I18N Services** (`src/app/i18n/`):
+- Language switching and direction management
+- Translation file loading via HTTP
+
+### Key Testing Patterns
+
+#### Mock Setup
+- Use typed mocks with `ReturnType<typeof vi.fn>`
+- Cast to service types with `as unknown as Type`
+- For properties (not methods), include them directly in mock object
+
+```typescript
+let mockAuthService: {
+  userEmail: string;
+  isAuthenticated: ReturnType<typeof vi.fn>;
+};
+
+beforeEach(() => {
+  mockAuthService = {
+    userEmail: 'test@example.com',  // property, not vi.fn()
+    isAuthenticated: vi.fn().mockReturnValue(true)
+  };
+});
 ```
+
+#### Timer Testing
+- `vi.useFakeTimers()` in beforeEach
+- `vi.useRealTimers()` in afterEach
+- `vi.advanceTimersByTimeAsync(1)` to trigger scheduled operations
+- **Avoid** `vi.runAllTimersAsync()` (causes infinite loops with intervals)
+
+### Known Issues and Solutions
+
+| Issue | Problem | Solution |
+|-------|---------|----------|
+| Timer Infinite Loops | `vi.runAllTimersAsync()` causes infinite recursion | Use `vi.advanceTimersByTimeAsync(milliseconds)` |
+| Mock Property Access | Services accessing properties not methods | Include properties directly in mock object |
+| Event Handler Types | ESLint complains about `Function` type | Use explicit signature: `(event: EventType) => void` |
+
+### DFD Service Mock Factories
+
+Shared mock factories in `src/app/pages/dfd/application/services/test-helpers/mock-services.ts`:
+
+- LoggerService, AppStateService, AppHistoryService
+- AppOperationStateManager, AppDiagramService
+- InfraNodeConfigurationService, InfraX6GraphAdapter
+- Graph (with batchUpdate), DfdCollaborationService
+- InfraDfdWebsocketAdapter, AppDiagramResyncService
 
 ## Next Steps
 
