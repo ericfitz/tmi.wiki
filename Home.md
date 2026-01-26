@@ -190,8 +190,7 @@ This wiki is organized by task area, aligned with different audiences:
 
 - **GitHub Issues**: Report bugs or request features in component repositories
 - **Discussions**: Join conversations about TMI development and usage
-- **API Documentation**: [http://api-docs.tmi.dev.s3-website-us-east-1.amazonaws.com](http://api-docs.tmi.dev.s3-website-us-east-1.amazonaws.com)
-- **OpenAPI Specification**: [tmi-openapi.json](https://github.com/ericfitz/tmi/blob/main/docs/reference/apis/tmi-openapi.json)
+- **OpenAPI Specification**: [tmi-openapi.json](https://github.com/ericfitz/tmi/blob/main/api-schema/tmi-openapi.json)
 
 ## License
 
