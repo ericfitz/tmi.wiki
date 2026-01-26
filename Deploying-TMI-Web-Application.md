@@ -17,6 +17,7 @@ Choose your deployment method:
 - [Static Hosting](#static-hosting) - Fastest, CDN-friendly (recommended)
 - [Node.js Server](#nodejs-server) - Custom server configuration
 - [Docker](#docker-deployment) - Containerized deployment
+- [Heroku](#heroku-deployment) - Platform-as-a-Service deployment
 - [Development Server](#development-server) - Local development
 
 ## Prerequisites
@@ -514,6 +515,119 @@ services:
     depends_on:
       - tmi
 ```
+
+## Heroku Deployment
+
+Deploy TMI-UX to Heroku using the included Express server and pnpm buildpack.
+
+### Prerequisites
+
+- [Heroku CLI](https://devcenter.heroku.com/articles/heroku-cli) installed and authenticated
+- Access to a Heroku app configured for TMI-UX
+
+### How It Works
+
+Angular applications require environment variables to be baked into the build at compile time (they cannot use runtime environment variables). TMI-UX uses a hosted-container-specific environment file that contains all configuration:
+
+1. **Environment File**: `src/environments/environment.hosted-container.ts` contains the Heroku configuration
+2. **Build Configuration**: Angular's `hosted-container` build configuration uses this environment file
+3. **Server Start**: Express server (`server.js`) serves the built Angular app
+
+### Deploy to Heroku
+
+```bash
+git push heroku main
+```
+
+This triggers:
+1. Heroku installs dependencies using pnpm (via buildpack)
+2. Runs `heroku-postbuild` which builds Angular with `--configuration=hosted-container`
+3. Starts the Express server via `npm start`
+
+> **Note**: The `PORT` environment variable is automatically set by Heroku and should not be configured manually.
+
+### Verify Deployment
+
+Check the app status:
+
+```bash
+heroku logs --tail --app tmi-ux
+```
+
+Visit the app:
+
+```bash
+heroku open --app tmi-ux
+```
+
+### Buildpacks
+
+The app uses two buildpacks (in order):
+
+1. `heroku/nodejs` - Node.js support
+2. `https://github.com/unfold/heroku-buildpack-pnpm` - pnpm package manager
+
+View configured buildpacks:
+
+```bash
+heroku buildpacks --app tmi-ux
+```
+
+### Modifying Configuration
+
+To change the Heroku environment configuration:
+
+1. Edit `src/environments/environment.hosted-container.ts` directly, or
+2. Edit values in `scripts/configure-heroku-env.sh` and run it to regenerate the file:
+   ```bash
+   bash scripts/configure-heroku-env.sh
+   ```
+3. Commit the changes:
+   ```bash
+   git add src/environments/environment.hosted-container.ts
+   git commit -m "Update Heroku configuration"
+   ```
+4. Deploy:
+   ```bash
+   git push heroku main
+   ```
+
+### Files Involved
+
+| File | Purpose |
+|------|---------|
+| `scripts/configure-heroku-env.sh` | Script to generate environment.hosted-container.ts |
+| `src/environments/environment.hosted-container.ts` | Heroku environment config (committed to repo) |
+| `angular.json` | Contains `hosted-container` build configuration |
+| `Procfile` | Tells Heroku how to run the app (`web: npm start`) |
+| `package.json` | Contains `heroku-postbuild` and `build:hosted-container` scripts |
+| `server.js` | Express server that serves the Angular app |
+
+### Troubleshooting
+
+#### Build Failures
+
+Check build logs:
+
+```bash
+heroku logs --tail --app tmi-ux
+```
+
+Common issues:
+- **Missing buildpack**: Ensure pnpm buildpack is added
+- **Build timeout**: Check for large dependencies
+
+#### Server Won't Start
+
+The server uses `process.env.PORT` which Heroku sets automatically. If the server fails to start, check that:
+- `Procfile` contains: `web: npm start`
+- `server.js` uses: `const port = process.env.PORT || 8080`
+
+### Architecture Note
+
+Unlike typical server apps that read environment variables at runtime, Angular applications require environment configuration at build time. The configuration values are compiled directly into the JavaScript bundle.
+
+The `environment.hosted-container.ts` file is committed to the repository and contains the configuration for Heroku deployments. Since it only contains public API URLs and operator information (no secrets), it is safe to commit.
 
 ## Development Server
 
