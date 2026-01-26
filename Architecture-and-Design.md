@@ -239,6 +239,20 @@ export class LoggerService {
 - WebSocket-based collaboration
 - Real-time synchronization
 
+The DFD editor follows a layered architecture with clear separation of concerns:
+
+**State Management Layer** (`pages/dfd/application/services/`):
+- `AppStateService` - Orchestrates diagram state including sync status, remote operations, and conflict resolution
+- `AppWebSocketEventProcessor` - Processes incoming WebSocket events and emits typed application-level events
+- `AppOperationStateManager` - Manages operation state flags and drag tracking for history coordination
+
+**Key Patterns Implemented**:
+- **Event-based Communication**: Services communicate via Observable event streams rather than bidirectional dependencies. `AppOperationStateManager` emits `stateEvents$` that `AppStateService` subscribes to, avoiding circular dependencies.
+- **Processed Event Interfaces**: Raw WebSocket events are transformed into typed application events (`ProcessedDiagramOperation`, `ProcessedDiagramSync`, etc.) before consumption by the state layer.
+- **Single Responsibility**: Event processing is separated from state management, enabling independent testing and maintenance.
+
+For implementation details, see the source repository: `docs/migrated/refactoring/app-state-service-refactor-plan.md`
+
 **Threat Management** (`pages/threats/`):
 - STRIDE-based threat analysis
 - Threat categorization
@@ -967,8 +981,31 @@ The TMI source repository contains comprehensive reference documentation organiz
 | Directory | Content |
 |-----------|---------|
 | `docs/reference/architecture/` | System architecture diagrams, OAuth flow diagrams, ADRs |
+| `docs/reference/features/` | Feature implementation documentation |
 | `docs/reference/schemas/` | Database schema definitions and data models |
 | `docs/reference/apis/` | OpenAPI, AsyncAPI, and Arazzo specifications |
+
+### Feature Documentation
+
+<!-- Migrated from: docs/reference/features/README.md on 2026-01-25 -->
+
+The `docs/reference/features/` directory contains technical documentation for major features:
+
+- **collaborative-editing.md** - Real-time collaborative editing implementation
+  - WebSocket communication architecture
+  - State synchronization
+  - Conflict resolution
+  - Presence and awareness
+  - Permission management (Owner/Writer/Reader roles)
+
+- **dfd-user-interaction-guide.md** - DFD editor user interaction patterns
+  - Node and edge manipulation
+  - Selection and multi-select
+  - Keyboard shortcuts
+  - Context menus
+  - Visual feedback
+
+- **status-severity-priority-values.md** - Status, severity, and priority value definitions
 
 ### Key Reference Files
 
