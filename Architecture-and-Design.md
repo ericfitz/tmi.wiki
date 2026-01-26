@@ -1241,6 +1241,92 @@ ws://localhost:8080/threat_models/{tm_id}/diagrams/{diagram_id}/ws?token={jwt}
 }
 ```
 
+
+### Change Propagation Matrix
+
+<!-- Migrated from: docs/reference/architecture/dfd-change-propagation/change-propagation-matrix.md on 2026-01-25 -->
+
+The following matrix shows which systems are affected by different types of operations in the DFD component:
+
+| Operation Type | X6 Graph | History | Auto-save | WebSocket | Visual Effects | State Store | Collaboration |
+|----------------|----------|---------|-----------|-----------|----------------|-------------|---------------|
+| **User Node Creation** | Direct | Semantic | Triggered | If collab | Highlight | Update | Broadcast |
+| **User Node Drag** | Direct | Position | Triggered | If collab | None | Update | Broadcast |
+| **User Node Delete** | Direct | Semantic | Triggered | If collab | None | Update | Broadcast |
+| **User Edge Creation** | Direct | Semantic | Triggered | If collab | Highlight | Update | Broadcast |
+| **User Selection** | Selection | Excluded | No save | No broadcast | Selection | Update | If presenter |
+| **User Hover** | Visual | Excluded | No save | No broadcast | Hover | No update | No broadcast |
+| **Remote Node Add** | Applied | Suppressed | No save | Received | Highlight | Update | Source |
+| **Remote Node Update** | Applied | Suppressed | No save | Received | None | Update | Source |
+| **Remote Node Delete** | Applied | Suppressed | No save | Received | None | Update | Source |
+| **Diagram Load** | Batch | Suppressed | No save | No broadcast | None | Full update | No broadcast |
+| **Undo/Redo (Solo)** | History | Applied | Triggered | No broadcast | None | Update | Not collab |
+| **Undo/Redo (Collab)** | Applied | Suppressed | No save | Server-side | None | Update | Server managed |
+| **Port Visibility** | Visual | Excluded | No save | No broadcast | Ports | No update | No broadcast |
+| **Cell Properties** | Direct | Metadata | Triggered | If collab | None | Update | Broadcast |
+| **Threat Changes** | No change | No history | Triggered | No broadcast | None | No update | No broadcast |
+
+**Legend**:
+- **Affected**: The system is involved in processing this operation
+- **Not Affected**: The system does not process this operation
+- **If collab**: Only affected when in collaborative mode
+- **If presenter**: Only affected for presenter in collaborative mode
+
+#### Critical Decision Points
+
+**1. Collaborative Mode Detection**
+
+Multiple services check `DfdCollaborationService.isCollaborating()`. This is the most critical decision point affecting almost every operation flow.
+
+When collaborating:
+- Use WebSocket for persistence
+- Suppress local history
+- Enable operation broadcasting via `AppEventHandlersService`
+- Check collaboration permissions
+
+When solo:
+- No permission checks
+- Use REST for persistence
+- Enable local history
+- Disable broadcaster
+
+**2. History Filtering Decision**
+
+`AppOperationStateManager.shouldExcludeAttribute()` determines what operations create history entries and trigger auto-save. Visual-only attributes (filters, ports, highlights, tool changes) are excluded from history to prevent cluttering undo/redo.
+
+**3. Permission Validation**
+
+`InfraWebsocketCollaborationAdapter.sendDiagramOperation()` checks permissions before sending operations. In collaborative mode, it checks `DfdCollaborationService.hasPermission('edit')`. If collaboration permissions are not yet loaded, it falls back to threat model permission.
+
+**4. Auto-save Validation**
+
+The DFD component's auto-save logic validates:
+- Not during initial diagram load
+- Not when collaborating (WebSocket handles persistence)
+- Required data is available
+
+**5. Visual Effect Application**
+
+`InfraVisualEffectsService.applyCreationHighlight()` prevents visual conflicts by:
+- Skipping cells with active effects
+- Skipping currently selected cells
+- Using history suppression during animations
+
+#### Error Handling and Recovery
+
+**WebSocket Failure Recovery**
+
+`InfraWebsocketCollaborationAdapter._sendOperationWithRetry()` handles failures:
+- Network/Timeout errors: Queue for retry with exponential backoff
+- Permission errors: Block operation immediately
+- Connection lost: Queue operations for reconnection
+
+**State Correction**
+
+When the server detects a version mismatch (client's update vector differs from server's), it sends a state correction message triggering a full diagram resync.
+
+For complete implementation details, see the source repository: `docs/reference/architecture/dfd-change-propagation/`
+
 ## Security Design
 
 ### Data Security
