@@ -275,6 +275,107 @@ describe('ApiService', () => {
 });
 ```
 
+#### DFD Service Integration Testing (Vitest)
+
+<!-- Migrated from: docs/agent/dfd-integration-testing-approach.md on 2026-01-25 -->
+
+For DFD services with complex interdependent behavior, TMI-UX uses an **integration testing approach** with Vitest instead of mocks that would require duplicating business logic.
+
+**Key Principles:**
+
+1. **Use Real Service Instances**: Replace mocks with actual service instances for business logic services
+2. **Mock Cross-Cutting Concerns**: Keep `LoggerService` mocked since it's a cross-cutting concern
+3. **Test Real Integration**: Verify actual service integration and behavior
+4. **Eliminate Logic Duplication**: No need to replicate service logic in mocks
+
+**Example - Testing DFD Edge Service:**
+
+\`\`\`typescript
+// src/app/pages/dfd/infrastructure/services/infra-edge.service.spec.ts
+import { Graph } from '@antv/x6';
+import { InfraEdgeService } from './infra-edge.service';
+import { InfraEdgeQueryService } from './infra-edge-query.service';
+import { InfraPortStateService } from './infra-port-state.service';
+import { InfraX6CoreOperationsService } from './infra-x6-core-operations.service';
+import { createTypedMockLoggerService, type MockLoggerService } from '../../../../../testing/mocks';
+
+describe('InfraEdgeService - X6 Integration Tests', () => {
+  let service: InfraEdgeService;
+  let queryService: InfraEdgeQueryService;
+  let portStateManager: InfraPortStateService;
+  let x6CoreOps: InfraX6CoreOperationsService;
+  let mockLogger: MockLoggerService;
+
+  beforeEach(() => {
+    // Create mock for LoggerService only (cross-cutting concern)
+    mockLogger = createTypedMockLoggerService();
+
+    // Create REAL service instances for integration testing
+    queryService = new InfraEdgeQueryService(mockLogger as unknown as LoggerService);
+    portStateManager = new InfraPortStateService(
+      queryService,
+      mockLogger as unknown as LoggerService,
+    );
+    x6CoreOps = new InfraX6CoreOperationsService(mockLogger as unknown as LoggerService);
+
+    // Create service under test with real dependencies
+    service = new InfraEdgeService(
+      mockLogger as unknown as LoggerService,
+      portStateManager,
+      x6CoreOps,
+    );
+  });
+});
+\`\`\`
+
+**Service Dependency Chain:**
+
+\`\`\`
+InfraEdgeService
++-- InfraPortStateService (REAL)
+|   +-- InfraEdgeQueryService (REAL)
+|   +-- LoggerService (MOCK)
++-- InfraX6CoreOperationsService (REAL)
+|   +-- LoggerService (MOCK)
++-- LoggerService (MOCK)
+\`\`\`
+
+**When to Use Integration Testing:**
+
+- Services have complex interdependent behavior
+- Mocking would require duplicating significant business logic
+- You need to verify actual integration between services
+- The services are part of the same bounded context (e.g., DFD infrastructure layer)
+
+**When to Use Unit Testing with Mocks:**
+
+- Testing isolated units of functionality
+- Dependencies are simple or cross-cutting concerns (like logging)
+- You want to test error conditions that are hard to reproduce with real services
+- Performance is a concern for test execution speed
+
+**Testing Strategy Decision Tree:**
+
+\`\`\`
+Is this a high-level orchestrator/coordinator?
++- YES: Mock all dependencies (test orchestration logic only)
+|       Example: AppDfdOrchestrator with 12 mocked dependencies
++- NO: Use integration testing approach
+        +- Create real service instances
+        +- Only mock cross-cutting concerns (LoggerService)
+        +- Test actual service integration
+             Example: InfraEdgeService with real InfraPortStateService
+\`\`\`
+
+**Angular + Vitest Setup:**
+
+The test setup in \`src/test-setup.ts\` handles Angular JIT compilation globally via \`src/testing/compiler-setup.ts\`. Zone.js is loaded globally via \`src/testing/zone-setup.ts\`. TestBed state is NOT serializable across Vitest's forked processes, so each test file must initialize TestBed in its own \`beforeAll()\` hook if needed.
+
+For complete implementation examples, see:
+- \`src/app/pages/dfd/infrastructure/services/infra-edge.service.spec.ts\`
+- \`src/app/pages/dfd/infrastructure/services/infra-port-state.service.spec.ts\`
+
+
 ## Integration Testing
 
 Integration tests verify that components work correctly with real databases and services.
