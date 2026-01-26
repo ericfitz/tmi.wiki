@@ -253,12 +253,95 @@ If you discover a security vulnerability:
 - Test patches in staging before production
 - Maintain an upgrade schedule (monthly recommended)
 
+## HTTP Security Headers (Client-Side)
+
+TMI-UX implements comprehensive HTTP security headers to protect against common web vulnerabilities.
+
+### Dynamic Content Security Policy
+
+The Angular application dynamically generates and injects a CSP meta tag that:
+
+- **Automatically includes your API URL** from environment configuration
+- Supports both HTTP and HTTPS API endpoints
+- Provides XSS protection by restricting script sources
+- Prevents clickjacking via `frame-ancestors`
+- Includes WebSocket support for real-time collaboration
+- Supports Google Fonts and OAuth callbacks
+
+**Example CSP Generated**:
+```
+default-src 'self';
+script-src 'self' 'unsafe-inline' 'unsafe-eval';
+style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
+font-src 'self' https://fonts.gstatic.com data:;
+img-src 'self' data: https: blob:;
+connect-src 'self' https://api.example.com wss: ws: https:;
+object-src 'none';
+```
+
+### Required Deployment Headers
+
+These headers **must** be configured at the server/proxy level (not via meta tags):
+
+| Header | Value | Purpose |
+|--------|-------|---------|
+| X-Frame-Options | `DENY` | Prevents clickjacking (CSP frame-ancestors ignored in meta tags) |
+| X-Content-Type-Options | `nosniff` | Prevents MIME type sniffing |
+| Strict-Transport-Security | `max-age=31536000; includeSubDomains` | Forces HTTPS |
+| Referrer-Policy | `strict-origin-when-cross-origin` | Controls referrer information |
+| Permissions-Policy | `camera=(), microphone=(), geolocation=()` | Disables unused browser APIs |
+
+### Nginx Configuration Example
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name tmi.example.com;
+
+    # Security headers
+    add_header X-Frame-Options "DENY" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-XSS-Protection "0" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+
+    server_tokens off;
+
+    location / {
+        root /var/www/tmi-ux;
+        try_files $uri $uri/ /index.html;
+    }
+
+    # WebSocket support
+    location /ws {
+        proxy_pass http://backend:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
+}
+```
+
+### Testing Security Headers
+
+```bash
+# Check headers
+curl -I https://tmi.example.com
+
+# Online validation
+# - https://securityheaders.com
+# - https://observatory.mozilla.org
+# - https://csp-evaluator.withgoogle.com
+```
+
+<!-- Migrated from: docs/reference/security/README.md on 2026-01-25 -->
+
 ## Related Documentation
 
 - [[Configuration-Reference]] - Secure configuration options
 - [[Setting-Up-Authentication]] - OAuth setup
-- [Container Security Guide](https://github.com/ericfitz/tmi/blob/master/docs/operator/deployment/container-security.md) - Detailed container security
-- [Deployment Guide](https://github.com/ericfitz/tmi/blob/master/docs/operator/deployment/deployment-guide.md) - Production deployment
+- [[Security-Operations]] - Container security and TLS management
 - [[Architecture-and-Design]] - Permission model (RBAC section)
 
 ## Additional Resources
