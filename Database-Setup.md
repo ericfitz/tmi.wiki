@@ -933,6 +933,56 @@ Since Oracle doesn't support PostgreSQL's LISTEN/NOTIFY, TMI uses a polling-base
 | `_low` | Background/batch processing |
 | `_tp` | Transaction processing (recommended for TMI) |
 
+### Oracle Connection Pool Tuning
+
+TMI uses Go's `database/sql` connection pooling with configurable settings:
+
+| Setting | Environment Variable | Default | Description |
+|---------|---------------------|---------|-------------|
+| MaxOpenConns | `DB_MAX_OPEN_CONNS` | 10 | Maximum open connections to the database |
+| MaxIdleConns | `DB_MAX_IDLE_CONNS` | 2 | Maximum idle connections in the pool |
+| ConnMaxLifetime | `DB_CONN_MAX_LIFETIME` | 240 (4 min) | Maximum time in seconds a connection can be reused |
+| ConnMaxIdleTime | `DB_CONN_MAX_IDLE_TIME` | 30 | Maximum time in seconds a connection can be idle |
+
+These defaults work well for typical workloads. For high-throughput scenarios (e.g., CATS fuzzing, load testing), you may need to increase the connection pool size.
+
+**Option 1: Configure via environment variables**:
+
+```bash
+# For higher throughput (e.g., Oracle ADB with CATS fuzzing)
+export DB_MAX_OPEN_CONNS=25
+export DB_MAX_IDLE_CONNS=10
+export DB_CONN_MAX_LIFETIME=300  # 5 minutes
+export DB_CONN_MAX_IDLE_TIME=60  # 1 minute
+```
+
+**Option 2: Configure via config file** (`config.yml`):
+
+```yaml
+database:
+  type: oracle
+  oracle:
+    # ... Oracle connection settings ...
+  connection_pool:
+    max_open_conns: 25      # Increased from default 10
+    max_idle_conns: 10      # Keep more connections warm
+    conn_max_lifetime: 300  # 5 minutes (in seconds)
+    conn_max_idle_time: 60  # 1 minute (in seconds)
+```
+
+**Important considerations**:
+
+- Oracle ADB has connection limits based on your service tier
+- Each OCPU provides approximately 25-30 concurrent sessions
+- Monitor connection usage with: `SELECT COUNT(*) FROM v$session WHERE username = 'YOUR_USER'`
+- The `_medium` and `_low` TNS aliases have lower connection limits than `_high`
+
+**For CATS fuzzing against Oracle ADB**, consider:
+
+1. Increasing `MaxOpenConns` to 20-25
+2. Using the `--maxRequestsPerMinute` CATS option (default: 3000 = 50 req/sec)
+3. Using the `_tp` TNS alias (transaction processing) for optimal performance
+
 ### Oracle Troubleshooting
 
 | Error | Solution |

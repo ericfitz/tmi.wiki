@@ -115,6 +115,55 @@ oracle://user:pass@host:1521/service_name
 
 See [[Setting-Up-Authentication]] for detailed OAuth setup instructions.
 
+### SAML Configuration
+
+TMI supports SAML 2.0 authentication with dynamic provider discovery. SAML providers are configured via environment variables with the pattern `SAML_PROVIDERS_{PROVIDER_ID}_{FIELD}`.
+
+#### Global SAML Settings
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TMI_SAML_ENABLED` | false | Enable SAML authentication globally |
+
+#### Per-Provider Settings
+
+For each SAML provider, replace `{ID}` with your provider identifier (e.g., `ENTRA`, `OKTA`):
+
+| Variable Pattern | Description |
+|------------------|-------------|
+| `SAML_PROVIDERS_{ID}_ID` | Provider ID (e.g., "entra-saml") |
+| `SAML_PROVIDERS_{ID}_NAME` | Display name |
+| `SAML_PROVIDERS_{ID}_ENABLED` | Whether provider is enabled |
+| `SAML_PROVIDERS_{ID}_ENTITY_ID` | Service Provider entity ID |
+| `SAML_PROVIDERS_{ID}_ACS_URL` | Assertion Consumer Service URL |
+| `SAML_PROVIDERS_{ID}_SLO_URL` | Single Logout URL |
+| `SAML_PROVIDERS_{ID}_IDP_METADATA_URL` | IdP metadata URL (preferred) |
+| `SAML_PROVIDERS_{ID}_IDP_METADATA_B64XML` | Base64-encoded IdP metadata XML (fallback) |
+| `SAML_PROVIDERS_{ID}_SP_CERTIFICATE` | SP certificate (PEM format) |
+| `SAML_PROVIDERS_{ID}_SP_PRIVATE_KEY` | SP private key (PEM format) |
+| `SAML_PROVIDERS_{ID}_ALLOW_IDP_INITIATED` | Allow IdP-initiated SSO |
+| `SAML_PROVIDERS_{ID}_SIGN_REQUESTS` | Sign authentication requests |
+| `SAML_PROVIDERS_{ID}_EMAIL_ATTRIBUTE` | SAML attribute for email |
+| `SAML_PROVIDERS_{ID}_NAME_ATTRIBUTE` | SAML attribute for display name |
+| `SAML_PROVIDERS_{ID}_GROUPS_ATTRIBUTE` | SAML attribute for groups |
+
+#### IdP Metadata Options
+
+TMI supports two methods for providing IdP metadata:
+
+1. **Metadata URL** (Recommended): Set `IDP_METADATA_URL` to the IdP's metadata endpoint. The server fetches fresh metadata at startup, automatically handling certificate rotation.
+
+2. **Base64-encoded XML**: For IdPs without metadata URLs, base64-encode the XML to avoid shell escaping issues with XML namespace prefixes:
+   ```bash
+   # Linux
+   IDP_METADATA_B64XML=$(base64 -w0 < idp-metadata.xml)
+
+   # macOS
+   IDP_METADATA_B64XML=$(base64 < idp-metadata.xml)
+   ```
+
+**Note:** If both `IDP_METADATA_URL` and `IDP_METADATA_B64XML` are set, the URL takes precedence.
+
 ### Logging Configuration
 
 | Variable | Default | Description |
