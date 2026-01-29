@@ -16,6 +16,7 @@
 ## Deployment
 - [Planning Your Deployment](Planning-Your-Deployment)
 - [Deploying TMI Server](Deploying-TMI-Server)
+- [OCI Container Deployment](OCI-Container-Deployment)
 - [Deploying TMI Web Application](Deploying-TMI-Web-Application)
 - [Setting Up Authentication](Setting-Up-Authentication)
 - [Database Setup](Database-Setup)
