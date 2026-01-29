@@ -185,7 +185,7 @@ POSTGRES_SSL_MODE=require
 
 ```bash
 # Check database schema
-go run cmd/check-db/main.go
+make check-database
 
 # Should show all tables present
 ```

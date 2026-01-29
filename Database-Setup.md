@@ -244,8 +244,11 @@ Migrations are in `auth/migrations/`:
 #### Verify Schema
 
 ```bash
-# Use check-db tool
-go run cmd/check-db/main.go
+# Use make target (recommended)
+make check-database
+
+# Or run migrate with --validate flag
+cd cmd/migrate && go run main.go --config ../../config-development.yml --validate
 
 # Expected output:
 # ✓ Database connection successful

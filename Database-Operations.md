@@ -149,8 +149,8 @@ Validate database schema matches expected structure:
 # Using Make target (recommended)
 make check-database
 
-# Or run directly
-go run cmd/check-db/main.go
+# Or run migrate with --validate flag
+cd cmd/migrate && go run main.go --config ../../config-development.yml --validate
 ```
 
 Output includes:
