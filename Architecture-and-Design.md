@@ -1715,7 +1715,7 @@ For complete implementation details, see the source repository: `docs/reference/
 
 **Non-root Execution**: All containers run as `nonroot:nonroot` by default
 
-**Security Scanning**: Regular vulnerability scanning with Docker Scout
+**Security Scanning**: Regular vulnerability scanning with Grype (Anchore)
 
 **Static Binaries**: Built with `CGO_ENABLED=0` for no runtime dependencies
 

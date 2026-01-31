@@ -281,7 +281,7 @@ The wallet directory should contain:
 - Use OCI Vault for secrets management
 
 ### Image Scanning
-The build script supports Docker Scout scanning:
+The build script supports Grype vulnerability scanning:
 
 ```bash
 make build-container-oracle-push  # Includes --scan

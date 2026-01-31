@@ -17,7 +17,7 @@ TMI security operations encompasses:
 
 ### Security Scanning
 
-TMI includes comprehensive container security scanning using Docker Scout.
+TMI includes comprehensive container security scanning using Grype (Anchore).
 
 #### Quick Security Scan
 
@@ -69,17 +69,17 @@ TMI uses [Chainguard](https://chainguard.dev/) container images for enhanced sec
 
 ### Vulnerability Scanning
 
-#### Docker Scout Integration
+#### Grype Integration
 
 ```bash
-# Scan specific image
-docker scout cves tmi/tmi-postgresql:latest --only-severity critical,high
+# Scan specific image (table format)
+grype tmi/tmi-postgresql:latest -o table
 
 # Detailed scan with SARIF output
-docker scout cves tmi/tmi-server:latest --format sarif --output security.sarif
+grype tmi/tmi-server:latest -o sarif > security.sarif
 
-# Get recommendations
-docker scout recommendations tmi/tmi-postgresql:latest
+# JSON output for scripting
+grype tmi/tmi-postgresql:latest -o json > vulnerabilities.json
 ```
 
 #### CI/CD Security Scanning
@@ -664,7 +664,7 @@ docker-compose -f docker-compose.staging.yml up -d
 docker-compose -f docker-compose.prod.yml up -d
 
 # 5. Verify fix
-docker scout cves tmi/tmi-server:latest
+grype tmi/tmi-server:latest -o table
 ```
 
 #### Unauthorized Access Attempt
@@ -752,7 +752,7 @@ tar -czf /archive/tmi-logs-$(date +%Y%m).tar.gz /var/log/tmi/
 ## Additional Resources
 
 - [Container Security Guide](https://github.com/ericfitz/tmi/blob/main/docs/migrated/operator/deployment/container-security.md) - Detailed container security
-- [Docker Scout Documentation](https://docs.docker.com/scout/)
+- [Grype Documentation](https://github.com/anchore/grype) - Container vulnerability scanner
 - [Chainguard Images](https://images.chainguard.dev/) - Secure container base images
 - [Google Distroless](https://github.com/GoogleContainerTools/distroless) - Minimal container images
 - [OWASP Container Security](https://owasp.org/www-project-docker-top-10/)

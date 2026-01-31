@@ -25,7 +25,7 @@ TMI consists of two main components:
 
 ### Optional Tools
 - **Newman** - For API testing - `npm install -g newman`
-- **Docker Scout** - Container vulnerability scanning
+- **Grype** - Container vulnerability scanning - `brew install grype`
 - **golangci-lint** - Go code linting
 
 ## Quick Start

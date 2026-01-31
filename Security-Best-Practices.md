@@ -54,18 +54,21 @@ The special "everyone" group grants access to all authenticated users:
 
 ## Container Security
 
-### Docker Scout Integration
+### Grype Integration
 
-TMI includes automated container vulnerability scanning using Docker Scout:
+TMI includes automated container vulnerability scanning using Grype (Anchore):
 
 - **Scans** container images for CVEs
-- **Reports** vulnerabilities by severity level
+- **Reports** vulnerabilities by severity level (SARIF and table formats)
 - **Enforces** security thresholds in build process
-- **Patches** known vulnerabilities in base images
+- **Generates** SBOMs using Syft (companion tool)
 
 **Quick Start**:
 
 ```bash
+# Check Grype is installed
+make check-grype
+
 # Scan containers for vulnerabilities
 make scan-containers
 

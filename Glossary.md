@@ -124,8 +124,8 @@ A deployment context:
 ### Container
 A lightweight, isolated execution environment for applications. TMI components (server, PostgreSQL, Redis) run in Docker containers.
 
-### Docker Scout
-Automated tool for scanning container images for security vulnerabilities and generating remediation recommendations.
+### Grype
+Open-source container vulnerability scanner from Anchore. Scans container images for CVEs and generates reports in multiple formats (SARIF, JSON, table). Part of the Anchore toolchain alongside Syft (SBOM generation).
 
 ### TLS/HTTPS
 Encryption protocol for securing network communication. Required for production deployments.

@@ -186,7 +186,7 @@ When rotating:
 1. Subscribe to security notifications
 2. Test patches in staging first
 3. Apply patches promptly to production
-4. Monitor container image vulnerabilities with Docker Scout
+4. Monitor container image vulnerabilities with Grype (`make scan-containers`)
 
 See [[Security-Best-Practices]] for detailed security guidance.
 

@@ -368,7 +368,7 @@ Monitoring Stack
 
 For in-depth technical documentation, see these guides in the source repository:
 
-- [Container Security Guide](https://github.com/ericfitz/tmi/blob/main/docs/operator/deployment/container-security.md) - Chainguard images, Docker Scout integration, vulnerability scanning
+- [Container Security Guide](https://github.com/ericfitz/tmi/blob/main/docs/operator/deployment/container-security.md) - Chainguard images, Grype integration, vulnerability scanning
 - [Deployment Guide](https://github.com/ericfitz/tmi/blob/main/docs/operator/deployment/deployment-guide.md) - Complete production deployment procedures
 - [PostgreSQL Operations](https://github.com/ericfitz/tmi/blob/main/docs/operator/database/postgresql-operations.md) - Database setup, migrations, and maintenance
 
