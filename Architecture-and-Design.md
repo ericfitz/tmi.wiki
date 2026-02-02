@@ -1,6 +1,20 @@
 # Architecture and Design
 
-This document describes the system architecture, component design, data models, and authentication flows for TMI (Threat Modeling Improved).
+This document describes the system architecture, component design, data models, and authentication flows for the TMI (Threat Modeling Improved) system.
+
+## System Components
+
+TMI consists of two main applications:
+
+| Component | Technology | Repository | Description |
+|-----------|------------|------------|-------------|
+| **tmi** | Go/Gin | [ericfitz/tmi](https://github.com/ericfitz/tmi) | Backend API server providing RESTful endpoints, WebSocket collaboration, OAuth authentication, and PostgreSQL/Redis data storage |
+| **tmi-ux** | TypeScript/Angular | [ericfitz/tmi-ux](https://github.com/ericfitz/tmi-ux) | Frontend web application providing the user interface, DFD diagram editor (AntV/X6), and client-side session management |
+
+Throughout this document, sections are labeled to indicate which component they apply to:
+- **[Backend: tmi]** - Go server-side implementation
+- **[Frontend: tmi-ux]** - Angular client-side implementation
+- **[Both]** - Applies to both components or describes their interaction
 
 ## Table of Contents
 
@@ -14,12 +28,12 @@ This document describes the system architecture, component design, data models, 
 
 ## System Overview
 
-### High-Level Architecture
+### High-Level Architecture [Both]
 
 ```
 ┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
-│   Web Clients   │◄──►│   Load Balancer  │◄──►│  TMI Server(s)  │
-│  (React/Vue/etc)│    │   (Nginx/HAProxy)│    │   (Go/Gin)      │
+│    tmi-ux       │◄──►│   Load Balancer  │◄──►│      tmi        │
+│ (Angular/TS)    │    │   (Nginx/HAProxy)│    │    (Go/Gin)     │
 └─────────────────┘    └──────────────────┘    └─────────────────┘
                                                         │
                                                         ▼
@@ -37,28 +51,37 @@ This document describes the system architecture, component design, data models, 
 
 ### Core Components
 
-#### TMI Server (Go Application)
+#### tmi Server [Backend: tmi]
+
+The Go backend API server provides:
 - **HTTP API**: RESTful endpoints for CRUD operations
 - **WebSocket Hub**: Real-time collaboration coordination
 - **Authentication**: OAuth integration with JWT tokens
 - **Authorization**: Role-based access control (RBAC)
 - **Business Logic**: Threat modeling and diagram management
 
-#### Data Layer
+#### tmi-ux Application [Frontend: tmi-ux]
+
+The Angular web application provides:
+- **User Interface**: Responsive single-page application
+- **DFD Editor**: AntV/X6-based diagram editor with collaborative editing
+- **Session Management**: Client-side token handling and refresh
+- **Offline Capabilities**: Local state management and auto-save
+
+#### Data Layer [Backend: tmi]
 - **PostgreSQL**: Primary data storage for persistent entities
 - **Redis**: Session storage and real-time coordination
 - **File Storage**: Static assets and uploaded content
 
-#### External Integrations
+#### External Integrations [Both]
 - **OAuth Providers**: Google, GitHub, Microsoft authentication
 - **Monitoring Stack**: Observability and alerting systems
-- **Client Applications**: Web and mobile client integrations
 
 ## Architecture Patterns
 
-### 1. Domain-Driven Design (DDD)
+### 1. Domain-Driven Design (DDD) [Backend: tmi]
 
-TMI follows DDD principles to organize business logic:
+The tmi backend follows DDD principles to organize business logic:
 
 **Entities**: Core business objects with unique identity
 - `ThreatModel` - Container for security analysis
@@ -85,7 +108,7 @@ TMI follows DDD principles to organize business logic:
 - `AuthorizationService` - Permission checking
 - `CollaborationService` - WebSocket coordination
 
-### 2. Hexagonal Architecture (Ports & Adapters)
+### 2. Hexagonal Architecture (Ports & Adapters) [Backend: tmi]
 
 **Core Domain**: Business logic independent of external concerns
 - Located in `/api` and `/internal` packages
@@ -103,7 +126,7 @@ TMI follows DDD principles to organize business logic:
 
 **Dependency Inversion**: Core depends on abstractions, not implementations
 
-### 3. Event-Driven Architecture
+### 3. Event-Driven Architecture [Both]
 
 **Command-Query Separation**: Clear separation of reads and writes
 - Commands: POST, PUT, PATCH, DELETE operations
@@ -119,15 +142,15 @@ TMI follows DDD principles to organize business logic:
 - `presenter_cursor` - Cursor position in presenter mode
 - `join`/`leave` - Collaboration session events
 
-### 4. Architecture Validation
+### 4. Architecture Validation [Frontend: tmi-ux]
 
 <!-- Migrated from: docs/reference/architecture/validation.md on 2026-01-25 -->
 
-TMI uses automated tools to enforce architecture boundaries and validate design decisions.
+The tmi-ux frontend uses automated tools to enforce architecture boundaries and validate design decisions.
 
 #### ESLint Architecture Rules
 
-The TMI-UX project uses ESLint rules (defined in `eslint.config.js`) to enforce architecture boundaries automatically:
+The tmi-ux project uses ESLint rules (defined in `eslint.config.js`) to enforce architecture boundaries automatically:
 
 **Core Layer Isolation** (`src/app/core/**`):
 - Core services cannot import from feature modules (`pages/*`, `auth/services/*`)
@@ -200,7 +223,7 @@ For complete validation procedures and troubleshooting, see the TMI-UX source re
 
 ## Component Architecture
 
-### Server Components (Go)
+### Server Components [Backend: tmi]
 
 #### 1. API Layer (`/api`)
 
@@ -271,7 +294,7 @@ Benefits:
 - Clear separation between different entity stores
 - Easy to replace with database implementation
 
-### Web Application Components (Angular)
+### Web Application Components [Frontend: tmi-ux]
 
 #### 1. Core Services
 
@@ -644,11 +667,11 @@ For complete decision tree diagrams, see: `docs/migrated/reference/architecture/
 - Threat categorization
 - Mitigation tracking
 
-#### 4. Service Provisioning Standards
+#### 4. Service Provisioning Standards [Frontend: tmi-ux]
 
 <!-- Migrated from: docs/reference/architecture/service-provisioning.md on 2026-01-25 -->
 
-This section defines the standards for providing services in the TMI-UX Angular application. Following these standards ensures consistent behavior, prevents circular dependencies, and maintains a clean architecture.
+This section defines the standards for providing services in the tmi-ux Angular application. Following these standards ensures consistent behavior, prevents circular dependencies, and maintains a clean architecture.
 
 ##### Key Principles
 
@@ -782,11 +805,11 @@ Some valid exceptions to these standards include:
 All exceptions should be documented with a comment explaining the reasoning.
 
 
-#### 5. PDF Report Generation
+#### 5. PDF Report Generation [Frontend: tmi-ux]
 
 <!-- Migrated from: docs/agent/pdf-report-diagram-rendering-design.md on 2026-01-25 -->
 
-TMI generates PDF reports client-side using the `pdf-lib` library with diagram images rendered from stored SVG data.
+The tmi-ux application generates PDF reports client-side using the `pdf-lib` library with diagram images rendered from stored SVG data.
 
 **Architecture Overview**:
 ```
@@ -858,7 +881,7 @@ interface Diagram {
 - RTL support for Arabic and Hebrew
 - Translated section headers and labels via Transloco
 
-## Data Architecture
+## Data Architecture [Backend: tmi]
 
 ### Entity Relationship Diagram
 
@@ -1001,11 +1024,11 @@ Identified security risk or vulnerability.
 - **Caching**: Frequently accessed data
 - **Rate Limiting**: Request throttling
 
-## Authentication and Authorization
+## Authentication and Authorization [Both]
 
 <!-- Migrated from: docs/reference/architecture/oauth-flow-diagrams.md on 2025-01-24 -->
 
-TMI implements comprehensive authentication flows including:
+The TMI system implements comprehensive authentication flows across both components:
 - **OAuth 2.0 with PKCE** (RFC 7636) for enhanced security
 - **SAML 2.0** for enterprise SSO integration
 - **JWT tokens** for API authentication (HS256, RS256, or ES256 signing)
@@ -1050,11 +1073,11 @@ For detailed sequence diagrams and visual documentation of all authentication fl
    }
    ```
 
-### User Identification Architecture
+### User Identification Architecture [Backend: tmi]
 
 <!-- Migrated from: docs/developer/planning/user-identification-architecture.md on 2025-01-24 -->
 
-TMI uses a consolidated user identification architecture with clear separation between internal and external identifiers:
+The tmi backend uses a consolidated user identification architecture with clear separation between internal and external identifiers:
 
 #### User Identity Fields
 
@@ -1092,11 +1115,11 @@ CREATE TABLE users (
 );
 ```
 
-### User and Group Management
+### User and Group Management [Backend: tmi]
 
 <!-- Migrated from: docs/developer/planning/user-group-management-decisions.md on 2025-01-24 -->
 
-TMI provides comprehensive user and group management through admin APIs and provider-scoped endpoints.
+The tmi backend provides comprehensive user and group management through admin APIs and provider-scoped endpoints.
 
 #### User Deletion Strategy
 
@@ -1152,11 +1175,11 @@ TMI uses layered authorization middleware:
 
 **Security**: Users can only access data from their own provider (prevents cross-provider information leakage).
 
-### Client-Side Session Management
+### Client-Side Session Management [Frontend: tmi-ux]
 
 <!-- Migrated from: docs/reference/architecture/session-management.md on 2026-01-25 -->
 
-TMI-UX implements comprehensive client-side session management that ensures users are automatically logged out when authentication tokens expire, with advance warning and the option to extend their session.
+The tmi-ux application implements comprehensive client-side session management that ensures users are automatically logged out when authentication tokens expire, with advance warning and the option to extend their session.
 
 #### Session Management Components
 
@@ -1225,7 +1248,7 @@ TMI-UX implements comprehensive client-side session management that ensures user
 
 For complete session management details including sequence diagrams, see the source repository: `docs/migrated/reference/architecture/session-management.md`
 
-### Role-Based Access Control (RBAC)
+### Role-Based Access Control (RBAC) [Backend: tmi]
 
 <!-- Migrated from: docs/reference/architecture/AUTHORIZATION.md on 2025-01-24 -->
 
@@ -1405,11 +1428,11 @@ Certain fields are server-controlled and cannot be modified by users:
 
 Attempts by users to change created_at or modified_at values are rejected.
 
-### Client-Side Authorization Enforcement
+### Client-Side Authorization Enforcement [Frontend: tmi-ux]
 
 <!-- Migrated from: docs/analysis/README_TM_EDIT_ANALYSIS.md on 2026-01-25 -->
 
-The Angular application enforces role-based access control in the UI through a reactive authorization service and component-level permission checks.
+The tmi-ux Angular application enforces role-based access control in the UI through a reactive authorization service and component-level permission checks.
 
 **ThreatModelAuthorizationService** (`pages/tm/services/threat-model-authorization.service.ts`):
 
@@ -1482,7 +1505,7 @@ addAsset(): void {
 
 This client-side enforcement complements the server-side RBAC to provide defense in depth and a better user experience by preventing unauthorized actions before API calls.
 
-## Collaboration Architecture
+## Collaboration Architecture [Both]
 
 ### Real-time Collaboration System
 
@@ -1494,7 +1517,9 @@ This client-side enforcement complements the server-side RBAC to provide defense
                                   └── [Conflict Resolution]
 ```
 
-### WebSocket Protocol
+### WebSocket Protocol [Both]
+
+The WebSocket protocol is implemented on the server side (tmi) and consumed by the client (tmi-ux).
 
 #### Connection Management
 
@@ -1581,11 +1606,11 @@ ws://localhost:8080/threat_models/{tm_id}/diagrams/{diagram_id}/ws?token={jwt}
 ```
 
 
-### Change Propagation Matrix
+### Change Propagation Matrix [Frontend: tmi-ux]
 
 <!-- Migrated from: docs/reference/architecture/dfd-change-propagation/change-propagation-matrix.md on 2026-01-25 -->
 
-The following matrix shows which systems are affected by different types of operations in the DFD component:
+The following matrix shows which systems are affected by different types of operations in the tmi-ux DFD component:
 
 | Operation Type | X6 Graph | History | Auto-save | WebSocket | Visual Effects | State Store | Collaboration |
 |----------------|----------|---------|-----------|-----------|----------------|-------------|---------------|
@@ -1666,7 +1691,7 @@ When the server detects a version mismatch (client's update vector differs from 
 
 For complete implementation details, see the source repository: `docs/reference/architecture/dfd-change-propagation/`
 
-## Security Design
+## Security Design [Both]
 
 ### Data Security
 
@@ -1709,9 +1734,9 @@ For complete implementation details, see the source repository: `docs/reference/
 
 **Principle of Least Privilege**: Default to reader role, explicit grants for higher permissions
 
-### Container Security
+### Container Security [Backend: tmi]
 
-**Chainguard Base Images**: TMI uses [Chainguard](https://chainguard.dev/) images for minimal attack surface with daily security updates
+**Chainguard Base Images**: The tmi server uses [Chainguard](https://chainguard.dev/) images for minimal attack surface with daily security updates
 
 **Non-root Execution**: All containers run as `nonroot:nonroot` by default
 
@@ -1721,11 +1746,11 @@ For complete implementation details, see the source repository: `docs/reference/
 
 **Minimal Attack Surface**: No shell, package manager, or unnecessary tools in runtime images (~57MB total)
 
-## Scalability Architecture
+## Scalability Architecture [Backend: tmi]
 
 ### Horizontal Scaling
 
-**Stateless Servers**: TMI servers designed for horizontal scaling
+**Stateless Servers**: The tmi servers are designed for horizontal scaling
 
 **Load Balancing**: Round-robin or least-connections load balancing
 
@@ -1753,7 +1778,7 @@ For complete implementation details, see the source repository: `docs/reference/
 
 **Resource Quotas**: Per-user and per-organization resource limits
 
-## Deployment Architecture
+## Deployment Architecture [Backend: tmi]
 
 ### Container Strategy
 
@@ -1856,11 +1881,11 @@ The `docs/reference/features/` directory contains technical documentation for ma
 For detailed API specifications, see [[API-Specifications]].
 
 
-## Validation Framework
+## Validation Framework [Frontend: tmi-ux]
 
 <!-- Migrated from: docs/developer/features/validation-framework.md on 2026-01-25 -->
 
-The ThreatModel validation system provides comprehensive validation for threat model objects, ensuring they conform to the OpenAPI specification and maintain internal consistency. The system is designed to be flexible and extensible, supporting different diagram types and validation requirements.
+The tmi-ux ThreatModel validation system provides comprehensive client-side validation for threat model objects, ensuring they conform to the OpenAPI specification and maintain internal consistency. The system is designed to be flexible and extensible, supporting different diagram types and validation requirements.
 
 ### Basic Usage
 
