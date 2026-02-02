@@ -1,15 +1,16 @@
 # Terraform Deployment
 
-This guide covers deploying TMI infrastructure using Terraform across multiple cloud providers.
+This guide covers deploying TMI infrastructure using Terraform with multi-cloud support. The current implementation provides comprehensive OCI (Oracle Cloud Infrastructure) modules optimized for the Always Free Tier.
 
 ## Overview
 
-TMI provides Terraform modules for automated infrastructure deployment with the following features:
+TMI provides modular Terraform infrastructure with the following features:
 
-- **Multi-cloud support** - Modular design supports OCI, AWS, GCP, and Azure
+- **Multi-cloud architecture** - Modular design supports OCI today with extensibility for AWS, GCP, and Azure
 - **IMDS authentication** - No static credentials in configuration files
-- **Free tier optimized** - Default configurations use free tier resources where available
-- **Security by default** - Private subnets, NSGs, encrypted secrets
+- **Free tier optimized** - Default configurations target OCI Always Free resources
+- **Security by default** - Private subnets, NSGs, encrypted secrets via OCI Vault
+- **Cloud-native logging** - Integrated OCI Logging with archive and alerting
 
 ## Directory Structure
 
@@ -17,14 +18,35 @@ TMI provides Terraform modules for automated infrastructure deployment with the 
 terraform/
 ├── modules/
 │   ├── network/oci/      # VCN, subnets, gateways, NSGs
-│   ├── database/oci/     # Autonomous Database
-│   ├── secrets/oci/      # OCI Vault
-│   ├── logging/oci/      # OCI Logging
+│   ├── database/oci/     # Oracle Autonomous Database
+│   ├── secrets/oci/      # OCI Vault with KMS encryption
+│   ├── logging/oci/      # OCI Logging, archives, alarms
 │   └── compute/oci/      # Container Instances, Load Balancer
-├── environments/
-│   └── oci-free-tier/    # OCI Always Free deployment
-└── ...
+└── environments/
+    └── oci-free-tier/    # OCI Always Free deployment configuration
 ```
+
+## Multi-Cloud Architecture
+
+The infrastructure is designed with extensibility in mind. Each module provides:
+
+1. **Cloud-specific implementation** in provider subdirectories (e.g., `modules/network/oci/`)
+2. **Standard output interface** for cloud-agnostic orchestration
+3. **Consistent variable naming** across providers
+
+### Standard Module Outputs
+
+All modules provide both provider-specific and standardized outputs:
+
+| Module | Standard Outputs |
+|--------|------------------|
+| Network | `vpc_id`, `private_subnet_ids`, `public_subnet_ids`, `database_subnet_ids` |
+| Database | `database_id`, `database_endpoint`, `database_port` |
+| Compute | `service_endpoint`, `container_instance_ids`, `load_balancer_dns` |
+| Secrets | `secrets_provider_id`, `secrets_endpoint` |
+| Logging | `log_group`, `log_stream` |
+
+This design enables future modules (AWS, Azure, GCP) to implement the same interface.
 
 ## Prerequisites
 
@@ -45,7 +67,7 @@ terraform/
 ### 1. Configure OCI CLI
 
 ```bash
-# Interactive login
+# Interactive session authentication (recommended)
 oci session authenticate
 
 # Or configure with API keys
@@ -74,23 +96,57 @@ tmi_image_url   = "us-ashburn-1.ocir.io/<namespace>/tmi:latest"
 redis_image_url = "us-ashburn-1.ocir.io/<namespace>/tmi-redis:latest"
 ```
 
+**Optional variables:**
+
+```hcl
+# Naming
+name_prefix = "tmi"
+dns_label   = "tmi"
+
+# Database
+db_name                    = "tmidb"
+db_username                = "ADMIN"
+prevent_database_destroy   = true
+
+# Passwords (auto-generated if not provided)
+# db_password     = "your-secure-password"
+# redis_password  = "your-redis-password"
+# jwt_secret      = "your-jwt-secret"
+
+# SSL (optional - uses HTTP if not provided)
+# ssl_certificate_pem    = file("certs/certificate.pem")
+# ssl_private_key_pem    = file("certs/private_key.pem")
+# ssl_ca_certificate_pem = file("certs/ca_certificate.pem")
+
+# Alerting (optional)
+# alert_email = "alerts@example.com"
+
+# Tags
+tags = {
+  owner       = "your-name"
+  environment = "development"
+}
+```
+
 ### 3. Deploy Infrastructure
 
 ```bash
 # Initialize Terraform
-make tf-init TF_ENV=oci-free-tier
+terraform init
 
 # Review planned changes
-make tf-plan TF_ENV=oci-free-tier
+terraform plan -out=tfplan
 
 # Apply changes
-make tf-apply TF_ENV=oci-free-tier
+terraform apply tfplan
 ```
 
-Or use the shortcut:
+Or use Make targets:
 
 ```bash
-make deploy-oci
+make tf-init TF_ENV=oci-free-tier
+make tf-plan TF_ENV=oci-free-tier
+make tf-apply TF_ENV=oci-free-tier
 ```
 
 ### 4. Access Application
@@ -98,24 +154,33 @@ make deploy-oci
 After deployment completes, get the application URL:
 
 ```bash
-make tf-output TF_ENV=oci-free-tier
+terraform output application_url
 ```
 
 ## Module Reference
 
 ### Network Module (OCI)
 
-Creates VCN infrastructure with security-first design.
+Creates secure VCN infrastructure with three-tier architecture.
 
 **Resources created:**
-- VCN with DNS label
-- Public subnet (load balancer)
-- Private subnet (TMI server, Redis)
-- Database subnet (ADB)
-- Internet Gateway
-- NAT Gateway
-- Service Gateway (for OCI services)
-- Network Security Groups (NSGs)
+- VCN with DNS label (10.0.0.0/16)
+- Public subnet (10.0.1.0/24) - Load balancer
+- Private subnet (10.0.2.0/24) - TMI server, Redis
+- Database subnet (10.0.3.0/24) - Autonomous Database
+- Internet Gateway - Public internet access
+- NAT Gateway - Private subnet outbound
+- Service Gateway - OCI services (Vault, Logging, Object Storage)
+- Network Security Groups (NSGs) - Granular traffic control
+
+**Network Security Groups:**
+
+| NSG | Ingress | Egress |
+|-----|---------|--------|
+| TMI Server | Port 8080 from LB | Redis (6379), DB (1521-1522), OCI services |
+| Redis | Port 6379 from TMI | None |
+| Load Balancer | HTTP/HTTPS from internet | Port 8080 to TMI |
+| Database | Port 1521-1522 from TMI | OCI services |
 
 **Key variables:**
 
@@ -128,12 +193,19 @@ Creates VCN infrastructure with security-first design.
 
 ### Database Module (OCI)
 
-Creates Oracle Autonomous Database with private endpoint.
+Creates Oracle Autonomous Database (ADB) with wallet management.
 
 **Resources created:**
-- Autonomous Database (Free Tier by default)
-- Wallet (auto-downloaded)
-- Object Storage bucket for wallet
+- Autonomous Database (Always Free Tier)
+- Auto-generated wallet
+- Object Storage bucket for wallet backup
+- Pre-authenticated request (PAR) for wallet access
+
+**Key features:**
+- ECPU compute model (AI database optimized)
+- OLTP workload configuration
+- Oracle Database 19c
+- Auto-login wallet for secure connections
 
 **Key variables:**
 
@@ -141,46 +213,55 @@ Creates Oracle Autonomous Database with private endpoint.
 |----------|---------|-------------|
 | `is_free_tier` | `true` | Use Always Free tier |
 | `db_name` | `tmidb` | Database name (max 14 chars) |
-| `db_version` | `23ai` | Oracle Database version |
-| `cpu_core_count` | `1` | OCPUs for database |
+| `cpu_core_count` | `1` | ECPUs for database |
+| `data_storage_size_in_tbs` | `1` | Storage size in TB |
+| `prevent_destroy` | `true` | Prevent accidental deletion |
 
 ### Secrets Module (OCI)
 
-Creates OCI Vault for secure secrets storage.
+Creates OCI Vault for secure secrets management with KMS encryption.
 
 **Resources created:**
-- Vault instance
-- Master encryption key
-- Secrets: db_password, redis_password, jwt_secret
-- Combined secrets (single-secret mode)
+- Vault instance (DEFAULT type)
+- Master encryption key (AES-256)
+- Individual secrets:
+  - `tmi-db-password` - Database password
+  - `tmi-db-username` - Database username
+  - `tmi-redis-password` - Redis password
+  - `tmi-jwt-secret` - JWT signing secret
+  - `tmi-oauth-client-secret` - OAuth secret (optional)
+  - `tmi-api-key` - API key (optional)
+- Combined secret (`tmi-all-secrets`) - All secrets in JSON
 - Dynamic group for container access
-- IAM policy for vault access
+- IAM policy for vault permissions
 
 **Key variables:**
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `vault_type` | `DEFAULT` | Vault type (DEFAULT or VIRTUAL_PRIVATE) |
+| `key_protection_mode` | `SOFTWARE` | Key protection (SOFTWARE or HSM) |
 | `create_combined_secret` | `true` | Create combined JSON secret |
 | `create_dynamic_group` | `true` | Create IAM resources |
 
 ### Logging Module (OCI)
 
-Creates centralized logging infrastructure.
+Creates centralized logging infrastructure with archival and alerting.
 
 **Resources created:**
-- Log Group
-- Custom logs
-- Object Storage bucket for log archive
-- Service Connector for log archival
-- Notification topic (optional)
-- Monitoring alarms (optional)
+- Log Group - Central log collection
+- Custom logs - Application log entries
+- Object Storage bucket - Log archive (Archive tier)
+- Service Connector - Automated log archival
+- Notification topic - Alert delivery
+- Monitoring alarms - Error rate, health checks
 
 **Key variables:**
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `retention_days` | `30` | Log retention in days |
+| `retention_days` | `30` | Live log retention (1-180 days) |
+| `archive_retention_days` | `90` | Archive retention |
 | `create_archive_bucket` | `true` | Create archive storage |
 | `create_alarms` | `true` | Create monitoring alarms |
 | `alert_email` | `null` | Email for alerts |
@@ -190,11 +271,38 @@ Creates centralized logging infrastructure.
 Creates container instances and load balancer.
 
 **Resources created:**
-- TMI server container instance
-- Redis container instance
-- Flexible load balancer
-- Backend set with health checks
-- HTTPS listener (with SSL cert)
+
+**Redis Container Instance:**
+- Shape: CI.Standard.E4.Flex (1 OCPU, 2 GB RAM)
+- Password authentication enabled
+- TCP health check on port 6379
+- Restart policy: ALWAYS
+
+**TMI Server Container Instance:**
+- Shape: CI.Standard.E4.Flex (1 OCPU, 4 GB RAM)
+- Oracle wallet mounted at `/wallet`
+- HTTP health check on port 8080
+- Graceful shutdown: 60 seconds
+- Restart policy: ALWAYS
+
+**Environment variables configured:**
+```
+TMI_DATABASE_URL=oracle://user:password@tns_alias
+TMI_ORACLE_WALLET_LOCATION=/wallet
+TMI_REDIS_URL=redis://:password@redis-ip:6379
+TMI_JWT_SECRET=...
+TMI_BUILD_MODE=dev
+OAUTH_PROVIDERS_TMI_ENABLED=true
+TMI_SECRETS_PROVIDER=oci
+TMI_SECRETS_OCI_VAULT_OCID=...
+```
+
+**Flexible Load Balancer:**
+- Shape: Flexible (10 Mbps for Free Tier)
+- Backend set with ROUND_ROBIN policy
+- Session persistence (cookie-based)
+- Health checks: HTTP GET `/` on port 8080
+- HTTPS listener (with SSL certificate)
 - HTTP to HTTPS redirect (optional)
 
 **Key variables:**
@@ -206,6 +314,112 @@ Creates container instances and load balancer.
 | `redis_ocpus` | `1` | OCPUs for Redis |
 | `redis_memory_gb` | `2` | Memory for Redis |
 | `lb_min_bandwidth_mbps` | `10` | Min LB bandwidth |
+| `lb_max_bandwidth_mbps` | `10` | Max LB bandwidth |
+
+## Free Tier Resource Limits
+
+The OCI Free Tier configuration respects these limits:
+
+| Resource | Free Tier Limit | Configuration |
+|----------|-----------------|---------------|
+| Autonomous Database | 1 ECPU, 1 TB storage | `compute_count = 1` |
+| Container Instances | 2 OCPU total | TMI: 1 OCPU, Redis: 1 OCPU |
+| Load Balancer | 10 Mbps bandwidth | `lb_bandwidth = 10` |
+| Virtual Networks | 2 VCNs per region | 1 VCN created |
+| Object Storage | 20 GB standard, unlimited archive | Archive tier for logs |
+
+## SSL/TLS Configuration
+
+### Using Let's Encrypt (Production)
+
+```hcl
+ssl_certificate_pem    = file("certs/certificate.pem")
+ssl_private_key_pem    = file("certs/private_key.pem")
+ssl_ca_certificate_pem = file("certs/ca_certificate.pem")
+```
+
+### Without SSL (Development)
+
+Omit SSL variables to use HTTP only:
+
+```hcl
+# No SSL configured - load balancer listens on port 80
+```
+
+## Security Considerations
+
+### IMDS Authentication
+
+The configuration supports OCI Instance Principal authentication:
+
+```hcl
+provider "oci" {
+  region = var.region
+  auth   = "InstancePrincipal"  # Enable for IMDS
+}
+```
+
+### Private Networking
+
+- TMI server and Redis run in private subnets
+- No public IPs on container instances
+- Database accessible only from private subnet
+- Only load balancer has public IP
+
+### Secrets Management
+
+- All secrets stored in OCI Vault with AES-256 encryption
+- Dynamic group provides container access via IAM
+- No secrets in environment variables at rest
+- Combined secret mode for efficient access
+
+### Network Security
+
+- NSG-based traffic control (more granular than security lists)
+- Service Gateway for internal OCI service access
+- NAT Gateway for controlled outbound access
+
+## Code Changes in Feature Branch
+
+The `feature/terraform-multi-cloud` branch includes these code changes:
+
+### Cloud Logging Integration
+
+New cloud logging capability in `internal/slogging/`:
+
+- **cloud_writer.go** - Generic cloud logging interface (`CloudLogWriter`)
+- **oci_cloud_writer.go** - OCI Logging service implementation
+
+Features:
+- Asynchronous buffered writes (default batch size: 100)
+- Automatic periodic flushing (default: 5 seconds)
+- Health tracking for cloud provider connectivity
+- Graceful shutdown with log flushing
+
+Configuration in logger:
+```go
+config := slogging.Config{
+    CloudWriter:        ociWriter,
+    CloudLogLevel:      &slogging.LogLevelInfo,
+    CloudLogBufferSize: 1000,
+}
+```
+
+### SystemSetting Model Updates
+
+Database model changes for Oracle ADB compatibility:
+
+- Renamed `Key` to `SettingKey` (Oracle reserved word)
+- Renamed `Type` to `SettingType` (Oracle reserved word)
+- Added GORM column tags for explicit column naming
+- Removed default value tag (Oracle syntax incompatibility)
+- Removed foreign key relationship (Oracle migration issues)
+
+### Environment Variable Support
+
+- `TMI_LOG_DIR` environment variable for early logger initialization
+- `TMI_SECRETS_PROVIDER=oci` for OCI Vault integration
+- `TMI_SECRETS_OCI_VAULT_OCID` for vault configuration
 
 ## Make Targets
 
@@ -221,53 +435,35 @@ Creates container instances and load balancer.
 | `deploy-oci` | Deploy to OCI Free Tier |
 | `deploy-oci-plan` | Plan OCI deployment |
 
-## SSL/TLS Configuration
+## Outputs
 
-### Using Let's Encrypt
+After deployment, these outputs are available:
 
-For production deployments, configure SSL:
+```bash
+# Application access
+terraform output application_url
+terraform output load_balancer_ip
 
-```hcl
-ssl_certificate_pem    = file("certs/certificate.pem")
-ssl_private_key_pem    = file("certs/private_key.pem")
-ssl_ca_certificate_pem = file("certs/ca_certificate.pem")
+# Network
+terraform output vcn_id
+terraform output private_subnet_id
+
+# Database
+terraform output database_id
+terraform output database_connection_strings
+
+# Containers
+terraform output tmi_container_instance_id
+terraform output redis_container_instance_id
+
+# Secrets
+terraform output vault_id
+terraform output secret_names
+
+# Logging
+terraform output log_group_id
+terraform output archive_bucket_name
 ```
-
-### Without SSL (Development)
-
-For development/testing, omit SSL variables to use HTTP:
-
-```hcl
-# No SSL - load balancer listens on port 80
-# ssl_certificate_pem = null
-```
-
-## Security Considerations
-
-### IMDS Authentication
-
-All OCI authentication uses Instance Metadata Service:
-
-```hcl
-provider "oci" {
-  region = var.region
-  # auth = "InstancePrincipal"  # Enable for IMDS
-}
-```
-
-### Private Networking
-
-- TMI server and Redis run in private subnets
-- No public IPs on container instances
-- Database uses private endpoint
-- Only load balancer has public IP
-
-### Secrets Management
-
-- All secrets stored in OCI Vault
-- Dynamic group provides container access
-- No secrets in environment variables or code
-- Combined secret mode for efficient access
 
 ## Troubleshooting
 
@@ -275,7 +471,6 @@ provider "oci" {
 
 ```bash
 # Refresh state
-cd terraform/environments/oci-free-tier
 terraform refresh
 
 # Import existing resource
@@ -285,11 +480,11 @@ terraform import oci_core_vcn.tmi <vcn-ocid>
 ### Container Instance Issues
 
 ```bash
-# Check container logs
+# Check container status
 oci container-instances container-instance get \
   --container-instance-id <instance-ocid>
 
-# View container events
+# View container logs
 oci container-instances container-instance get-container-logs \
   --container-instance-id <instance-ocid> \
   --container-name tmi-server
@@ -297,19 +492,29 @@ oci container-instances container-instance get-container-logs \
 
 ### Database Connection Issues
 
-1. Verify wallet is mounted correctly
-2. Check TNS alias in wallet matches connect string
-3. Verify NSG rules allow traffic from container subnet
+1. Verify wallet is mounted at `/wallet`
+2. Check TNS alias matches `tnsnames.ora`
+3. Verify NSG allows traffic from TMI container subnet
+4. Check container environment variables
 
 ### Load Balancer Health Check Failures
 
-1. Ensure TMI server is running
+1. Ensure TMI server is running and healthy
 2. Check health endpoint returns 200 on `/`
 3. Verify NSG allows traffic from load balancer
+4. Check container logs for startup errors
+
+### Vault Access Issues
+
+1. Verify dynamic group includes container instance
+2. Check IAM policy grants read access
+3. Verify vault OCID is correct
+4. Check container can reach OCI services via Service Gateway
 
 ## Related Documentation
 
 - [OCI Container Deployment](OCI-Container-Deployment)
+- [Cloud Logging](Cloud-Logging)
 - [Deploying TMI Server](Deploying-TMI-Server)
 - [Database Setup](Database-Setup)
 - [Configuration Reference](Configuration-Reference)

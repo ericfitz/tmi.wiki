@@ -26,6 +26,7 @@
 
 ## Operation
 - [Monitoring and Health](Monitoring-and-Health)
+- [Cloud Logging](Cloud-Logging)
 - [Database Operations](Database-Operations)
 - [Security Operations](Security-Operations)
 - [Performance and Scaling](Performance-and-Scaling)
