@@ -1248,12 +1248,96 @@ Key resolutions include:
 - **WebhookQuota schema mismatch**: Added `created_at`/`modified_at` fields to schema
 - **SAML 400 responses**: Added to OpenAPI spec for `/saml/{provider}/login` and `/saml/{provider}/metadata`
 
-Skipped fuzzers (false positives):
-- `DuplicateHeaders` - Server correctly ignores duplicate headers per HTTP spec
-- `LargeNumberOfRandomAlphanumericHeaders` - Server correctly ignores extra headers
-- `EnumCaseVariantFields` - Server correctly uses case-sensitive enum validation
-
 For complete remediation details including OpenAPI changes and expected metrics, see `docs/migrated/developer/testing/cats-remediation-plan.md`.
+
+### Fuzzer Coverage Analysis
+
+<!-- Added: 2026-02-01 -->
+
+CATS v13.7.0 includes 193 registered fuzzers across 4 categories: Field (83), Header (39), HTTP (26), and Linter (41). TMI runs **106 fuzzers** with the following configuration:
+
+#### Security-Critical Fuzzers (Verified Running)
+
+| Fuzzer | Tests/Run | Purpose |
+|--------|-----------|---------|
+| MassAssignment | 6,668 | Detects mass assignment vulnerabilities |
+| SSRFInUrlFields | 3,268 | Tests SSRF on 35 URI-format fields |
+| CommandInjectionInStringFields | 2,760 | OS command injection testing |
+| SqlInjectionInStringFields | 2,760 | SQL injection testing |
+| XssInjectionInStringFields | 2,760 | Cross-site scripting testing |
+| HomoglyphEnumFields | 66 | Unicode homoglyph attacks on enums |
+| DefaultValuesInFields | 41 | Tests fields with default values |
+| InsecureDirectObjectReferences | 37 | IDOR vulnerability testing |
+| SwapDiscriminatorValuesFields | 25 | Tests polymorphic schema handling |
+| OverflowMapSizeFields | 22 | Map/dict overflow testing |
+| MinGreaterThanMaxFields | 1 | Boundary constraint testing |
+
+#### Skipped Fuzzers (11 - Documented False Positives)
+
+These fuzzers are explicitly skipped via `--skipFuzzers` because TMI correctly rejects the malformed input (returns 400), but CATS expects 2XX responses:
+
+| Fuzzer | Reason Skipped |
+|--------|----------------|
+| `DuplicateHeaders` | TMI ignores duplicate headers (valid per HTTP spec) |
+| `LargeNumberOfRandomAlphanumericHeaders` | TMI ignores extra headers (valid behavior) |
+| `EnumCaseVariantFields` | TMI uses case-sensitive enum validation (stricter is valid) |
+| `BidirectionalOverrideFields` | Unicode BiDi chars correctly rejected (security protection) |
+| `ResponseHeadersMatchContractHeaders` | Flags missing optional headers as errors |
+| `PrefixNumbersWithZeroFields` | Leading zeros in JSON numbers correctly rejected (RFC 8259) |
+| `ZalgoTextInFields` | Exotic Unicode correctly handled |
+| `HangulFillerFields` | Korean filler characters correctly handled |
+| `AbugidasInStringFields` | Indic script characters correctly handled |
+| `FullwidthBracketsFields` | CJK brackets correctly handled |
+| `ZeroWidthCharsInValuesFields` | Zero-width characters correctly handled |
+
+#### Conditionally Skipped Fuzzers (4 - Via Vendor Extensions)
+
+| Extension | Fuzzer Skipped | Endpoints | Reason |
+|-----------|---------------|-----------|--------|
+| `x-public-endpoint=true` | BypassAuthentication | 17 public endpoints | RFC-compliant public access |
+| `x-cacheable-endpoint=true` | CheckSecurityHeaders | 6 discovery endpoints | RFC 8414/7517/9728 caching |
+| `x-skip-deleted-resource-check=true` | CheckDeletedResourcesNotAvailable | `/me` | Users can't delete themselves |
+| `x-skip-idor-check=true` | InsecureDirectObjectReferences | `/oauth2/revoke` | Valid per RFC 7009 |
+
+#### Optional Fuzzer Categories (Not Enabled)
+
+CATS supports optional fuzzer categories that are **not enabled** for TMI:
+
+| Category | Flag | Fuzzers | Why Not Enabled |
+|----------|------|---------|-----------------|
+| Emoji | `--includeEmojis` | ~14 | High false positive risk; JSON APIs handle emojis correctly |
+| Control Chars | `--includeControlChars` | ~8 | Already skip similar fuzzers; TMI rejects control chars correctly |
+| Whitespace | `--includeWhitespaces` | ~7 | Already skip ZeroWidthChars; high false positive risk |
+
+These categories generate false positives because TMI's input validation correctly rejects malformed Unicode (returns 400), but CATS expects 2XX responses.
+
+#### Schema-Specific Fuzzers
+
+Some fuzzers only trigger when specific schema features exist:
+
+| Fuzzer | Schema Feature | TMI Count | Status |
+|--------|---------------|-----------|--------|
+| SwapDiscriminatorValuesFields | Discriminator schemas | 5 | Running |
+| DateRangeInversion | Paired date fields (startDate/endDate) | 0 | Won't trigger (correct) |
+| TemporalLogicFields | Date logic validation | 0 | Won't trigger (correct) |
+| MinGreaterThanMaxFields | min/max constraints | 25 | Running |
+| UserDictionaryFields | --words file | N/A | Not configured |
+
+#### Verifying Fuzzer Coverage
+
+Query the CATS results database to see which fuzzers ran:
+
+```bash
+# List all fuzzers that ran
+sqlite3 test/outputs/cats/cats-results.db "SELECT DISTINCT name FROM fuzzers ORDER BY name"
+
+# Check security-critical fuzzer test counts
+sqlite3 test/outputs/cats/cats-results.db "
+SELECT f.name, COUNT(*) as tests
+FROM tests t JOIN fuzzers f ON t.fuzzer_id = f.id
+WHERE f.name IN ('SSRFInUrlFields','MassAssignment','SqlInjectionInStringFields')
+GROUP BY f.name"
+```
 
 ### CATS Test Data Setup
 
