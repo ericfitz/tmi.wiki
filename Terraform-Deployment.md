@@ -17,13 +17,14 @@ TMI provides modular Terraform infrastructure with the following features:
 ```
 terraform/
 ├── modules/
-│   ├── network/oci/      # VCN, subnets, gateways, NSGs
-│   ├── database/oci/     # Oracle Autonomous Database
-│   ├── secrets/oci/      # OCI Vault with KMS encryption
-│   ├── logging/oci/      # OCI Logging, archives, alarms
-│   └── compute/oci/      # Container Instances, Load Balancer
+│   ├── network/oci/       # VCN, subnets, gateways, NSGs
+│   ├── database/oci/      # Oracle Autonomous Database
+│   ├── secrets/oci/       # OCI Vault with KMS encryption
+│   ├── logging/oci/       # OCI Logging, archives, alarms
+│   ├── compute/oci/       # Container Instances, Load Balancer
+│   └── certificates/oci/  # Let's Encrypt certificate automation
 └── environments/
-    └── oci-free-tier/    # OCI Always Free deployment configuration
+    └── oci-free-tier/     # OCI Always Free deployment configuration
 ```
 
 ## Multi-Cloud Architecture
@@ -316,6 +317,48 @@ TMI_SECRETS_OCI_VAULT_OCID=...
 | `lb_min_bandwidth_mbps` | `10` | Min LB bandwidth |
 | `lb_max_bandwidth_mbps` | `10` | Max LB bandwidth |
 
+### Certificates Module (OCI)
+
+Creates automatic Let's Encrypt certificate provisioning using OCI Functions.
+
+**Resources created:**
+- Function Application - Container for certificate manager function
+- Certificate Manager Function - Serverless function for ACME automation
+- Vault Secrets:
+  - `{name_prefix}-acme-account-key` - ACME account private key
+  - `{name_prefix}-certificate` - TLS certificate (PEM)
+  - `{name_prefix}-private-key` - TLS private key (PEM)
+- Dynamic Group - For function resource principal authentication
+- IAM Policies:
+  - DNS record management (TXT records for challenges)
+  - Vault secret read/write access
+  - Load Balancer certificate updates
+
+**Certificate Lifecycle:**
+1. Function checks certificate expiry from Vault
+2. If expiring within threshold (default: 30 days), initiates renewal
+3. Creates DNS TXT record for ACME DNS-01 challenge
+4. Requests certificate from Let's Encrypt
+5. Stores certificate and key in Vault
+6. Updates Load Balancer with new certificate
+7. Cleans up DNS challenge record
+
+**Key variables:**
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `domain_name` | (required) | Domain name for TLS certificate |
+| `dns_zone_id` | (required) | OCID of OCI DNS zone |
+| `acme_contact_email` | (required) | Email for Let's Encrypt notifications |
+| `acme_directory` | `staging` | ACME directory: `staging` or `production` |
+| `certificate_renewal_days` | `30` | Days before expiry to trigger renewal |
+| `function_memory_mb` | `256` | Function memory allocation |
+| `function_timeout_seconds` | `300` | Function execution timeout |
+
+> **Note**: Start with `staging` directory for testing. Staging certificates are not browser-trusted but validate the full flow without rate limits. Switch to `production` only after verification.
+
+See [Certificate Automation](Certificate-Automation) for detailed configuration and operations.
+
 ## Free Tier Resource Limits
 
 The OCI Free Tier configuration respects these limits:
@@ -330,7 +373,29 @@ The OCI Free Tier configuration respects these limits:
 
 ## SSL/TLS Configuration
 
-### Using Let's Encrypt (Production)
+### Automatic Certificates (Recommended)
+
+Enable automatic Let's Encrypt certificate provisioning:
+
+```hcl
+enable_certificate_automation = true
+domain_name                   = "tmi.example.com"
+dns_zone_id                   = "ocid1.dns-zone.oc1..<unique_id>"
+acme_contact_email            = "admin@example.com"
+acme_directory                = "production"  # Use "staging" for testing
+```
+
+This creates an OCI Function that automatically:
+- Requests certificates from Let's Encrypt using DNS-01 challenges
+- Stores certificates in OCI Vault
+- Updates the Load Balancer with renewed certificates
+- Checks daily for certificates needing renewal
+
+See [Certificate Automation](Certificate-Automation) for detailed setup and operations.
+
+### Manual Certificates
+
+If you prefer to manage certificates manually:
 
 ```hcl
 ssl_certificate_pem    = file("certs/certificate.pem")
@@ -463,6 +528,11 @@ terraform output secret_names
 # Logging
 terraform output log_group_id
 terraform output archive_bucket_name
+
+# Certificates (when enabled)
+terraform output certificate_function_id
+terraform output certificate_invoke_command
+terraform output certificate_config
 ```
 
 ## Troubleshooting
@@ -513,6 +583,7 @@ oci container-instances container-instance get-container-logs \
 
 ## Related Documentation
 
+- [Certificate Automation](Certificate-Automation)
 - [OCI Container Deployment](OCI-Container-Deployment)
 - [Cloud Logging](Cloud-Logging)
 - [Deploying TMI Server](Deploying-TMI-Server)
