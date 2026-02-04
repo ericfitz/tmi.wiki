@@ -104,6 +104,17 @@ redis_image_url = "us-ashburn-1.ocir.io/<namespace>/tmi-redis:latest"
 name_prefix = "tmi"
 dns_label   = "tmi"
 
+# TMI-UX Frontend (optional)
+# Enable to deploy the Angular frontend alongside the API
+# tmi_ux_enabled   = true
+# tmi_ux_image_url = "us-ashburn-1.ocir.io/<namespace>/tmi-ux:latest"
+
+# Hostname Routing (required when tmi_ux_enabled = true)
+# Configure separate hostnames for API and UI traffic
+# Both hostnames should point to the load balancer IP in DNS
+# api_hostname = "api.tmi.dev"
+# ui_hostname  = "app.tmi.dev"
+
 # Database
 db_name                    = "tmidb"
 db_username                = "ADMIN"
@@ -167,7 +178,7 @@ Creates secure VCN infrastructure with three-tier architecture.
 **Resources created:**
 - VCN with DNS label (10.0.0.0/16)
 - Public subnet (10.0.1.0/24) - Load balancer
-- Private subnet (10.0.2.0/24) - TMI server, Redis
+- Private subnet (10.0.2.0/24) - TMI server + Redis, TMI-UX
 - Database subnet (10.0.3.0/24) - Autonomous Database
 - Internet Gateway - Public internet access
 - NAT Gateway - Private subnet outbound
@@ -178,9 +189,10 @@ Creates secure VCN infrastructure with three-tier architecture.
 
 | NSG | Ingress | Egress |
 |-----|---------|--------|
-| TMI Server | Port 8080 from LB | Redis (6379), DB (1521-1522), OCI services |
+| TMI Server | Port 8080 from LB | Redis (localhost), DB (1521-1522), OCI services |
 | Redis | Port 6379 from TMI | None |
-| Load Balancer | HTTP/HTTPS from internet | Port 8080 to TMI |
+| TMI-UX | Port 8080 from LB | HTTPS to internet |
+| Load Balancer | HTTP/HTTPS from internet | Port 8080 to TMI, Port 8080 to TMI-UX |
 | Database | Port 1521-1522 from TMI | OCI services |
 
 **Key variables:**
@@ -269,28 +281,64 @@ Creates centralized logging infrastructure with archival and alerting.
 
 ### Compute Module (OCI)
 
-Creates container instances and load balancer.
+Creates container instances and load balancer with optional hostname-based routing.
+
+**Architecture:**
+
+The compute module uses a multi-container architecture optimized for OCI Free Tier:
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    Load Balancer (10 Mbps)                  │
+│        ┌─────────────────────────────────────────┐          │
+│        │         Hostname Routing Policy          │          │
+│        │  api.* → TMI API    app.* → TMI-UX      │          │
+│        └─────────────────────────────────────────┘          │
+└──────────────────────┬──────────────────┬───────────────────┘
+                       │                  │
+        ┌──────────────▼──────────────┐   │
+        │  Container Instance #1      │   │
+        │  ┌────────────────────────┐ │   │
+        │  │ TMI API Server :8080   │ │   │
+        │  └────────────────────────┘ │   │
+        │  ┌────────────────────────┐ │   │
+        │  │ Redis :6379            │ │   │
+        │  └────────────────────────┘ │   │
+        └─────────────────────────────┘   │
+                                          │
+        ┌─────────────────────────────────▼─────┐
+        │  Container Instance #2 (Optional)     │
+        │  ┌──────────────────────────────────┐ │
+        │  │ TMI-UX (Angular) :8080           │ │
+        │  └──────────────────────────────────┘ │
+        └───────────────────────────────────────┘
+```
 
 **Resources created:**
 
-**Redis Container Instance:**
-- Shape: CI.Standard.E4.Flex (1 OCPU, 2 GB RAM)
-- Password authentication enabled
-- TCP health check on port 6379
-- Restart policy: ALWAYS
-
-**TMI Server Container Instance:**
-- Shape: CI.Standard.E4.Flex (1 OCPU, 4 GB RAM)
+**TMI API + Redis Container Instance (Combined):**
+- Shape: CI.Standard.E4.Flex (2 OCPU, 6 GB RAM total)
+- Multi-container instance with TMI API and Redis
+- Redis accessible at `localhost:6379` within the instance
 - Oracle wallet mounted at `/wallet`
-- HTTP health check on port 8080
+- HTTP health check on port 8080 (TMI API)
+- TCP health check on port 6379 (Redis)
 - Graceful shutdown: 60 seconds
 - Restart policy: ALWAYS
 
-**Environment variables configured:**
+**TMI-UX Container Instance (Optional):**
+- Shape: CI.Standard.E4.Flex (1 OCPU, 2 GB RAM)
+- Angular frontend served by Express.js
+- HTTP health check on port 8080
+- Graceful shutdown: 30 seconds
+- Restart policy: ALWAYS
+- Created only when `tmi_ux_enabled = true`
+
+**Environment variables configured (TMI API):**
 ```
 TMI_DATABASE_URL=oracle://user:password@tns_alias
 TMI_ORACLE_WALLET_LOCATION=/wallet
-TMI_REDIS_URL=redis://:password@redis-ip:6379
+TMI_REDIS_URL=redis://:password@localhost:6379
 TMI_JWT_SECRET=...
 TMI_BUILD_MODE=dev
 OAUTH_PROVIDERS_TMI_ENABLED=true
@@ -298,13 +346,28 @@ TMI_SECRETS_PROVIDER=oci
 TMI_SECRETS_OCI_VAULT_OCID=...
 ```
 
+**Environment variables configured (TMI-UX):**
+```
+PORT=8080
+NODE_ENV=production
+```
+
 **Flexible Load Balancer:**
 - Shape: Flexible (10 Mbps for Free Tier)
-- Backend set with ROUND_ROBIN policy
+- Backend sets for TMI API and TMI-UX (when enabled)
+- Hostname-based routing policy (when TMI-UX enabled)
 - Session persistence (cookie-based)
 - Health checks: HTTP GET `/` on port 8080
 - HTTPS listener (with SSL certificate)
 - HTTP to HTTPS redirect (optional)
+
+**Hostname Routing:**
+
+When TMI-UX is enabled with `api_hostname` and `ui_hostname` configured, the load balancer routes traffic based on the `Host` header:
+- Requests to `api_hostname` (e.g., `api.tmi.dev`) → TMI API backend
+- Requests to `ui_hostname` (e.g., `app.tmi.dev`) → TMI-UX backend
+
+Both hostnames should be DNS A records pointing to the same load balancer IP.
 
 **Key variables:**
 
@@ -314,6 +377,12 @@ TMI_SECRETS_OCI_VAULT_OCID=...
 | `tmi_memory_gb` | `4` | Memory for TMI server |
 | `redis_ocpus` | `1` | OCPUs for Redis |
 | `redis_memory_gb` | `2` | Memory for Redis |
+| `tmi_ux_enabled` | `false` | Enable TMI-UX frontend |
+| `tmi_ux_image_url` | `null` | TMI-UX container image URL |
+| `tmi_ux_ocpus` | `1` | OCPUs for TMI-UX |
+| `tmi_ux_memory_gb` | `2` | Memory for TMI-UX |
+| `api_hostname` | `null` | Hostname for API traffic routing |
+| `ui_hostname` | `null` | Hostname for UI traffic routing |
 | `lb_min_bandwidth_mbps` | `10` | Min LB bandwidth |
 | `lb_max_bandwidth_mbps` | `10` | Max LB bandwidth |
 
@@ -366,10 +435,12 @@ The OCI Free Tier configuration respects these limits:
 | Resource | Free Tier Limit | Configuration |
 |----------|-----------------|---------------|
 | Autonomous Database | 1 ECPU, 1 TB storage | `compute_count = 1` |
-| Container Instances | 2 OCPU total | TMI: 1 OCPU, Redis: 1 OCPU |
+| Container Instances | 2 instances per AD | TMI+Redis: 1 instance, TMI-UX: 1 instance |
 | Load Balancer | 10 Mbps bandwidth | `lb_bandwidth = 10` |
 | Virtual Networks | 2 VCNs per region | 1 VCN created |
 | Object Storage | 20 GB standard, unlimited archive | Archive tier for logs |
+
+**Note:** The multi-container architecture combines TMI API and Redis into a single container instance to stay within Free Tier limits while still supporting the optional TMI-UX frontend in a second instance.
 
 ## SSL/TLS Configuration
 
@@ -509,6 +580,10 @@ After deployment, these outputs are available:
 terraform output application_url
 terraform output load_balancer_ip
 
+# Hostname-based URLs (when TMI-UX is enabled)
+terraform output api_url
+terraform output ui_url
+
 # Network
 terraform output vcn_id
 terraform output private_subnet_id
@@ -518,8 +593,9 @@ terraform output database_id
 terraform output database_connection_strings
 
 # Containers
-terraform output tmi_container_instance_id
-terraform output redis_container_instance_id
+terraform output tmi_container_instance_id      # TMI API + Redis combined instance
+terraform output redis_container_instance_id    # Same as tmi_container_instance_id
+terraform output tmi_ux_container_instance_id   # TMI-UX instance (when enabled)
 
 # Secrets
 terraform output vault_id

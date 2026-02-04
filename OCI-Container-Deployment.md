@@ -10,12 +10,14 @@ TMI provides specialized container images for OCI deployment:
 |-----------|------------|---------|------|
 | TMI Server | Oracle Linux 9 | API server with Oracle ADB support | ~737MB |
 | Redis | Oracle Linux 9-slim | Cache and session storage | ~272MB |
+| TMI-UX | Oracle Linux 10-slim | Angular frontend (from tmi-ux repo) | ~350MB |
 
 Key features:
 - **Oracle Instant Client 23ai** - Native Oracle ADB connectivity via godror driver
 - **Security patches** - Applied during container build
 - **CGO enabled** - Required for Oracle database driver
 - **Multi-architecture** - Supports both amd64 and arm64
+- **Multi-container support** - TMI API and Redis run in a single instance for Free Tier optimization
 
 ## Prerequisites
 
@@ -228,24 +230,64 @@ volumes:
 
 ## OCI Deployment
 
-### Container Instances
+### Terraform Deployment (Recommended)
 
-Deploy using OCI Container Instances:
+The recommended way to deploy TMI to OCI is using the Terraform modules. See [Terraform Deployment](Terraform-Deployment) for complete instructions.
+
+The Terraform deployment creates a multi-container architecture optimized for OCI Free Tier:
+
+```
+Container Instance #1: TMI API + Redis (combined)
+Container Instance #2: TMI-UX (optional)
+Load Balancer: Hostname-based routing
+```
+
+### Manual Container Instances
+
+For manual deployment using OCI Container Instances:
 
 ```bash
-# Create container instance for TMI server
+# Create combined TMI API + Redis container instance
 oci container-instances container-instance create \
   --compartment-id <compartment-ocid> \
-  --display-name tmi-server \
+  --display-name tmi-api-redis \
   --availability-domain <ad> \
   --shape CI.Standard.E4.Flex \
-  --shape-config '{"ocpus": 1, "memoryInGBs": 4}' \
+  --shape-config '{"ocpus": 2, "memoryInGBs": 6}' \
+  --containers '[
+    {
+      "imageUrl": "<region>.ocir.io/<namespace>/tmi:latest",
+      "displayName": "tmi-server",
+      "environmentVariables": {
+        "TMI_DB_USER": "admin",
+        "TMI_ORACLE_CONNECT_STRING": "tmi_high",
+        "TMI_REDIS_URL": "redis://:password@localhost:6379"
+      }
+    },
+    {
+      "imageUrl": "<region>.ocir.io/<namespace>/tmi-redis:latest",
+      "displayName": "redis",
+      "environmentVariables": {
+        "REDIS_PASSWORD": "your-redis-password"
+      }
+    }
+  ]'
+```
+
+```bash
+# Create TMI-UX container instance (optional)
+oci container-instances container-instance create \
+  --compartment-id <compartment-ocid> \
+  --display-name tmi-ux \
+  --availability-domain <ad> \
+  --shape CI.Standard.E4.Flex \
+  --shape-config '{"ocpus": 1, "memoryInGBs": 2}' \
   --containers '[{
-    "imageUrl": "<region>.ocir.io/<namespace>/tmi:latest",
-    "displayName": "tmi",
+    "imageUrl": "<region>.ocir.io/<namespace>/tmi-ux:latest",
+    "displayName": "tmi-ux",
     "environmentVariables": {
-      "TMI_DB_USER": "admin",
-      "TMI_ORACLE_CONNECT_STRING": "tmi_high"
+      "PORT": "8080",
+      "NODE_ENV": "production"
     }
   }]'
 ```
@@ -311,8 +353,47 @@ For architecture-related build errors:
 - The Dockerfile auto-detects architecture (amd64/arm64)
 - Ensure Docker buildx is available for cross-platform builds
 
+## TMI-UX Container
+
+The TMI-UX frontend is built from a separate repository (`tmi-ux`). It uses:
+
+- **Base Image**: Oracle Linux 10-slim
+- **Runtime**: Node.js 22 LTS with Express.js
+- **Port**: 8080
+- **Health Check**: HTTP GET on `/`
+
+### Building TMI-UX for OCI
+
+From the `tmi-ux` repository:
+
+```bash
+# Build the OCI-optimized container
+docker build -f Dockerfile.oci -t tmi-ux:latest .
+
+# Push to OCI Container Registry
+docker tag tmi-ux:latest <region>.ocir.io/<namespace>/tmi-ux:latest
+docker push <region>.ocir.io/<namespace>/tmi-ux:latest
+```
+
+Or use the provided script:
+
+```bash
+./scripts/push-oci.sh [tag]
+```
+
+### TMI-UX Environment
+
+The Angular application is built with the API URL baked in at build time. The OCI build uses `environment.oci.ts`:
+
+```typescript
+apiUrl: 'https://api.tmi.dev',
+```
+
+If you need a different API URL, update `src/environments/environment.oci.ts` before building.
+
 ## Related Documentation
 
+- [Terraform Deployment](Terraform-Deployment)
 - [Deploying TMI Server](Deploying-TMI-Server)
 - [Database Setup](Database-Setup)
 - [Setting Up Authentication](Setting-Up-Authentication)
