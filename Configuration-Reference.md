@@ -331,6 +331,8 @@ The TMI UX web application is configured through environment files located in `s
 | `serverInterface` | 0.0.0.0 | Server listening interface |
 | `enableTLS` | false | Enable HTTPS |
 | `defaultAuthProvider` | undefined | Default authentication provider |
+| `suppressAboutLink` | false | Hide the About link in the footer |
+| `suppressPrivacyTosLinks` | false | Hide the Privacy Policy and Terms of Service links in the footer |
 
 ### Security Configuration (`securityConfig`)
 
