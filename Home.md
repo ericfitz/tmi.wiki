@@ -159,6 +159,7 @@ Find solutions for:
 
 This wiki is organized by task area, aligned with different audiences:
 
+- **[Releases](Releases)** - Release history and upcoming versions
 1. **[Getting Started](Using-TMI-for-Threat-Modeling)** - For end users learning to use TMI
 2. **[Deployment](Planning-Your-Deployment)** - For operators deploying TMI
 3. **[Operation](Monitoring-and-Health)** - For SREs/DevOps running TMI

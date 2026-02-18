@@ -1,5 +1,7 @@
 **[Home](Home)**
 
+**[Releases](Releases)**
+
 ---
 
 ## Getting Started
