@@ -2,7 +2,10 @@
 
 **TMI (Threat Modeling Improved)** is a collaborative threat modeling platform that makes security analysis easier, faster, and more accurate.
 
-Try it yourself at [https://www.tmi.dev](https://www.tmi.dev)
+**Try it now (online instance)** at [https://www.tmi.dev](https://www.tmi.dev)
+
+**[Releases](Releases)** - Release history and upcoming versions
+
 
 ## What is TMI?
 
@@ -159,7 +162,6 @@ Find solutions for:
 
 This wiki is organized by task area, aligned with different audiences:
 
-- **[Releases](Releases)** - Release history and upcoming versions
 1. **[Getting Started](Using-TMI-for-Threat-Modeling)** - For end users learning to use TMI
 2. **[Deployment](Planning-Your-Deployment)** - For operators deploying TMI
 3. **[Operation](Monitoring-and-Health)** - For SREs/DevOps running TMI
