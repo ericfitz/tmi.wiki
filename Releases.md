@@ -21,7 +21,7 @@ Release 1.2.0 is a quality-focused release with stability improvements and bug f
 
 ## Release 1.1.0
 
-**Status:** Released
+**Status:** Released (current main branch)
 
 Release 1.1.0 introduced intake survey functionality, enabling teams to gather structured information at the start of the threat modeling process.
 
