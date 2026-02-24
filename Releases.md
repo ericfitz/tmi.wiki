@@ -14,10 +14,10 @@ Release 1.3.0 is a feature release focusing on increased ability to classify thr
 
 Release 1.2.0 is a quality-focused release with stability improvements and bug fixes, with few additional features.
 
-| Component | Branch |
-|-----------|--------|
-| TMI Server | `release/1.2.0` |
-| TMI-UX | `release/1.2.0` |
+| Component | Branch | Notes |
+|-----------|--------|-------|
+| TMI Server | `main` | Released, current version 1.2.4 |
+| TMI-UX | `release/1.2.0` | Releasing February 2026 |
 
 ## Release 1.1.0
 
