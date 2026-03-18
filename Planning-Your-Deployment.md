@@ -64,20 +64,40 @@ TMI is a collaborative threat modeling platform with:
 
 **Estimated Cost**: $100-300/month (cloud VMs or Heroku Standard dynos)
 
-### 3. Container Orchestration
-**Best for**: Large-scale, cloud-native deployments
+### 3. Cloud Terraform Templates (Recommended)
+**Best for**: Deploying to AWS, OCI, GCP, or Azure with minimal effort
+
+TMI provides **8 ready-to-use Terraform templates** — public and private variants for each of 4 cloud providers. Each template deploys a complete TMI stack (Kubernetes cluster, managed PostgreSQL, Redis, load balancer, secrets, logging) with a single `terraform apply`.
+
+**Public templates** are internet-accessible, low-cost deployments for evaluation:
+
+| Provider | Est. Monthly Cost | Notes |
+|----------|------------------|-------|
+| **OCI** | **$0** | Always Free tier (arm64 Ampere nodes) |
+| **Azure** | ~$75-85 | AKS Free tier + B2s node |
+| **GCP** | ~$80-100 | GKE Autopilot + Cloud SQL |
+| **AWS** | ~$140-150 | EKS + t3.medium node |
+
+**Private templates** are for internal deployments with no public ingress — the deployer establishes connectivity (VPN, bastion, etc.).
+
+**Pros**: One-command deployment, provider-native services, automatic secret generation, WebSocket support configured
+**Cons**: Requires cloud provider account and Terraform knowledge
+
+See [Terraform Deployment](Terraform-Deployment) for full details.
+
+### 4. Container Orchestration (Custom)
+**Best for**: Organizations with existing Kubernetes infrastructure
 
 **Components**:
-- Kubernetes or Docker Swarm orchestration
-- Auto-scaling based on metrics
-- Service mesh for advanced networking
-- GitOps deployment workflows
-- High availability for all components
+- Existing Kubernetes cluster
+- TMI deployed via Helm or raw manifests
+- External PostgreSQL and Redis
+- Custom ingress/load balancer configuration
 
-**Pros**: Maximum scalability, built-in high availability, infrastructure as code
-**Cons**: Complex setup, requires Kubernetes expertise, highest cost
+**Pros**: Integrates with existing infrastructure, full control
+**Cons**: More setup effort than Terraform templates, requires Kubernetes expertise
 
-**Estimated Cost**: $500+/month (managed Kubernetes cluster)
+**Estimated Cost**: Varies (depends on existing infrastructure)
 
 ## Prerequisites
 

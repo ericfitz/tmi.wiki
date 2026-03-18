@@ -17,9 +17,9 @@
 
 ## Deployment
 - [Planning Your Deployment](Planning-Your-Deployment)
+- [Terraform Deployment](Terraform-Deployment) *(AWS, OCI, GCP, Azure)*
 - [Deploying TMI Server](Deploying-TMI-Server)
 - [OCI Container Deployment](OCI-Container-Deployment)
-- [Terraform Deployment](Terraform-Deployment)
 - [Certificate Automation](Certificate-Automation)
 - [Deploying TMI Web Application](Deploying-TMI-Web-Application)
 - [Setting Up Authentication](Setting-Up-Authentication)
