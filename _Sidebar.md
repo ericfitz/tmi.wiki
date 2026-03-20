@@ -26,6 +26,7 @@
 - [Database Setup](Database-Setup)
 - [Component Integration](Component-Integration)
 - [Post-Deployment](Post-Deployment)
+- [Branding and Customization](Branding-and-Customization)
 
 ## Operation
 - [Monitoring and Health](Monitoring-and-Health)
