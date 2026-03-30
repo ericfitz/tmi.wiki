@@ -269,8 +269,8 @@ Webhook rate limiting is **fully implemented**:
 
 **Endpoints:**
 - `/addons/{addon_id}/invoke` (POST)
-- `/addons/invocations/{invocation_id}` (GET)
-- `/addons/invocations/{invocation_id}` (DELETE)
+- `/webhook-deliveries/{delivery_id}` (GET)
+- `/webhook-deliveries/{delivery_id}` (DELETE)
 
 **Rate Limit Configuration:**
 ```yaml

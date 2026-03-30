@@ -94,24 +94,24 @@ Your webhook receives:
 POST /webhooks/tmi
 Content-Type: application/json
 X-Webhook-Event: addon.invoked
-X-Invocation-Id: 550e8400-e29b-41d4-a716-446655440000
-X-Addon-Id: 123e4567-e89b-12d3-a456-426614174000
+X-Webhook-Delivery-Id: 550e8400-e29b-41d4-a716-446655440000
 X-Webhook-Signature: sha256=abc123...
-User-Agent: TMI-Addon-Worker/1.0
+User-Agent: TMI-Webhook/1.0
 
 {
   "event_type": "addon.invoked",
-  "invocation_id": "550e8400-e29b-41d4-a716-446655440000",
-  "addon_id": "123e4567-e89b-12d3-a456-426614174000",
+  "delivery_id": "550e8400-e29b-41d4-a716-446655440000",
   "threat_model_id": "789e0123-e45b-67c8-d901-234567890abc",
   "object_type": "asset",
   "object_id": "def01234-5678-90ab-cdef-1234567890ab",
   "timestamp": "2025-11-08T12:00:00Z",
-  "payload": {
-    "user_param_1": "value1",
-    "user_param_2": "value2"
-  },
-  "callback_url": "https://tmi.example.com/invocations/550e8400.../status"
+  "data": {
+    "addon_id": "123e4567-e89b-12d3-a456-426614174000",
+    "payload": {
+      "user_param_1": "value1",
+      "user_param_2": "value2"
+    }
+  }
 }
 ```
 
@@ -169,7 +169,7 @@ def handle_invocation():
         return 'Invalid signature', 401
 
     payload = request.json
-    invocation_id = payload['invocation_id']
+    delivery_id = payload['delivery_id']
 
     # Queue for async processing
     task_queue.enqueue(process_invocation, payload)
@@ -186,8 +186,8 @@ Call back to TMI:
 import requests
 import json
 
-def update_status(invocation_id, status, percent, message):
-    callback_url = f"https://tmi.example.com/invocations/{invocation_id}/status"
+def update_status(delivery_id, status, percent, message):
+    callback_url = f"https://tmi.example.com/webhook-deliveries/{delivery_id}/status"
 
     payload = json.dumps({
         "status": status,
@@ -210,45 +210,45 @@ def update_status(invocation_id, status, percent, message):
 
 # During processing
 def process_invocation(payload):
-    invocation_id = payload['invocation_id']
+    delivery_id = payload['delivery_id']
 
     # Started
-    update_status(invocation_id, "in_progress", 10, "Starting analysis...")
+    update_status(delivery_id, "in_progress", 10, "Starting analysis...")
 
     # Do work
     analyze_threats(payload)
 
     # Halfway
-    update_status(invocation_id, "in_progress", 50, "Analyzing assets...")
+    update_status(delivery_id, "in_progress", 50, "Analyzing assets...")
 
     # More work
     generate_report(payload)
 
     # Completed
-    update_status(invocation_id, "completed", 100, "Analysis complete")
+    update_status(delivery_id, "completed", 100, "Analysis complete")
 ```
 
 #### Step 5: Handle Failures
 
 ```python
 def process_invocation(payload):
-    invocation_id = payload['invocation_id']
+    delivery_id = payload['delivery_id']
 
     try:
         analyze_threats(payload)
-        update_status(invocation_id, "completed", 100, "Success")
+        update_status(delivery_id, "completed", 100, "Success")
 
     except ValidationError as e:
-        update_status(invocation_id, "failed", 0, f"Validation error: {e}")
+        update_status(delivery_id, "failed", 0, f"Validation error: {e}")
 
     except Exception as e:
         logger.exception("Processing failed")
-        update_status(invocation_id, "failed", 0, f"Internal error: {e}")
+        update_status(delivery_id, "failed", 0, f"Internal error: {e}")
 ```
 
 ### Status Update API
 
-**Endpoint**: `POST /invocations/{invocation_id}/status`
+**Endpoint**: `POST /webhook-deliveries/{delivery_id}/status`
 
 **Authentication**: HMAC signature (no JWT required)
 
@@ -301,7 +301,7 @@ def generate_signature(payload_bytes, secret):
     mac = hmac.new(secret.encode(), payload_bytes, hashlib.sha256)
     return f"sha256={mac.hexdigest()}"
 
-def update_status(invocation_id, status, percent, message=""):
+def update_status(delivery_id, status, percent, message=""):
     payload = json.dumps({
         "status": status,
         "status_percent": percent,
@@ -311,7 +311,7 @@ def update_status(invocation_id, status, percent, message=""):
     signature = generate_signature(payload.encode(), WEBHOOK_SECRET)
 
     requests.post(
-        f"{TMI_BASE_URL}/invocations/{invocation_id}/status",
+        f"{TMI_BASE_URL}/webhook-deliveries/{delivery_id}/status",
         data=payload,
         headers={
             'Content-Type': 'application/json',
@@ -330,7 +330,7 @@ def handle_invocation():
 
     # Parse payload
     data = request.json
-    invocation_id = data['invocation_id']
+    delivery_id = data['delivery_id']
 
     # Queue for async processing
     task_queue.enqueue(process_invocation, data)
@@ -339,24 +339,24 @@ def handle_invocation():
     return '', 200
 
 def process_invocation(data):
-    invocation_id = data['invocation_id']
+    delivery_id = data['delivery_id']
     user_payload = data['payload']
 
     try:
         # Start
-        update_status(invocation_id, "in_progress", 10, "Starting analysis")
+        update_status(delivery_id, "in_progress", 10, "Starting analysis")
 
         # Process
         result = analyze_threats(user_payload)
 
         # Progress
-        update_status(invocation_id, "in_progress", 75, "Generating report")
+        update_status(delivery_id, "in_progress", 75, "Generating report")
 
         # Finish
-        update_status(invocation_id, "completed", 100, "Analysis complete")
+        update_status(delivery_id, "completed", 100, "Analysis complete")
 
     except Exception as e:
-        update_status(invocation_id, "failed", 0, f"Error: {e}")
+        update_status(delivery_id, "failed", 0, f"Error: {e}")
 
 if __name__ == '__main__':
     app.run(port=8000)
@@ -372,18 +372,18 @@ Handle duplicate invocations:
 cache = {}
 
 def process_invocation(payload):
-    invocation_id = payload['invocation_id']
+    delivery_id = payload['delivery_id']
 
     # Check if already processed
-    if invocation_id in cache:
-        logger.info(f"Duplicate invocation: {invocation_id}")
-        return cache[invocation_id]
+    if delivery_id in cache:
+        logger.info(f"Duplicate invocation: {delivery_id}")
+        return cache[delivery_id]
 
     # Process
     result = do_work(payload)
 
     # Cache result
-    cache[invocation_id] = result
+    cache[delivery_id] = result
     return result
 ```
 
@@ -392,16 +392,16 @@ def process_invocation(payload):
 Update regularly for long operations:
 
 ```python
-def long_operation(invocation_id):
-    update_status(invocation_id, "in_progress", 0, "Starting...")
+def long_operation(delivery_id):
+    update_status(delivery_id, "in_progress", 0, "Starting...")
 
     for i, step in enumerate(steps):
         process_step(step)
         percent = int((i + 1) / len(steps) * 100)
-        update_status(invocation_id, "in_progress", percent,
+        update_status(delivery_id, "in_progress", percent,
                      f"Step {i+1}/{len(steps)}")
 
-    update_status(invocation_id, "completed", 100, "Done")
+    update_status(delivery_id, "completed", 100, "Done")
 ```
 
 #### 3. Error Handling
@@ -412,7 +412,7 @@ Provide useful error messages:
 try:
     validate_payload(payload)
 except ValidationError as e:
-    update_status(invocation_id, "failed", 0,
+    update_status(delivery_id, "failed", 0,
                  f"Invalid input: {e}. Please check parameters.")
 ```
 
@@ -427,9 +427,9 @@ from timeout_decorator import timeout
 def process_invocation(payload):
     try:
         result = do_work(payload)
-        update_status(invocation_id, "completed", 100, "Success")
+        update_status(delivery_id, "completed", 100, "Success")
     except TimeoutError:
-        update_status(invocation_id, "failed", 0,
+        update_status(delivery_id, "failed", 0,
                      "Processing timeout after 5 minutes")
 ```
 
@@ -480,7 +480,7 @@ print(f"X-Webhook-Signature: {signature}")
 #### Test Status Updates
 
 ```bash
-curl -X POST https://tmi.example.com/invocations/{id}/status \
+curl -X POST https://tmi.example.com/webhook-deliveries/{id}/status \
   -H "Content-Type: application/json" \
   -H "X-Webhook-Signature: sha256=..." \
   -d '{

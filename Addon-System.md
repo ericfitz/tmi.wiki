@@ -41,7 +41,7 @@ Create Invocation (Redis)
                                     ↓
                           Process Asynchronously
                                     ↓
-                          POST /invocations/{id}/status
+                          POST /webhook-deliveries/{id}/status
                                     ↓
                           Update Status (Redis)
                                     ↓
@@ -115,7 +115,7 @@ POST /addons/{addon_id}/invoke
 **Response** (202 Accepted):
 ```json
 {
-  "invocation_id": "abc-123-def-456",
+  "delivery_id": "abc-123-def-456",
   "status": "pending",
   "created_at": "2025-01-15T12:00:00Z"
 }
@@ -126,7 +126,7 @@ POST /addons/{addon_id}/invoke
 Poll for status updates:
 
 ```bash
-GET /invocations/{invocation_id}
+GET /webhook-deliveries/{delivery_id}
 ```
 
 **Response**:
@@ -154,13 +154,13 @@ GET /invocations/{invocation_id}
 View your invocation history:
 
 ```bash
-GET /invocations
+GET /webhook-deliveries
 
 # Filter by status
-GET /invocations?status=completed
+GET /webhook-deliveries?status=completed
 
 # Filter by addon
-GET /invocations?addon_id={addon_id}
+GET /webhook-deliveries?addon_id={addon_id}
 ```
 
 **Response**:
@@ -202,7 +202,7 @@ When you exceed the active invocation limit, the response includes details about
       "retry_after": 542,
       "blocking_invocations": [
         {
-          "invocation_id": "abc-123",
+          "delivery_id": "abc-123",
           "addon_id": "def-456",
           "status": "in_progress",
           "created_at": "2025-01-15T12:00:00Z",
@@ -427,24 +427,24 @@ When a user invokes your addon, you receive:
 POST /webhooks/tmi
 Content-Type: application/json
 X-Webhook-Event: addon.invoked
-X-Invocation-Id: abc-123-def-456
-X-Addon-Id: 550e8400-e29b-41d4-a716-446655440000
+X-Webhook-Delivery-Id: abc-123-def-456
 X-Webhook-Signature: sha256=abc123...
-User-Agent: TMI-Addon-Worker/1.0
+User-Agent: TMI-Webhook/1.0
 
 {
   "event_type": "addon.invoked",
-  "invocation_id": "abc-123-def-456",
-  "addon_id": "550e8400-e29b-41d4-a716-446655440000",
+  "delivery_id": "abc-123-def-456",
   "threat_model_id": "threat-model-uuid",
   "object_type": "asset",
   "object_id": "asset-uuid",
   "timestamp": "2025-01-15T12:00:00Z",
-  "payload": {
-    "analysis_type": "full",
-    "include_recommendations": true
-  },
-  "callback_url": "https://api.tmi.dev/invocations/abc-123-def-456/status"
+  "data": {
+    "addon_id": "550e8400-e29b-41d4-a716-446655440000",
+    "payload": {
+      "analysis_type": "full",
+      "include_recommendations": true
+    }
+  }
 }
 ```
 
@@ -489,7 +489,7 @@ import hmac
 import hashlib
 import json
 
-def update_status(invocation_id, status, percent, message=''):
+def update_status(delivery_id, status, percent, message=''):
     payload = {
         'status': status,
         'status_percent': percent,
@@ -506,7 +506,7 @@ def update_status(invocation_id, status, percent, message=''):
     ).hexdigest()
 
     response = requests.post(
-        f'https://api.tmi.dev/invocations/{invocation_id}/status',
+        f'https://api.tmi.dev/webhook-deliveries/{delivery_id}/status',
         data=payload_str,
         headers={
             'Content-Type': 'application/json',
@@ -516,11 +516,11 @@ def update_status(invocation_id, status, percent, message=''):
     return response.status_code == 200
 
 # Usage during processing
-update_status(invocation_id, 'in_progress', 10, 'Starting analysis...')
+update_status(delivery_id, 'in_progress', 10, 'Starting analysis...')
 # ... do work ...
-update_status(invocation_id, 'in_progress', 50, 'Analyzing assets...')
+update_status(delivery_id, 'in_progress', 50, 'Analyzing assets...')
 # ... do more work ...
-update_status(invocation_id, 'completed', 100, 'Analysis complete')
+update_status(delivery_id, 'completed', 100, 'Analysis complete')
 ```
 
 **Status update validation**:
@@ -563,33 +563,33 @@ def handle_invocation():
     return '', 200
 
 def process_invocation(invocation):
-    invocation_id = invocation['invocation_id']
+    delivery_id = invocation['delivery_id']
     threat_model_id = invocation['threat_model_id']
     user_payload = invocation['payload']
 
     try:
         # Start processing
-        update_status(invocation_id, 'in_progress', 0, 'Starting STRIDE analysis')
+        update_status(delivery_id, 'in_progress', 0, 'Starting STRIDE analysis')
 
         # Fetch threat model data from TMI API
         threat_model = fetch_threat_model(threat_model_id)
 
         # Perform analysis
-        update_status(invocation_id, 'in_progress', 25, 'Analyzing threats')
+        update_status(delivery_id, 'in_progress', 25, 'Analyzing threats')
         threats = analyze_stride(threat_model)
 
-        update_status(invocation_id, 'in_progress', 50, 'Analyzing assets')
+        update_status(delivery_id, 'in_progress', 50, 'Analyzing assets')
         asset_risks = analyze_assets(threat_model)
 
-        update_status(invocation_id, 'in_progress', 75, 'Generating report')
+        update_status(delivery_id, 'in_progress', 75, 'Generating report')
         report = generate_report(threats, asset_risks)
 
         # Complete
-        update_status(invocation_id, 'completed', 100, 'Analysis complete')
+        update_status(delivery_id, 'completed', 100, 'Analysis complete')
 
     except Exception as e:
         # Report failure
-        update_status(invocation_id, 'failed', 0, f'Error: {str(e)}')
+        update_status(delivery_id, 'failed', 0, f'Error: {str(e)}')
 
 def fetch_threat_model(threat_model_id):
     response = requests.get(
@@ -634,7 +634,7 @@ if __name__ == '__main__':
      -d '{"threat_model_id":"tm-uuid","payload":{}}'
 
    # Check status
-   curl https://api.tmi.dev/invocations/{invocation_id} \
+   curl https://api.tmi.dev/webhook-deliveries/{delivery_id} \
      -H "Authorization: Bearer $TOKEN"
    ```
 
@@ -684,7 +684,7 @@ GET /addons/{addon_id}
 GET /webhooks/subscriptions/{webhook_id}
 
 # Check invocation
-GET /invocations/{invocation_id}
+GET /webhook-deliveries/{delivery_id}
 ```
 
 ### Status Not Updating
@@ -702,7 +702,7 @@ grep "invocation" /var/log/tmi/server.log
 
 # Verify signature generation
 # Test status update manually
-curl -X POST https://api.tmi.dev/invocations/{id}/status \
+curl -X POST https://api.tmi.dev/webhook-deliveries/{id}/status \
   -H "Content-Type: application/json" \
   -H "X-Webhook-Signature: sha256=..." \
   -d '{"status":"completed","status_percent":100}'

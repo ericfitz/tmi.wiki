@@ -498,7 +498,7 @@ Content-Type: application/json
 **Response** (202 Accepted):
 ```json
 {
-  "invocation_id": "invocation-uuid",
+  "delivery_id": "delivery-uuid",
   "status": "pending",
   "created_at": "2025-01-15T12:00:00Z"
 }
@@ -507,14 +507,14 @@ Content-Type: application/json
 ### Get Invocation Status
 
 ```http
-GET /invocations/{invocation_id}
+GET /webhook-deliveries/{delivery_id}
 Authorization: Bearer {token}
 ```
 
 **Response** (200 OK):
 ```json
 {
-  "id": "invocation-uuid",
+  "id": "delivery-uuid",
   "addon_id": "addon-uuid",
   "status": "in_progress",
   "status_percent": 75,
