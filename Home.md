@@ -1,10 +1,34 @@
 # Welcome to TMI
 
-**TMI (Threat Modeling Improved)** is a collaborative threat modeling platform that makes security analysis easier, faster, and more accurate.
+<img width="512" height="512" alt="TMI-Logo-512x512" src="https://github.com/user-attachments/assets/ebd5386d-1856-485e-a4fe-025a2b842a85" />
+
+**TMI (Threat Modeling Improved)** is an agent-enabled platform to drive security review processes.  If you have a security review process- usually implemented as an application security (appsec) or product security (prodsec) team, then TMI could help you make that process faster, less toilsome, more thorough, and AI-enabled.
+
+Security reviews are organized as threat models.  TMI's internal workflow and structure enables capturing information and using it during the entire life cycle of the software, not just during the security review.  Collaborative diagramming and threat recording tools enshrine discipline around constructing actual models to systemically identify threats.  TMI's integration capabilities make it easy to easily and quickly build tools to perform security analysis or to reduce security engineer toil.
 
 **Try it now (online instance)** at [https://www.tmi.dev](https://www.tmi.dev)
 
 **[Releases](Releases)** - Release history and upcoming versions
+
+## Quick Overview
+
+TMI consists of 3 core sets of functionality:
+
+- **A REST API server**.  Written in Go, the API server implements a REST API that is fully documented in an OpenAPI schema, and integrates with a database to store information persistently.  All functionality of TMI is implemented in the REST API; the TMI-UX front-end web application simply wraps this API.  All business logic and security authorization occur on the server.
+- **A front-end web application, TMI-UX.**  Written in TypeScript and using Angular and Material Design, the web application is how users interact with the API in a natural way.
+- **Extensions.**  Written in the language of your choice, extensions can receive change notifications from the server and interact with the server via REST API.  Extensions can:
+    - perform any kind of analysis (like agentic AI)
+    - integrate with your internal systems such as issue tracking, source control, release management, and so forth.
+
+## Additional features
+
+**Intake**: TMI provides a customizable intake model - admins can construct and publish intake surveys to collect information from teams & individuals requesting security review, and publish multiple surveys to support different workflows.  The intake functionality is completely optional and not necessary to performing security reviews; it's provided for teams that want a simple and flexible intake model.
+
+**Collaborative DFD editing**:  Data flow diagrams may be edited by multiple users at the same time, with every user able to see every other user's changes.  This enables whiteboard-like diagram interaction, and security engineers and product team engineers collaborating on a diagram can quickly and easily ensure that the diagram is correct, resulting in accurate, shared understanding of the software being reviewed.
+
+**Integration**: TMI is easy to integrate with automation such as AI agents.  It can notify automation of changes, and automation can interact with existing threat models via a REST API.  Client credential functionality makes it easy to provision automation with access to the API.  Webhooks can also be triggered by user interaction in TMI-UX if additional "Addon" configuration is provided for a webhook.
+
+**Extensibility**: Every object in TMI is extensible via key-value ("tag-shaped") metadata.  This means you don't have to modify any code if your organization captures additional information as part of your workflow, and you don't have to define custom fields in the UI, etc.  Metadata can be added or modified by the user in the UI, or by automation, to add additional information to the threat model or to specific objects.  Metadata can be used to allow the threat model to start earlier in the engineering process ("shifting left"), when not all technology and implementation decisions have been made.  As the project develops, the diagrams and other artifacts in TMI can be updated.  As concrete engineering decisions are made, the objects in the threat model can be associated with real-world objects by adding metadata to the objects in the threat model.
 
 
 ## What is TMI?
