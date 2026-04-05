@@ -13,6 +13,7 @@
 - [Managing Threats](Managing-Threats)
 - [Collaborative Threat Modeling](Collaborative-Threat-Modeling)
 - [Using Notes and Documentation](Using-Notes-and-Documentation)
+- [Timmy AI Assistant](Timmy-AI-Assistant)
 - [Metadata and Extensions](Metadata-and-Extensions)
 
 ## Deployment
