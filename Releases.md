@@ -2,34 +2,35 @@
 
 This page tracks TMI releases across the core components: **TMI Server** (tmi) and **TMI Web Application** (tmi-ux).
 
-## Release 1.3.0 (Planned)
+TMI is actively patched weekly or more often, and patch releases reflect this.  Patch releases are also used for bug fixes.
 
-**Status:** In planning
+## Release 1.4.0
 
-Release 1.3.0 is a feature release focusing on increased ability to classify threats. Details will be published as planning progresses.
+**Status:** In development (branch: dev/1.4.0)
 
-## Release 1.2.0 (In Development)
+Release 1.4.0 has a number of refactors, including breaking changes to the API.  A new set of clients will be published with the release.
 
-**Status:** In development (`release/1.2.0` branch)
+Major new features include Timmy (the ability to chat with the threat model) as well as numerous quality updates.  Webhooks and Addons are refactored so that they share completely common code on the server side.  
+
+## Release 1.3.0
+
+**Status:** Released (branch: main)
+
+Release 1.3.0 is a feature release focusing on increased ability to classify threats with CWE and CVSS scoring, and adds more administrative functionality in the UX, terraform templates for deployment, better triage capability, and other improvements.
+
+## Release 1.2.0 (branch: release/1.2.0)
+
+**Status:** Released
 
 Release 1.2.0 is a quality-focused release with stability improvements and bug fixes, with few additional features.
 
-| Component | Branch | Notes |
-|-----------|--------|-------|
-| TMI Server | `main` | Released, current version 1.2.4 |
-| TMI-UX | `release/1.2.0` | Releasing February 2026 |
-
 ## Release 1.1.0
 
-**Status:** Released (current main branch)
+**Status:** Released
 
-Release 1.1.0 introduced intake survey functionality, enabling teams to gather structured information at the start of the threat modeling process.
+Release 1.1.0 introduced intake survey functionality, enabling teams to gather structured information at the start of the threat modeling process, and support for other databases.  Currently only PostgreSQL and Oracle ADB are fully tested, and support for MySQL and MSSQL is experimental.
 
 **Note:** Build numbers for both TMI Server and TMI-UX were reset to 1.1.0 with this release.
-
-### Highlights
-
-- Intake survey functionality for threat models
 
 ## Release 1.0.0
 
@@ -37,12 +38,5 @@ Release 1.1.0 introduced intake survey functionality, enabling teams to gather s
 
 The original release of TMI, establishing the core threat modeling platform with collaborative editing, data flow diagrams, and threat management.
 
-### Highlights
-
-- Collaborative real-time editing via WebSockets
-- Data flow diagram editor
-- Threat management with STRIDE and CIA frameworks
-- Role-based access control
-- OAuth and SAML authentication
-- REST API with OpenAPI 3.0 specification
-- PostgreSQL storage with Redis caching
+Baby picture:
+<img width="1540" height="1035" alt="TMI-GA" src="https://github.com/user-attachments/assets/cab43cc9-feb0-4c01-b9e0-97906acbfe10" />
