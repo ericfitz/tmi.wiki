@@ -1023,7 +1023,7 @@ class TMIClient:
 
 ## Authentication Integration
 
-For full authentication setup instructions, see [[Setting-Up-Authentication]].
+For a comprehensive guide to how authentication works in TMI, see [[Authentication]]. For provider setup instructions, see [[Setting-Up-Authentication]].
 
 TMI uses OAuth 2.0 authentication in two modes:
 
