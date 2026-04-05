@@ -3,13 +3,17 @@
 
 # Addon System
 
-This page explains TMI's addon system, which allows administrators to register webhook-based extensions that users can invoke on-demand to enhance threat modeling workflows.
+This page explains the TMI addon system, which allows administrators to register webhook-based extensions that enhance threat modeling workflows.
 
 ## Overview
 
 **What are addons?**
 
-Addons are webhook-based integrations that extend TMI's functionality. Unlike standard webhooks that react to events, addons are **user-invoked** and can process threat model data on-demand.
+Addons are built on TMI's [[Webhook-Integration|webhook system]], extending it beyond automatic event-driven notifications. While standard webhooks fire automatically in response to threat model changes, addons can be:
+
+- **Manually invoked by users** through the **Actions/Addons menus** in TMI-UX — for both threat models and individual entities within them
+- **Triggered automatically** by threat model changes (like standard webhooks)
+- **Called programmatically** by external automation via the TMI API
 
 **Example addons**:
 - STRIDE analysis automation
@@ -28,28 +32,23 @@ Addons are webhook-based integrations that extend TMI's functionality. Unlike st
 
 ## Architecture
 
-```
-User Invokes Addon
-       ↓
-   TMI Server
-       ↓
- Rate Limit Check (Redis)
-       ↓
-Create Invocation (Redis)
-       ↓
- Addon Worker → HTTP POST → External Service
-                                    ↓
-                          Process Asynchronously
-                                    ↓
-                          POST /webhook-deliveries/{id}/status
-                                    ↓
-                          Update Status (Redis)
-                                    ↓
-                          User Polls Status
+```mermaid
+flowchart TD
+    A[User Invokes Addon<br/><i>via TMI-UX menu, API call,<br/>or automated trigger</i>] --> B[TMI Server]
+    B --> C{Rate Limit Check<br/><i>Redis</i>}
+    C -->|Allowed| D[Create Invocation<br/><i>Redis</i>]
+    C -->|Exceeded| E[429 Too Many Requests]
+    D --> F[Addon Worker<br/>HTTP POST]
+    F --> G[External Service]
+    G --> H[Process Asynchronously<br/><i>Security analysis,<br/>augmentation, etc.</i>]
+    H --> I[POST /webhook-deliveries/&#123;id&#125;/status<br/><i>Progress updates</i>]
+    H --> J[POST/PUT/PATCH<br/>/threat_model/&#123;id&#125;/...<br/><i>Write results back to TMI</i>]
+    I --> K[Update Status<br/><i>Redis</i>]
+    K --> L[User Polls Status]
 ```
 
 **Components**:
-1. **Addons Table** (PostgreSQL): Addon registrations
+1. **Addons Table** (database): Addon registrations
 2. **Invocation Store** (Redis): Ephemeral invocation state (7-day TTL)
 3. **Rate Limiter** (Redis): Per-user quotas
 4. **Addon Worker**: Delivers invocation requests to webhooks
@@ -57,7 +56,19 @@ Create Invocation (Redis)
 
 ## For Users
 
-### Discovering Addons
+### Discovering and Invoking Addons in TMI-UX
+
+Most users will interact with addons through the TMI-UX interface rather than the API directly.
+
+**From a threat model**: Open a threat model, then use the **Actions** menu (or **Addons** submenu) to see addons available for the threat model as a whole.
+
+**From an entity**: When viewing an entity within a threat model (e.g., an asset, threat, or diagram), use the entity's **Actions/Addons** menu to invoke addons scoped to that entity type. Only addons whose `objects` list includes the entity type will appear.
+
+Each addon displays its **name** and **icon** in the menu. When invoked, TMI-UX shows the addon's description and any parameter fields the addon requires. After invocation, you receive a delivery ID to track progress.
+
+> **Note:** Monitoring the status of addon invocations is not currently provided in TMI-UX. Use the API to poll invocation status (see [Checking Invocation Status](#checking-invocation-status) below).
+
+### Discovering Addons via API
 
 List available addons:
 
@@ -90,7 +101,9 @@ GET /addons?threat_model_id={threat_model_id}
       "created_at": "2025-01-15T11:00:00Z"
     }
   ],
-  "total": 2
+  "total": 2,
+  "limit": 50,
+  "offset": 0
 }
 ```
 
@@ -105,7 +118,7 @@ POST /addons/{addon_id}/invoke
   "threat_model_id": "threat-model-uuid",
   "object_type": "asset",          # Optional
   "object_id": "asset-uuid",       # Optional
-  "payload": {                     # Custom data, max 1KB
+  "data": {                        # Custom data, max 1KB JSON-serialized
     "analysis_type": "full",
     "include_recommendations": true
   }
@@ -133,54 +146,26 @@ GET /webhook-deliveries/{delivery_id}
 ```json
 {
   "id": "abc-123-def-456",
+  "subscription_id": "webhook-subscription-uuid",
+  "event_type": "addon.invoked",
   "addon_id": "550e8400-e29b-41d4-a716-446655440000",
-  "threat_model_id": "threat-model-uuid",
   "status": "in_progress",
   "status_percent": 75,
   "status_message": "Analyzing assets...",
   "created_at": "2025-01-15T12:00:00Z",
-  "status_updated_at": "2025-01-15T12:02:30Z"
+  "last_activity_at": "2025-01-15T12:02:30Z",
+  "attempts": 1
 }
 ```
 
 **Status values**:
 - `pending`: Queued for processing
 - `in_progress`: Currently processing
-- `completed`: Successfully finished
+- `delivered`: Successfully delivered (auto-complete mode)
+- `completed`: Successfully finished (set via async callback)
 - `failed`: Processing failed
 
-### Listing Your Invocations
-
-View your invocation history:
-
-```bash
-GET /webhook-deliveries
-
-# Filter by status
-GET /webhook-deliveries?status=completed
-
-# Filter by addon
-GET /webhook-deliveries?addon_id={addon_id}
-```
-
-**Response**:
-```json
-{
-  "invocations": [
-    {
-      "id": "abc-123",
-      "addon_id": "550e8400-...",
-      "status": "completed",
-      "status_percent": 100,
-      "status_message": "Analysis complete",
-      "created_at": "2025-01-15T12:00:00Z"
-    }
-  ],
-  "total": 10,
-  "limit": 50,
-  "offset": 0
-}
-```
+> **Note:** There is no public endpoint for listing all deliveries. Administrators can list all deliveries via `GET /admin/webhooks/deliveries` (see [Monitoring Invocations](#monitoring-invocations) below).
 
 ### Rate Limits
 
@@ -240,9 +225,9 @@ Before creating addons, you need:
        subject_type: "group"
    ```
 
-2. **Active webhook subscription**:
+2. **Active webhook subscription** (admin endpoint):
    ```bash
-   POST /webhooks/subscriptions
+   POST /admin/webhooks/subscriptions
    {
      "name": "STRIDE Analyzer Service",
      "url": "https://analyzer.example.com/webhooks/tmi",
@@ -251,7 +236,21 @@ Before creating addons, you need:
    }
    ```
 
-### Registering an Addon
+### Registering an Addon via TMI-UX
+
+Administrators can register addons through the TMI-UX admin interface at **/admin/addons**. The form includes the following fields:
+
+| Field | Purpose |
+|-------|---------|
+| **name** | Displayed in the Actions/Addons invocation menu in TMI-UX |
+| **webhook_id** | Links the addon to an existing webhook subscription |
+| **description** | Explains what the addon does; shown to users before invocation |
+| **icon** | Displayed next to the name in the menu. Must be a [Material Symbols](https://fonts.google.com/icons) reference in the format `material-symbols:<icon_name>` (e.g., `material-symbols:security`) |
+| **objects** | Entity types the addon applies to (e.g., `threat_model`, `asset`). Controls which menus the addon appears in |
+| **threat_model_id** | Optional. Scopes the addon to a specific threat model |
+| **parameters** | Optional. Typed parameter declarations that TMI-UX renders as form fields when users invoke the addon |
+
+### Registering an Addon via API
 
 Create addon registration:
 
@@ -264,7 +263,17 @@ POST /addons
   "description": "Automated STRIDE threat analysis",
   "icon": "material-symbols:security",
   "objects": ["threat_model", "asset"],
-  "threat_model_id": null  # Optional: scope to specific threat model
+  "threat_model_id": null,         # Optional: scope to specific threat model
+  "parameters": [                  # Optional: typed parameter declarations
+    {
+      "name": "analysis_type",
+      "type": "enum",
+      "description": "Type of analysis to perform",
+      "required": true,
+      "enum_values": ["full", "quick", "targeted"],
+      "default_value": "full"
+    }
+  ]
 }
 ```
 
@@ -277,6 +286,16 @@ POST /addons
   "description": "Automated STRIDE threat analysis",
   "icon": "material-symbols:security",
   "objects": ["threat_model", "asset"],
+  "parameters": [
+    {
+      "name": "analysis_type",
+      "type": "enum",
+      "description": "Type of analysis to perform",
+      "required": true,
+      "enum_values": ["full", "quick", "targeted"],
+      "default_value": "full"
+    }
+  ],
   "created_at": "2025-01-15T10:00:00Z"
 }
 ```
@@ -284,17 +303,25 @@ POST /addons
 **Field validation**:
 
 **icon** (optional):
-- Material Symbols: `material-symbols:icon_name`
-- FontAwesome: `fa-solid fa-icon-name`
+- Must reference an actual [Material Symbols](https://fonts.google.com/icons) icon in the format `material-symbols:icon_name` (e.g., `material-symbols:security`, `material-symbols:shield_lock`)
 - Max length: 60 characters
 
 **objects** (optional):
-- Valid types: `threat_model`, `diagram`, `asset`, `threat`, `document`, `note`, `repository`, `metadata`
-- Used as UI hint (not enforced on invocation)
+- Valid types: `threat_model`, `diagram`, `asset`, `threat`, `document`, `note`, `repository`, `metadata`, `survey`, `survey_response`
+- When set, the object type is validated at invocation time (the invocation request `object_type` must be in the addon's `objects` list)
 
 **threat_model_id** (optional):
 - Scope addon to specific threat model
 - Only visible/invocable within that threat model
+
+**parameters** (optional):
+- Up to 20 typed parameter declarations for client UI generation
+- Each parameter has a `name`, `type`, and type-specific configuration
+- Supported types: `enum`, `boolean`, `string`, `number`, `metadata_key`
+- Parameters can be marked `required`; required parameters are validated at invocation time
+- Enum parameters must include `enum_values`; `metadata_key` parameters must include `metadata_key`
+- String parameters support `string_max_length` and `string_validation_regex` constraints
+- Number parameters support `number_min` and `number_max` constraints
 
 ### Deleting an Addon
 
@@ -312,70 +339,54 @@ DELETE /addons/{addon_id}
 
 ### Managing Quotas
 
-Set custom quotas for specific users:
+Set custom quotas for specific users via the admin API:
 
-**Database update** (no API yet):
-```sql
--- Use owner_internal_uuid from users table
-INSERT INTO addon_invocation_quotas
-  (owner_internal_uuid, max_active_invocations, max_invocations_per_hour, created_at, modified_at)
-VALUES
-  ('user-internal-uuid', 5, 50, NOW(), NOW())
-ON CONFLICT (owner_internal_uuid) DO UPDATE
-SET max_active_invocations = EXCLUDED.max_active_invocations,
-    max_invocations_per_hour = EXCLUDED.max_invocations_per_hour,
-    modified_at = NOW();
+**List all custom quotas**:
+```bash
+GET /admin/quotas/addons
 ```
 
-**Check quota usage**:
-```sql
--- View custom quotas with user info
-SELECT q.owner_internal_uuid, u.email, u.name, q.max_active_invocations, q.max_invocations_per_hour
-FROM addon_invocation_quotas q
-JOIN users u ON q.owner_internal_uuid = u.internal_uuid;
+**Get quota for a specific user**:
+```bash
+GET /admin/quotas/addons/{user_id}
+```
+
+**Set or update quota for a user**:
+```bash
+PUT /admin/quotas/addons/{user_id}
+
+{
+  "max_active_invocations": 5,
+  "max_invocations_per_hour": 50
+}
+```
+
+**Delete custom quota (reverts to defaults)**:
+```bash
+DELETE /admin/quotas/addons/{user_id}
 ```
 
 For detailed operator configuration including database schema, Redis monitoring, and backup procedures, see the [Addon Configuration Guide](https://github.com/ericfitz/tmi/blob/main/docs/migrated/operator/addons/addon-configuration.md).
 
 ### Monitoring Invocations
 
-Administrators can view all invocations:
+Administrators can view all webhook deliveries (including addon invocations):
 
 ```bash
-GET /invocations
-# Returns all users' invocations for admins
+GET /admin/webhooks/deliveries
+# Returns all deliveries across all subscriptions
+
+# Filter by subscription
+GET /admin/webhooks/deliveries?subscription_id={subscription_id}
 ```
 
-**Useful queries**:
+Individual delivery details:
 
 ```bash
-# Active invocations
-GET /invocations?status=in_progress
-
-# Failed invocations (last hour)
-GET /invocations?status=failed
-
-# By addon
-GET /invocations?addon_id={addon_id}
+GET /admin/webhooks/deliveries/{delivery_id}
 ```
 
-**Database queries**:
-
-```sql
--- Invocation statistics
-SELECT addon_id, status, COUNT(*)
-FROM addon_invocations
-WHERE created_at > NOW() - INTERVAL '24 hours'
-GROUP BY addon_id, status;
-
--- Top users by invocations
-SELECT invoked_by, COUNT(*) as count
-FROM addon_invocations
-WHERE created_at > NOW() - INTERVAL '7 days'
-GROUP BY invoked_by
-ORDER BY count DESC
-LIMIT 10;
-```
+> **Note:** Addon invocations are stored as webhook delivery records in Redis with a 7-day TTL. They can be identified by their `event_type` of `addon.invoked` and the presence of an `addon_id` field.
 
 ## For Addon Developers
 
@@ -395,7 +406,7 @@ TMI supports two callback modes, controlled by the `X-TMI-Callback` response hea
 
 **Auto-Complete Mode (Default)**
 
-When your webhook returns a 2xx response without the `X-TMI-Callback` header, TMI automatically marks the invocation as `completed`. Use this when:
+When your webhook returns a 2xx response without the `X-TMI-Callback` header, TMI automatically marks the invocation as `delivered`. Use this when:
 - Your webhook handles work synchronously
 - You don't need to report progress
 - The invocation is "fire and forget"
@@ -428,19 +439,19 @@ POST /webhooks/tmi
 Content-Type: application/json
 X-Webhook-Event: addon.invoked
 X-Webhook-Delivery-Id: abc-123-def-456
+X-Webhook-Subscription-Id: subscription-uuid
 X-Webhook-Signature: sha256=abc123...
 User-Agent: TMI-Webhook/1.0
 
 {
   "event_type": "addon.invoked",
-  "delivery_id": "abc-123-def-456",
   "threat_model_id": "threat-model-uuid",
   "object_type": "asset",
   "object_id": "asset-uuid",
   "timestamp": "2025-01-15T12:00:00Z",
   "data": {
     "addon_id": "550e8400-e29b-41d4-a716-446655440000",
-    "payload": {
+    "user_data": {
       "analysis_type": "full",
       "include_recommendations": true
     }
@@ -473,8 +484,9 @@ def handle_invocation():
         return 'Unauthorized', 401
 
     # Process invocation
+    delivery_id = request.headers.get('X-Webhook-Delivery-Id')
     invocation = request.json
-    queue.enqueue(process_invocation, invocation)
+    queue.enqueue(process_invocation, delivery_id, invocation)
 
     return '', 200
 ```
@@ -529,9 +541,10 @@ update_status(delivery_id, 'completed', 100, 'Analysis complete')
 - `status_message`: Optional, max 255 characters
 
 **Valid transitions**:
-- `pending` → `in_progress` → `completed`
-- `pending` → `in_progress` → `failed`
-- Cannot transition from `completed` or `failed` back to `in_progress`
+- `pending` → `delivered` (auto-complete mode: webhook returns 2xx without `X-TMI-Callback` header)
+- `pending` → `in_progress` → `completed` (async callback mode)
+- `pending` → `in_progress` → `failed` (async callback mode)
+- Cannot transition from `delivered`, `completed`, or `failed` to any other status
 
 ### Processing Flow Example
 
@@ -557,15 +570,15 @@ def handle_invocation():
         return 'Unauthorized', 401
 
     # Queue for async processing
+    delivery_id = request.headers.get('X-Webhook-Delivery-Id')
     invocation = request.json
-    queue.enqueue(process_invocation, invocation)
+    queue.enqueue(process_invocation, delivery_id, invocation)
 
     return '', 200
 
-def process_invocation(invocation):
-    delivery_id = invocation['delivery_id']
+def process_invocation(delivery_id, invocation):
     threat_model_id = invocation['threat_model_id']
-    user_payload = invocation['payload']
+    user_data = invocation['data'].get('user_data', {})
 
     try:
         # Start processing
@@ -615,9 +628,9 @@ if __name__ == '__main__':
 
 2. **Register webhook and addon**:
    ```bash
-   # Create webhook
-   curl -X POST https://api.tmi.dev/webhooks/subscriptions \
-     -H "Authorization: Bearer $TOKEN" \
+   # Create webhook (admin token required)
+   curl -X POST https://api.tmi.dev/admin/webhooks/subscriptions \
+     -H "Authorization: Bearer $ADMIN_TOKEN" \
      -d '{"name":"Test","url":"https://abc.ngrok.io/webhooks/tmi","events":["addon.invoked"],"secret":"test-secret-min16"}'
 
    # Create addon (admin token required)
@@ -631,7 +644,7 @@ if __name__ == '__main__':
    # Invoke addon
    curl -X POST https://api.tmi.dev/addons/{addon_id}/invoke \
      -H "Authorization: Bearer $TOKEN" \
-     -d '{"threat_model_id":"tm-uuid","payload":{}}'
+     -d '{"threat_model_id":"tm-uuid","data":{}}'
 
    # Check status
    curl https://api.tmi.dev/webhook-deliveries/{delivery_id} \
@@ -680,8 +693,8 @@ if __name__ == '__main__':
 # Check addon
 GET /addons/{addon_id}
 
-# Check webhook status
-GET /webhooks/subscriptions/{webhook_id}
+# Check webhook status (admin only)
+GET /admin/webhooks/subscriptions/{webhook_id}
 
 # Check invocation
 GET /webhook-deliveries/{delivery_id}
@@ -712,10 +725,11 @@ curl -X POST https://api.tmi.dev/webhook-deliveries/{id}/status \
 
 **Investigate**:
 ```bash
-# Check failed invocations
-GET /invocations?status=failed
+# Check failed deliveries (admin only)
+GET /admin/webhooks/deliveries
 
-# Review error messages
+# Review individual delivery error messages
+GET /admin/webhooks/deliveries/{delivery_id}
 ```
 
 **Common causes**:
@@ -724,7 +738,7 @@ GET /invocations?status=failed
 3. Invalid data from TMI API
 4. External dependency failures
 
-## Related Documentation
+## Related Pages
 
 - [[Webhook-Integration]] - Webhook system overview
 - [[Issue-Tracker-Integration]] - Integration patterns
@@ -739,3 +753,13 @@ GET /invocations?status=failed
 <!-- Verification: Corrected events array from [] to ["addon.invoked"] per OpenAPI minItems requirement -->
 <!-- Verification: Corrected administrator config format from subject-based to provider/provider_id format -->
 <!-- Verification: Corrected column name from owner_id to owner_internal_uuid per GORM models -->
+<!-- Verification: Corrected invocation request field from "payload" to "data" per InvokeAddonRequest struct in api.go -->
+<!-- Verification: Corrected webhook payload nested field from "payload" to "user_data" per WebhookDeliveryData struct -->
+<!-- Verification: Added "delivered" status and clarified status transitions per DeliveryStatusDelivered in webhook_delivery_redis_store.go -->
+<!-- Verification: Corrected webhook subscription endpoint from /webhooks/subscriptions to /admin/webhooks/subscriptions per route registration -->
+<!-- Verification: Added parameters field to addon registration per CreateAddonRequest and AddonResponse structs in api.go -->
+<!-- Verification: Added survey and survey_response to valid object types per TMIObjectTypes in addon_validation.go -->
+<!-- Verification: Replaced raw SQL quota management with REST API endpoints per admin_quota_handlers.go -->
+<!-- Verification: Corrected admin invocation monitoring from /invocations to /admin/webhooks/deliveries per route registration -->
+<!-- Verification: Removed non-existent GET /webhook-deliveries list endpoint; only GET /webhook-deliveries/{delivery_id} is public -->
+<!-- Verification: Added X-Webhook-Subscription-Id header to webhook payload per webhook_delivery_worker.go -->

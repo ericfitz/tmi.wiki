@@ -13,18 +13,18 @@ TMI is available as a hosted service at [https://www.tmi.dev](https://www.tmi.de
    - Go to [https://www.tmi.dev](https://www.tmi.dev)
 
 2. **Authenticate**
-   - Click "Sign In" or "Log In"
-   - Choose your authentication provider:
-     - Google Sign-In
-     - GitHub Sign-In
-     - Other configured OAuth or SAML providers
+   - Click "Get Started"
+   - The login page will load the available authentication providers from the server
+   - Choose your sign-in method from the displayed providers, which may include:
+     - **OAuth providers** (e.g., Google, GitHub, Microsoft, or other configured OIDC providers)
+     - **SAML providers** (e.g., corporate SSO or other configured providers)
 
 3. **Grant Permissions**
    - Review the OAuth provider's dialog showing you the permissions TMI requested
    - Click "Allow" or "Authorize" to grant TMI permission to use your OAuth provider
 
 4. **Welcome to TMI**
-   - You'll be directed to the TMI dashboard
+   - You'll be directed to a role-based landing page (e.g., the dashboard, admin panel, or intake page depending on your role)
    - You're now ready to create threat models
 
 ### Returning Users
@@ -32,15 +32,15 @@ TMI is available as a hosted service at [https://www.tmi.dev](https://www.tmi.de
 If you've used TMI before:
 
 1. Navigate to [tmi.dev](https://www.tmi.dev)
-2. Click "Sign In"
+2. Click "Get Started"
 3. Select your authentication provider
-4. You'll be automatically logged in if your session is still valid, otherwise you'll need to log into your OAuth provider and then you'll be returned to TMI.
+4. You are automatically logged in if your session is still valid. Otherwise, you need to log into your OAuth provider and then you are returned to TMI.
 
 ### Authentication Session
 
-- Authentication tokens are valid for 1 hour and are transparently renewed while you're actively using the application.
-- You'll get a warning dialog 5 minutes before your token expires, if you leave your session idle; you can extend or end your session, or do nothing.
-- You'll be automatically logged out after the token expires
+- Authentication tokens are valid for 1 hour and are transparently renewed while you are actively using the application.
+- If you leave your session idle, you get a warning dialog 5 minutes before your token expires. You can extend or end your session, or do nothing.
+- You are automatically logged out after the token expires.
 - Simply sign in again to continue your work
 - Your data is preserved and will be available when you return
 
@@ -55,12 +55,11 @@ If your organization has deployed TMI on its own infrastructure:
    - Use the URL provided by your administrator
 
 3. **Authenticate**
-   - Use the authentication method configured by your organization
-   - This may be:
-     - Corporate SAML or OAuth provider *many organizations refer to use of their own SAML provider as "SSO"*
-     - GitHub
-     - Google
-     - Other SAML/OAuth providers
+   - Click "Get Started" and use the authentication method configured by your organization
+   - The login page loads available providers from the server, which may include:
+     - Corporate SAML provider *(many organizations refer to this as "SSO")*
+     - Corporate OAuth provider
+     - GitHub, Google, Microsoft, or other third-party OAuth/OIDC providers
 
 4. **Contact your administrator** if you have trouble accessing the system
 
@@ -70,7 +69,7 @@ TMI works best with modern web browsers:
 
 ### Supported Browsers
 - **Chrome** (recommended) - version 90+
-    - Includes Chromium based browsers like **Edge** and **Brave**
+    - Includes Chromium-based browsers like **Edge** and **Brave**
 - **Firefox** - version 88+
 - **Safari** - version 14+
 
@@ -80,8 +79,8 @@ TMI works best with modern web browsers:
 - WebSocket support (for real-time collaboration)
 
 ### Recommended Settings (if you encounter problems signing in)
-- Allow pop-ups from tmi.dev (for OAuth flows)
 - Enable third-party cookies (only if required by your OAuth provider)
+- Ensure redirects are not blocked (OAuth uses full-page redirects, not pop-ups)
 
 ## Network Requirements
 
@@ -91,9 +90,10 @@ If accessing the hosted service, ensure:
 
 - **HTTPS access** to `www.tmi.dev`
 - **WebSocket (WSS) access** to `www.tmi.dev`
-- **OAuth provider access**:
+- **OAuth provider access** (depending on which providers are enabled):
   - `accounts.google.com` (for Google Sign-In)
   - `github.com` (for GitHub Sign-In)
+  - `login.microsoftonline.com` (for Microsoft Sign-In)
 
 ### Self-Hosted Deployment
 
@@ -131,11 +131,11 @@ Contact your IT department if you have connectivity issues.
 **Problem**: Error during sign-in with OAuth provider
 
 **Solutions**:
-- Ensure pop-ups are allowed
+- Ensure redirects are not blocked (TMI uses full-page redirects, not pop-ups)
 - Clear browser cookies and try again
 - Try a different browser
 - Check that you have an account with the OAuth provider
-- See [Authentication Problems](Common-Issues#authentication-problems) for more details
+- See [[Common-Issues#authentication-problems]] for more details
 
 ### WebSocket Connection Issues
 
@@ -145,7 +145,7 @@ Contact your IT department if you have connectivity issues.
 - Check that WebSockets are allowed through your firewall
 - Verify your browser supports WebSockets
 - Try disabling browser extensions
-- See [WebSocket Problems](Common-Issues#websocket-problems) for more details
+- See [[Common-Issues#websocket-problems]] for more details
 
 ### Session Expired
 
@@ -154,7 +154,6 @@ Contact your IT department if you have connectivity issues.
 **Solution**:
 - Simply sign in again
 - Your data is safe and will be available
-- Consider using "Remember me" if available
 
 ## Privacy and Security
 
@@ -165,9 +164,10 @@ Contact your IT department if you have connectivity issues.
 
 ### Authentication
 
-- TMI uses OAuth 2.0 for secure authentication
+- TMI uses OAuth 2.0 with PKCE (Proof Key for Code Exchange) for secure authentication
+- SAML 2.0 is also supported for enterprise identity providers
 - Passwords are never received or stored by TMI
-- Authentication is handled by your OAuth provider
+- Authentication is handled by your identity provider (OAuth or SAML)
 
 ### Communication
 
@@ -176,7 +176,8 @@ Contact your IT department if you have connectivity issues.
 
 ### Session Management
 
-- Sessions expire after a configured period (default: 24 hours)
+- Access tokens expire after a configured period (default: 1 hour) and are transparently renewed for active users
+- Absolute session lifetime is 7 days by default, after which re-authentication is required
 - You can sign out manually at any time
 - Closing the browser tab does not sign you out
 
@@ -184,12 +185,12 @@ Contact your IT department if you have connectivity issues.
 
 Once you've accessed TMI:
 
-- **New to TMI?** Start with [Creating Your First Threat Model](Creating-Your-First-Threat-Model)
-- **Returning user?** Jump to [Understanding the User Interface](Understanding-the-User-Interface)
-- **Need help?** See [Getting Help](Getting-Help)
+- **New to TMI?** Start with [[Creating-Your-First-Threat-Model]]
+- **Returning user?** Jump to [[Understanding-the-User-Interface]]
+- **Need help?** See [[Getting-Help]]
 
-## Related Topics
+## Related Pages
 
-- [Setting Up Authentication](Setting-Up-Authentication) (for administrators)
-- [Common Issues](Common-Issues) (troubleshooting)
-- [Security Best Practices](Security-Best-Practices)
+- [[Setting-Up-Authentication]] (for administrators)
+- [[Common-Issues]] (troubleshooting)
+- [[Security-Best-Practices]]

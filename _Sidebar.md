@@ -51,7 +51,8 @@
 - [Contributing](Contributing)
 - [Extending TMI](Extending-TMI)
 - [Dependency Upgrade Plans](Dependency-Upgrade-Plans)
-- [Principal-Based Identity Migration](Principal-Based-Identity-Migration)
+- [DFD Graphing Library Reference](DFD-Graphing-Library-Reference)
+- [Migration Instructions](MIGRATION-INSTRUCTIONS)
 
 ## Integrations
 - [Issue Tracker Integration](Issue-Tracker-Integration)
@@ -63,6 +64,7 @@
 - [TMI API Clients](TMI-API-Clients)
 - [TMI Terraform Analyzer](TMI-Terraform-Analyzer)
 - [TMI Promtail Logger](TMI-Promtail-Logger)
+- [WebSocket Test Harness](WebSocket-Test-Harness)
 
 ## API Reference
 - [API Overview](API-Overview)
