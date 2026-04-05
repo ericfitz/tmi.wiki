@@ -7,6 +7,7 @@
 ## Getting Started
 - [Using TMI for Threat Modeling](Using-TMI-for-Threat-Modeling)
 - [Accessing TMI](Accessing-TMI)
+- [Authentication](Authentication)
 - [Creating Your First Threat Model](Creating-Your-First-Threat-Model)
 - [Understanding the User Interface](Understanding-the-User-Interface)
 - [Working with Data Flow Diagrams](Working-with-Data-Flow-Diagrams)
