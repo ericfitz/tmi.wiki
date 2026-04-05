@@ -977,7 +977,7 @@ After a reset, TMI creates 25 tables organized into categories:
 | User/Auth | users, refresh_tokens, client_credentials, groups, group_members, administrators |
 | Threat Model | threat_models, threat_model_access, diagrams, threats, assets, documents, notes, repositories, metadata |
 | Collaboration | collaboration_sessions, session_participants |
-| Webhooks | webhook_subscriptions, webhook_deliveries, webhook_quotas, webhook_url_deny_list |
+| Webhooks | webhook_subscriptions, webhook_quotas, webhook_url_deny_list (deliveries stored in Redis) |
 | Addons | addons, addon_invocation_quotas |
 | Quotas | user_api_quotas, user_preferences |
 

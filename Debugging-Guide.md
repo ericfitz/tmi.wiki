@@ -694,14 +694,8 @@ SELECT status, COUNT(*) as count
 FROM webhook_subscriptions
 GROUP BY status;
 
--- Failed webhook deliveries
-SELECT ws.url, wd.status, COUNT(*) as failure_count
-FROM webhook_deliveries wd
-JOIN webhook_subscriptions ws ON ws.id = wd.subscription_id
-WHERE wd.status = 'failed'
-  AND wd.created_at > NOW() - INTERVAL '24 hours'
-GROUP BY ws.url, wd.status
-ORDER BY failure_count DESC;
+-- Failed webhook deliveries (delivery records are stored in Redis, not Postgres)
+-- Use the admin API endpoint GET /admin/webhooks/deliveries to query delivery status
 ```
 
 ### Query Performance Analysis

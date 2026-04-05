@@ -75,7 +75,6 @@ The schema includes the following tables (defined in `api/models/models.go`):
 | Table | Purpose |
 |-------|---------|
 | `webhook_subscriptions` | Webhook subscription configurations |
-| `webhook_deliveries` | Webhook delivery attempts |
 | `webhook_quotas` | Per-user webhook quotas |
 | `webhook_url_deny_list` | Blocked URL patterns for webhooks |
 | `addons` | Addon configurations |

@@ -726,14 +726,20 @@ KEYS webhook:ratelimit:sub:*
 KEYS webhook:ratelimit:events:*
 ```
 
-### Database Tables
+### Storage
 
-Webhook tables (created by migration 002_business_domain.up.sql):
+Webhook data is split across Postgres and Redis:
+
+**Postgres tables** (created by migration 002_business_domain.up.sql):
 
 - `webhook_subscriptions` - Subscription definitions
-- `webhook_deliveries` - Delivery records and status
 - `webhook_quotas` - Per-owner rate limits
 - `webhook_url_deny_list` - SSRF prevention patterns
+
+**Redis** (TTL-based, key pattern `webhook:delivery:{uuid}`):
+
+- Delivery records and status (replaced the former `webhook_deliveries` Postgres table)
+- TTLs: active records 4 hours, terminal records 7 days
 
 ### Monitoring Queries
 
@@ -741,22 +747,18 @@ Webhook tables (created by migration 002_business_domain.up.sql):
 -- Active subscriptions
 SELECT COUNT(*) FROM webhook_subscriptions WHERE status = 'active';
 
--- Delivery status breakdown
-SELECT status, COUNT(*) as count
-FROM webhook_deliveries
-GROUP BY status;
-
 -- High failure rate subscriptions
 SELECT id, name, url, publication_failures, last_successful_use
 FROM webhook_subscriptions
 WHERE status = 'active' AND publication_failures > 5
 ORDER BY publication_failures DESC;
-
--- Pending deliveries (backlog)
-SELECT COUNT(*) as pending_count
-FROM webhook_deliveries
-WHERE status = 'pending';
 ```
+
+Delivery status is available via the admin API:
+
+- `GET /admin/webhooks/deliveries` — list all deliveries (paginated)
+- `GET /admin/webhooks/deliveries?subscription_id={id}` — filter by subscription
+- `GET /webhook-deliveries/{id}` — get a specific delivery
 
 ### Log Patterns
 
