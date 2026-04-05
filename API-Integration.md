@@ -1,6 +1,6 @@
 # API Integration
 
-This guide provides comprehensive information for integrating with TMI's REST API, WebSocket API, and building client applications.
+This guide covers integrating with the TMI REST API, WebSocket API, and building client applications. For the full endpoint listing, see [[REST-API-Reference]]. For the WebSocket protocol details, see [[WebSocket-API-Reference]].
 
 ## Table of Contents
 
@@ -15,15 +15,14 @@ This guide provides comprehensive information for integrating with TMI's REST AP
 
 ### API Overview
 
-TMI provides a RESTful API with OpenAPI 3.0 specification.
+TMI provides a RESTful API with an OpenAPI 3.0 specification. See [[API-Specifications]] for the full spec files.
 
-**Base URL**: `http://localhost:8080` (development) or `https://api.tmi.dev` (production)
-
-**API Specification**: `/docs/reference/apis/tmi-openapi.json`
-
-**Content Type**: `application/json`
-
-**Authentication**: Bearer token (JWT)
+| Property | Value |
+|----------|-------|
+| **Base URL** | `http://localhost:8080` (development) or `https://api.tmi.dev` (production) |
+| **API Specification** | `/api-schema/tmi-openapi.json` |
+| **Content Type** | `application/json` |
+| **Authentication** | Bearer token (JWT) -- see [[Setting-Up-Authentication]] |
 
 ### Quick Start
 
@@ -53,12 +52,29 @@ Response:
     "id": "uuid",
     "name": "Web Application Security",
     "description": "Security analysis for web app",
-    "owner": "alice@example.com",
+    "owner": {
+      "principal_type": "user",
+      "provider": "google",
+      "provider_id": "alice@example.com",
+      "display_name": "Alice Johnson",
+      "email": "alice@example.com"
+    },
+    "authorization": [
+      {
+        "principal_type": "user",
+        "provider": "google",
+        "provider_id": "alice@example.com",
+        "display_name": "Alice Johnson",
+        "email": "alice@example.com",
+        "role": "owner"
+      }
+    ],
+    "threat_model_framework": "STRIDE",
     "created_at": "2025-01-15T10:00:00Z",
     "modified_at": "2025-01-15T15:30:00Z",
-    "diagram_count": 3,
-    "threat_count": 12,
-    "document_count": 2
+    "diagrams": [],
+    "threats": [],
+    "documents": []
   }
 ]
 ```
@@ -75,13 +91,21 @@ Content-Type: application/json
 }
 ```
 
-**Important**: Do NOT include calculated or server-controlled fields:
-- ❌ `id` (server-generated)
-- ❌ `created_at`, `modified_at` (server-set)
-- ❌ `owner`, `created_by` (from JWT token)
-- ❌ `diagram_count`, `threat_count`, `document_count` (calculated)
+**Important**: Do not include server-controlled fields in your request body:
 
-**Update Threat Model**:
+| Field | Reason |
+|-------|--------|
+| `id` | Server-generated |
+| `created_at`, `modified_at` | Server-set timestamps |
+| `created_by` | Derived from your JWT token |
+| `diagrams`, `threats`, `documents`, `repositories`, `notes` | Nested collections managed via sub-resource endpoints |
+
+**Update Threat Model (PUT)**:
+
+> **Important**: PUT replaces the entire object. Any fields you omit may be cleared. Best practice is to either:
+> 1. **Use PATCH** (preferred) to change only specific fields, or
+> 2. **Read the full object first** with GET, modify the fields you need, then PUT the complete object back.
+
 ```http
 PUT /threat_models/{threat_model_id}
 Authorization: Bearer {token}
@@ -89,11 +113,28 @@ Content-Type: application/json
 
 {
   "name": "Updated Name",
-  "description": "Updated description"
+  "description": "Updated description",
+  "threat_model_framework": "STRIDE",
+  "owner": {
+    "principal_type": "user",
+    "provider": "google",
+    "provider_id": "alice@example.com",
+    "display_name": "Alice Johnson",
+    "email": "alice@example.com"
+  },
+  "authorization": [
+    {
+      "principal_type": "user",
+      "provider": "google",
+      "provider_id": "alice@example.com",
+      "email": "alice@example.com",
+      "role": "owner"
+    }
+  ]
 }
 ```
 
-**Patch Threat Model**:
+**Patch Threat Model (PATCH)** — preferred for changing individual fields:
 ```http
 PATCH /threat_models/{threat_model_id}
 Authorization: Bearer {token}
@@ -156,32 +197,50 @@ Response:
 }
 ```
 
-**Update Diagram Cells**:
+**Patch a Cell** (JSON Patch, RFC 6902):
 ```http
-PUT /diagrams/{diagram_id}/cells
+PATCH /diagrams/{diagram_id}/cells/{cell_id}
+Authorization: Bearer {token}
+Content-Type: application/json-patch+json
+
+[
+  {
+    "op": "replace",
+    "path": "/x",
+    "value": 150
+  },
+  {
+    "op": "replace",
+    "path": "/label",
+    "value": "Updated Label"
+  }
+]
+```
+
+**Batch Patch Cells**:
+```http
+POST /diagrams/{diagram_id}/cells/batch/patch
 Authorization: Bearer {token}
 Content-Type: application/json
 
 {
-  "cells": [
+  "operations": [
     {
-      "id": "cell-uuid",
-      "shape": "process",
-      "x": 150,
-      "y": 250,
-      "width": 120,
-      "height": 80,
-      "label": "Updated Label"
+      "cell_id": "cell-uuid",
+      "patch": [
+        { "op": "replace", "path": "/x", "value": 150 }
+      ]
     }
   ]
 }
 ```
 
-**Note**: Position and size accept both formats:
-- Flat: `{x: 100, y: 200, width: 80, height: 60}`
-- Nested (legacy): `{position: {x: 100, y: 200}, size: {width: 80, height: 60}}`
+**Note**: Position and size accept both formats. The API always returns the flat format.
 
-API always returns flat format.
+| Format | Example |
+|--------|---------|
+| Flat (preferred) | `{x: 100, y: 200, width: 80, height: 60}` |
+| Nested (legacy) | `{position: {x: 100, y: 200}, size: {width: 80, height: 60}}` |
 
 #### Threats
 
@@ -194,7 +253,7 @@ Content-Type: application/json
 {
   "name": "SQL Injection",
   "description": "Database injection vulnerability",
-  "stride": "tampering",
+  "threat_type": ["Tampering"],
   "severity": "high",
   "status": "open",
   "mitigation": "Use parameterized queries"
@@ -248,47 +307,98 @@ Authorization: Bearer {token}
 
 ### Authorization Management
 
-**Add Authorization Entry**:
-```http
-POST /threat_models/{threat_model_id}/authorization
-Authorization: Bearer {token}
-Content-Type: application/json
+You manage authorization as part of the threat model resource through the `authorization` array field. There are no separate `/authorization` endpoints. Use PUT or PATCH on the threat model to modify authorization entries.
 
+Each authorization entry uses the Principal model with an added `role` field:
+
+```json
 {
-  "subject": "bob@example.com",
-  "subject_type": "user",
+  "principal_type": "user",
+  "provider": "google",
+  "provider_id": "bob@example.com",
+  "display_name": "Bob Smith",
+  "email": "bob@example.com",
   "role": "writer"
 }
 ```
 
-**Grant Public Read Access**:
+Available roles:
+
+| Role | Permissions |
+|------|-------------|
+| `reader` | View threat models and diagrams |
+| `writer` | Edit threat models and diagrams |
+| `owner` | Full control, including authorization changes |
+
+**Add Authorization via PATCH** (JSON Patch):
 ```http
-POST /threat_models/{threat_model_id}/authorization
+PATCH /threat_models/{threat_model_id}
+Authorization: Bearer {token}
+Content-Type: application/json-patch+json
+
+[
+  {
+    "op": "add",
+    "path": "/authorization/-",
+    "value": {
+      "principal_type": "user",
+      "provider": "google",
+      "provider_id": "bob@example.com",
+      "display_name": "Bob Smith",
+      "email": "bob@example.com",
+      "role": "writer"
+    }
+  }
+]
+```
+
+**Grant Group Read Access via PATCH**:
+```http
+PATCH /threat_models/{threat_model_id}
+Authorization: Bearer {token}
+Content-Type: application/json-patch+json
+
+[
+  {
+    "op": "add",
+    "path": "/authorization/-",
+    "value": {
+      "principal_type": "group",
+      "provider": "*",
+      "provider_id": "everyone",
+      "role": "reader"
+    }
+  }
+]
+```
+
+**Update Authorization via PUT** (replaces the entire threat model):
+```http
+PUT /threat_models/{threat_model_id}
 Authorization: Bearer {token}
 Content-Type: application/json
 
 {
-  "subject": "everyone",
-  "subject_type": "group",
-  "role": "reader"
+  "name": "My Threat Model",
+  "threat_model_framework": "STRIDE",
+  "owner": { ... },
+  "authorization": [
+    {
+      "principal_type": "user",
+      "provider": "google",
+      "provider_id": "alice@example.com",
+      "email": "alice@example.com",
+      "role": "owner"
+    },
+    {
+      "principal_type": "user",
+      "provider": "google",
+      "provider_id": "bob@example.com",
+      "email": "bob@example.com",
+      "role": "writer"
+    }
+  ]
 }
-```
-
-**Update User Role**:
-```http
-PUT /threat_models/{threat_model_id}/authorization/{index}
-Authorization: Bearer {token}
-Content-Type: application/json
-
-{
-  "role": "owner"
-}
-```
-
-**Remove Authorization**:
-```http
-DELETE /threat_models/{threat_model_id}/authorization/{index}
-Authorization: Bearer {token}
 ```
 
 ### Response Codes
@@ -304,19 +414,22 @@ Authorization: Bearer {token}
 | 404 | Not Found | Resource not found |
 | 409 | Conflict | Duplicate resource or state conflict |
 | 422 | Unprocessable Entity | Validation error |
+| 429 | Too Many Requests | Rate limit exceeded (see `Retry-After` header) |
 | 500 | Internal Server Error | Server error |
 
 ## WebSocket API Integration
 
+For the full WebSocket protocol reference, see [[WebSocket-API-Reference]]. For a hands-on testing tool, see [[WebSocket-Test-Harness]].
+
 ### Overview
 
-TMI provides WebSocket-based real-time collaboration for simultaneous diagram editing.
+TMI provides WebSocket-based real-time collaboration for simultaneous diagram editing. For a higher-level guide on collaborative workflows, see [[Collaborative-Threat-Modeling]].
 
 ### Connection Flow
 
-#### 1. Join Collaboration Session (REST API)
+#### 1. Join a Collaboration Session (REST API)
 
-**CRITICAL**: Must join via REST API before WebSocket connection.
+> **CRITICAL**: You must join a session through the REST API before opening a WebSocket connection.
 
 **Create Session (as host)**:
 ```http
@@ -328,15 +441,27 @@ Response (201 Created):
 ```json
 {
   "session_id": "uuid",
-  "host": "alice@example.com",
+  "host": {
+    "principal_type": "user",
+    "provider": "google",
+    "provider_id": "alice@example.com",
+    "display_name": "Alice Johnson",
+    "email": "alice@example.com"
+  },
   "threat_model_id": "uuid",
   "threat_model_name": "Web App Security",
   "diagram_id": "uuid",
   "diagram_name": "Architecture Diagram",
   "participants": [
     {
-      "user_id": "alice@example.com",
-      "joined_at": "2025-01-15T10:00:00Z",
+      "user": {
+        "principal_type": "user",
+        "provider": "google",
+        "provider_id": "alice@example.com",
+        "display_name": "Alice Johnson",
+        "email": "alice@example.com"
+      },
+      "last_activity": "2025-01-15T10:00:00Z",
       "permissions": "writer"
     }
   ],
@@ -344,13 +469,7 @@ Response (201 Created):
 }
 ```
 
-**Join Existing Session**:
-```http
-PUT /threat_models/{tm_id}/diagrams/{diagram_id}/collaborate
-Authorization: Bearer {token}
-```
-
-Response (200 OK): Same structure as create
+**Note**: There is no separate "join" endpoint. POST returns `409 Conflict` if a session already exists. Use GET to check session status and retrieve the `websocket_url` for an existing session.
 
 **Check Session Status**:
 ```http
@@ -377,7 +496,7 @@ ws.onmessage = (event) => {
 
 #### 3. Handle Initial State Sync
 
-**CRITICAL**: First message received is `diagram_state_sync`:
+> **CRITICAL**: The first message you receive is always `diagram_state_sync`. You must process this message before sending any operations.
 
 ```json
 {
@@ -388,7 +507,7 @@ ws.onmessage = (event) => {
 }
 ```
 
-Always handle this message to prevent "cell_already_exists" errors:
+Handle this message to prevent `cell_already_exists` errors:
 
 ```javascript
 function handleDiagramStateSync(message) {
@@ -550,7 +669,7 @@ function handleDiagramStateSync(message) {
 
 ### Echo Prevention
 
-**CRITICAL**: Never send WebSocket messages when applying remote operations.
+> **CRITICAL**: Never send WebSocket messages when applying remote operations. Doing so creates infinite message loops.
 
 ```javascript
 class DiagramCollaborationManager {
@@ -584,95 +703,75 @@ class DiagramCollaborationManager {
 
 ## Client Integration Patterns
 
+For pre-built client libraries, see [[TMI-API-Clients]].
+
 ### JavaScript OAuth Client
 
 <!-- Migrated from: docs/developer/setup/oauth-integration.md on 2025-01-24 -->
 
-A complete OAuth client implementation for web applications:
+The following is a complete OAuth client implementation for web applications:
 
 ```javascript
 class TMIOAuth {
   constructor(tmiServerUrl = "http://localhost:8080") {
     this.tmiServerUrl = tmiServerUrl;
-    this.providerConfig = {
-      google: {
-        authUrl: "https://accounts.google.com/o/oauth2/v2/auth",
-        clientId: "your-google-client-id",
-        scopes: "openid profile email",
-      },
-      github: {
-        authUrl: "https://github.com/login/oauth/authorize",
-        clientId: "your-github-client-id",
-        scopes: "user:email",
-      },
-      microsoft: {
-        authUrl: "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize",
-        clientId: "your-microsoft-client-id",
-        scopes: "openid profile email User.Read",
-      },
-    };
   }
 
-  // Start OAuth login flow
-  login(provider) {
-    const config = this.providerConfig[provider];
-    if (!config) throw new Error(`Unsupported provider: ${provider}`);
-
+  // Start OAuth login flow (PKCE required)
+  async login(provider) {
     const state = this.generateState();
-    localStorage.setItem("oauth_state", state);
-    localStorage.setItem("oauth_provider", provider);
+    sessionStorage.setItem("oauth_state", state);
 
+    // Generate PKCE verifier and challenge
+    const codeVerifier = PKCEHelper.generateCodeVerifier();
+    const codeChallenge = await PKCEHelper.generateCodeChallenge(codeVerifier);
+    sessionStorage.setItem("pkce_verifier", codeVerifier);
+
+    const callbackUrl = `${window.location.origin}/oauth2/callback`;
+
+    // TMI server mediates the OAuth flow -- redirect to /oauth2/authorize
     const params = new URLSearchParams({
-      client_id: config.clientId,
-      redirect_uri: `${window.location.origin}/oauth2/callback`,
-      response_type: "code",
-      scope: config.scopes,
+      idp: provider,
       state: state,
+      client_callback: callbackUrl,
+      code_challenge: codeChallenge,
+      code_challenge_method: "S256",
     });
 
-    window.location.href = `${config.authUrl}?${params}`;
+    window.location.href = `${this.tmiServerUrl}/oauth2/authorize?${params}`;
   }
 
   // Handle OAuth callback (call this in your /oauth2/callback page)
+  // Tokens are delivered via URL fragments (after #), not query parameters
   async handleCallback() {
-    const urlParams = new URLSearchParams(window.location.search);
-    const code = urlParams.get("code");
-    const state = urlParams.get("state");
-    const error = urlParams.get("error");
+    const hash = window.location.hash.substring(1); // Remove leading '#'
+    const params = new URLSearchParams(hash);
+
+    const accessToken = params.get("access_token");
+    const refreshToken = params.get("refresh_token");
+    const state = params.get("state");
+    const error = params.get("error");
 
     if (error) throw new Error(`OAuth error: ${error}`);
-    if (!code || !state) throw new Error("Missing authorization code or state");
+    if (!accessToken) throw new Error("Missing access token in callback");
 
     // Verify state for CSRF protection
-    const storedState = localStorage.getItem("oauth_state");
-    const provider = localStorage.getItem("oauth_provider");
-    if (state !== storedState) throw new Error("Invalid state parameter");
+    const storedState = sessionStorage.getItem("oauth_state");
+    if (state && state !== storedState) throw new Error("Invalid state parameter");
 
-    localStorage.removeItem("oauth_state");
-    localStorage.removeItem("oauth_provider");
+    sessionStorage.removeItem("oauth_state");
+    sessionStorage.removeItem("pkce_verifier");
 
-    // Exchange code with TMI server
-    const response = await fetch(`${this.tmiServerUrl}/oauth2/token?idp=${provider}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        grant_type: "authorization_code",
-        code,
-        state,
-        redirect_uri: `${window.location.origin}/oauth2/callback`,
-      }),
-    });
+    // Store tokens
+    const expiresIn = parseInt(params.get("expires_in") || "3600", 10);
+    localStorage.setItem("tmi_access_token", accessToken);
+    if (refreshToken) localStorage.setItem("tmi_refresh_token", refreshToken);
+    localStorage.setItem("tmi_token_expires", Date.now() + expiresIn * 1000);
 
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(`OAuth exchange failed: ${error.error}`);
-    }
+    // Clear fragment from URL to prevent token exposure
+    window.history.replaceState({}, document.title, window.location.pathname);
 
-    const tokens = await response.json();
-    localStorage.setItem("tmi_access_token", tokens.access_token);
-    localStorage.setItem("tmi_refresh_token", tokens.refresh_token);
-    localStorage.setItem("tmi_token_expires", Date.now() + tokens.expires_in * 1000);
-    return tokens;
+    return { access_token: accessToken, refresh_token: refreshToken, expires_in: expiresIn };
   }
 
   // Make authenticated API calls
@@ -752,11 +851,11 @@ class TMIOAuth {
 ```javascript
 const tmiAuth = new TMIOAuth("http://localhost:8080");
 
-// Login with Google
-document.getElementById("google-login").onclick = () => tmiAuth.login("google");
+// Login with Google (login is async because it generates PKCE challenge)
+document.getElementById("google-login").onclick = () => tmiAuth.login("google").catch(console.error);
 
-// Handle callback (in your /oauth2/callback page)
-if (window.location.pathname === "/oauth2/callback") {
+// Handle callback (in your /oauth2/callback page, tokens arrive via URL fragment)
+if (window.location.pathname === "/oauth2/callback" && window.location.hash) {
   tmiAuth.handleCallback()
     .then(() => window.location.href = "/dashboard")
     .catch(error => {
@@ -849,22 +948,50 @@ class TMIClient {
 import requests
 import websocket
 import json
+import time
 
 class TMIClient:
-    def __init__(self, api_url, token):
+    """TMI API client using Client Credentials Grant for authentication."""
+
+    def __init__(self, api_url, client_id, client_secret):
         self.api_url = api_url
-        self.token = token
+        self.client_id = client_id
+        self.client_secret = client_secret
         self.session = requests.Session()
+        self._token_expires_at = 0
+        self._authenticate()
+
+    def _authenticate(self):
+        """Obtain an access token using client credentials."""
+        response = requests.post(
+            f'{self.api_url}/oauth2/token',
+            data={
+                'grant_type': 'client_credentials',
+                'client_id': self.client_id,
+                'client_secret': self.client_secret,
+            },
+        )
+        response.raise_for_status()
+        data = response.json()
+        self.token = data['access_token']
+        self._token_expires_at = time.time() + data['expires_in']
         self.session.headers.update({
-            'Authorization': f'Bearer {token}'
+            'Authorization': f'Bearer {self.token}'
         })
 
+    def _ensure_token(self):
+        """Refresh the token if it is about to expire."""
+        if time.time() > self._token_expires_at - 60:
+            self._authenticate()
+
     def get_threat_models(self):
+        self._ensure_token()
         response = self.session.get(f'{self.api_url}/threat_models')
         response.raise_for_status()
         return response.json()
 
     def create_threat_model(self, name, description):
+        self._ensure_token()
         response = self.session.post(
             f'{self.api_url}/threat_models',
             json={'name': name, 'description': description}
@@ -873,6 +1000,7 @@ class TMIClient:
         return response.json()
 
     def start_collaboration(self, tm_id, diagram_id):
+        self._ensure_token()
         # Join session
         session = self.join_collaboration_session(tm_id, diagram_id)
 
@@ -895,36 +1023,46 @@ class TMIClient:
 
 ## Authentication Integration
 
-### OAuth Flow Integration
+For full authentication setup instructions, see [[Setting-Up-Authentication]].
 
-#### 1. Initiate OAuth
+TMI uses OAuth 2.0 authentication in two modes:
+
+### 1. PKCE (Interactive Users)
+
+**PKCE (Proof Key for Code Exchange)** is designed for cases where a user is logging in interactively. This is the flow used by TMI-UX and is also suitable for scripts that prompt a user to authenticate — for example, a Python script that opens a browser window for the user to sign in, then continues running in the shell with the authenticated token.
+
+### 2. Client Credentials Grant (Automation — Preferred)
+
+**Client Credentials Grant (CCG)** is the preferred method for integrating code with TMI. Instead of requiring an interactive login, CCG uses a pre-created `client_id` and `client_secret` to obtain a token directly.
+
+- **Security reviewers and users** can create client credentials in the **TMI-UX user preferences dialog** to build and test automation. When these credentials are used to authenticate, TMI treats the session as if it were the user associated with the credentials — same access level, same object permissions.
+- **Administrators** can create dedicated automation accounts with their own client credentials, separate from individual users.
+
+> **Recommendation**: Use CCG for scripts, CI/CD pipelines, and service-to-service integrations. Use PKCE only when an interactive user login is required.
+
+### OAuth Flow Overview (PKCE)
+
+#### 1. Initiate OAuth (PKCE Required)
 
 ```http
-GET /oauth2/authorize?idp=google
+GET /oauth2/authorize?idp=google&client_callback=https://app.example.com/callback&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&state=RANDOM_STATE
 ```
 
-Server redirects to Google OAuth, then back to TMI with authorization code.
+The server redirects to Google OAuth, handles the IdP callback, and then redirects the user to your `client_callback` URL with tokens delivered via URL fragments.
 
 #### 2. Handle Callback
 
-TMI processes the callback and returns tokens:
+TMI redirects the user's browser to your `client_callback` with tokens in the URL fragment:
 
-```http
-GET /oauth2/callback?code=AUTH_CODE&state=STATE
+```
+https://app.example.com/callback#access_token=eyJhbGc...&refresh_token=abc123&token_type=Bearer&expires_in=3600&state=RANDOM_STATE
 ```
 
-Response:
-```json
-{
-  "access_token": "eyJhbGc...",
-  "token_type": "Bearer",
-  "expires_in": 86400
-}
-```
+Extract tokens from `window.location.hash` (not `window.location.search`). See [OAuth Token Delivery via URL Fragments](#oauth-token-delivery-via-url-fragments) for implementation details.
 
 #### 3. Use Token
 
-Include in Authorization header for all API requests:
+Include the token in the `Authorization` header for all API requests:
 
 ```http
 Authorization: Bearer eyJhbGc...
@@ -968,15 +1106,16 @@ Content-Type: application/json
 
 <!-- Migrated from: docs/developer/integration/client-oauth-integration.md on 2025-01-24 -->
 
-TMI requires **PKCE (Proof Key for Code Exchange)** for all OAuth flows. PKCE prevents authorization code interception attacks and is essential for public clients (SPAs, mobile apps, desktop apps).
+TMI requires **PKCE (Proof Key for Code Exchange)** for all OAuth flows. PKCE prevents authorization code interception attacks and is essential for public clients (SPAs, mobile apps, and desktop apps).
 
-**How PKCE Works**:
-1. Client generates a random `code_verifier` (43-128 characters)
-2. Client computes `code_challenge = BASE64URL(SHA256(code_verifier))`
-3. Client sends `code_challenge` to authorization endpoint
-4. Server stores `code_challenge` with authorization code
-5. Client exchanges code + `code_verifier` for tokens
-6. Server validates: `SHA256(code_verifier) == stored_code_challenge`
+**How PKCE works**:
+
+1. Your client generates a random `code_verifier` (43-128 characters).
+2. Your client computes `code_challenge = BASE64URL(SHA256(code_verifier))`.
+3. Your client sends the `code_challenge` to the authorization endpoint.
+4. The server stores the `code_challenge` alongside the authorization code.
+5. Your client exchanges the authorization code plus the `code_verifier` for tokens.
+6. The server validates that `SHA256(code_verifier)` matches the stored `code_challenge`.
 
 **PKCE Helper Functions (JavaScript)**:
 
@@ -1026,10 +1165,13 @@ class PKCEHelper:
         return base64.urlsafe_b64encode(digest).decode('utf-8').rstrip('=')
 ```
 
-**PKCE Parameter Requirements** (per [RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636)):
-- **code_verifier**: 43-128 characters, `[A-Z]` / `[a-z]` / `[0-9]` / `-` / `.` / `_` / `~`
-- **code_challenge**: Base64URL-encoded SHA-256 hash (43 characters)
-- **code_challenge_method**: Must be `S256` (TMI does not support `plain`)
+**PKCE parameter requirements** (per [RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636)):
+
+| Parameter | Requirements |
+|-----------|-------------|
+| `code_verifier` | 43-128 characters: `[A-Z]` / `[a-z]` / `[0-9]` / `-` / `.` / `_` / `~` |
+| `code_challenge` | Base64URL-encoded SHA-256 hash (43 characters) |
+| `code_challenge_method` | Must be `S256` (TMI does not support `plain`) |
 
 **Authorization Request with PKCE**:
 ```javascript
@@ -1067,9 +1209,156 @@ const response = await fetch(`http://localhost:8080/oauth2/token?idp=google`, {
 sessionStorage.removeItem('pkce_verifier');
 ```
 
+### Client Credentials Grant Implementation
+
+Client Credentials Grant allows automation to obtain tokens without interactive user login. Credentials are created in TMI-UX (User Preferences > Client Credentials) or by administrators for automation accounts.
+
+**How CCG works**:
+
+1. An administrator or user creates client credentials in TMI-UX, receiving a `client_id` and `client_secret`.
+2. Your application sends a POST request to the token endpoint with the credentials.
+3. TMI validates the credentials and returns an access token.
+4. The token carries the same identity and permissions as the user who created the credentials.
+
+**Token Request**:
+```http
+POST /oauth2/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&client_id=YOUR_CLIENT_ID&client_secret=YOUR_CLIENT_SECRET
+```
+
+**Response**:
+```json
+{
+  "access_token": "eyJhbGc...",
+  "token_type": "Bearer",
+  "expires_in": 3600
+}
+```
+
+**CCG Helper Functions (JavaScript)**:
+
+```javascript
+class CCGHelper {
+  constructor(tmiServerUrl, clientId, clientSecret) {
+    this.tmiServerUrl = tmiServerUrl;
+    this.clientId = clientId;
+    this.clientSecret = clientSecret;
+    this.accessToken = null;
+    this.tokenExpiresAt = 0;
+  }
+
+  async getToken() {
+    // Return cached token if still valid (with 60s buffer)
+    if (this.accessToken && Date.now() < this.tokenExpiresAt - 60000) {
+      return this.accessToken;
+    }
+
+    const response = await fetch(`${this.tmiServerUrl}/oauth2/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'client_credentials',
+        client_id: this.clientId,
+        client_secret: this.clientSecret,
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`Token request failed: ${response.status}`);
+    }
+
+    const data = await response.json();
+    this.accessToken = data.access_token;
+    this.tokenExpiresAt = Date.now() + data.expires_in * 1000;
+    return this.accessToken;
+  }
+
+  async apiCall(endpoint, options = {}) {
+    const token = await this.getToken();
+    return fetch(`${this.tmiServerUrl}${endpoint}`, {
+      ...options,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        ...options.headers,
+      },
+    });
+  }
+}
+```
+
+**CCG Helper Functions (Python)**:
+
+```python
+import requests
+import time
+
+class CCGHelper:
+    def __init__(self, tmi_server_url, client_id, client_secret):
+        self.tmi_server_url = tmi_server_url
+        self.client_id = client_id
+        self.client_secret = client_secret
+        self.access_token = None
+        self.token_expires_at = 0
+        self.session = requests.Session()
+
+    def get_token(self):
+        """Obtain or refresh an access token using client credentials."""
+        # Return cached token if still valid (with 60s buffer)
+        if self.access_token and time.time() < self.token_expires_at - 60:
+            return self.access_token
+
+        response = requests.post(
+            f"{self.tmi_server_url}/oauth2/token",
+            data={
+                "grant_type": "client_credentials",
+                "client_id": self.client_id,
+                "client_secret": self.client_secret,
+            },
+        )
+        response.raise_for_status()
+
+        data = response.json()
+        self.access_token = data["access_token"]
+        self.token_expires_at = time.time() + data["expires_in"]
+        self.session.headers.update({"Authorization": f"Bearer {self.access_token}"})
+        return self.access_token
+
+    def api_call(self, method, endpoint, **kwargs):
+        """Make an authenticated API call, refreshing the token if needed."""
+        self.get_token()
+        response = self.session.request(method, f"{self.tmi_server_url}{endpoint}", **kwargs)
+        response.raise_for_status()
+        return response.json()
+```
+
+**Usage Example (Python)**:
+
+```python
+# Create client with credentials from TMI-UX User Preferences
+client = CCGHelper(
+    tmi_server_url="https://api.tmi.dev",
+    client_id="your-client-id",
+    client_secret="your-client-secret",
+)
+
+# List threat models
+threat_models = client.api_call("GET", "/threat_models")
+for tm in threat_models:
+    print(f"{tm['name']} ({tm['id']})")
+
+# Create a threat model
+new_tm = client.api_call("POST", "/threat_models", json={
+    "name": "Automated Security Review",
+    "description": "Created by CI/CD pipeline",
+})
+```
+
 ### TMI Provider (Development Only)
 
-For development, use the TMI OAuth provider:
+For local development and testing, you can use the built-in TMI OAuth provider:
 
 ```bash
 # Random test user
@@ -1085,24 +1374,16 @@ curl "http://localhost:8080/oauth2/authorize?idp=tmi&login_hint=alice"
 
 <!-- Migrated from: docs/developer/integration/oauth-token-delivery-change.md on 2026-01-24 -->
 
-Both OAuth and SAML authentication flows deliver JWT tokens via **URL fragments** (the part after `#`) rather than query parameters (the part after `?`).
+Both OAuth and SAML authentication flows deliver JWT tokens via **URL fragments** (the portion after `#`) rather than query parameters (the portion after `?`).
 
 **Token Delivery Format**:
 ```
 https://your-app.com/callback#access_token=eyJhbGc...&refresh_token=abc123&token_type=Bearer&expires_in=3600&state=xyz
 ```
 
-**Why URL Fragments?**
+**Why URL fragments?**
 
-1. **Security**: URL fragments are never sent to the server, preventing tokens from appearing in:
-   - Server access logs
-   - Reverse proxy logs
-   - Browser history (on most browsers)
-   - Referrer headers when navigating away
-
-2. **Standards Compliance**: Follows OAuth 2.0 implicit flow specification ([RFC 6749](https://datatracker.ietf.org/doc/html/rfc6749))
-
-3. **Consistency**: Both OAuth and SAML use the same token delivery method
+URL fragments are never sent to the server, which prevents tokens from appearing in server access logs, reverse proxy logs, browser history (on most browsers), and Referrer headers when navigating away. This approach follows the OAuth 2.0 implicit flow specification ([RFC 6749](https://datatracker.ietf.org/doc/html/rfc6749)) and provides a consistent token delivery method for both OAuth and SAML flows.
 
 **Client-Side Token Extraction**:
 
@@ -1184,15 +1465,19 @@ export function OAuthCallback() {
 
 ### REST API Errors
 
-All errors return JSON with consistent structure:
+All errors return JSON with a consistent structure:
 
 ```json
 {
-  "error": "validation_error",
-  "message": "Invalid input data",
+  "error": "invalid_input",
+  "error_description": "The provided data does not meet validation requirements",
   "details": {
-    "field": "name",
-    "reason": "Field is required"
+    "code": "VALIDATION_ERROR",
+    "context": {
+      "field": "name",
+      "error": "must not be empty"
+    },
+    "suggestion": "Ensure all required fields are provided and meet validation constraints"
   }
 }
 ```
@@ -1216,7 +1501,7 @@ All errors return JSON with consistent structure:
 }
 ```
 
-Handle by re-fetching diagram via REST API:
+When you receive a state correction, re-fetch the diagram through the REST API:
 
 ```javascript
 async function handleStateCorrection(message) {
@@ -1269,75 +1554,82 @@ async function apiCallWithRetry(url, options, maxRetries = 3) {
 
 ## Best Practices
 
-### 1. Authentication
+For security-specific guidance, see [[Security-Best-Practices]]. For performance tuning, see [[Performance-and-Scaling]].
 
-- **Store tokens securely**: Use httpOnly cookies or secure storage
-- **Refresh tokens**: Implement token refresh before expiration
-- **Handle 401**: Redirect to login on authentication failure
-- **Logout properly**: Call logout endpoint to invalidate tokens
+### Authentication
 
-### 2. REST API
+- **Prefer Client Credentials Grant for automation** -- use CCG for scripts, pipelines, and integrations; reserve PKCE for interactive user logins.
+- **Store tokens and credentials securely** -- use httpOnly cookies, secure storage, or environment variables. Never commit client secrets to source control.
+- **Refresh tokens proactively** -- implement token refresh before expiration.
+- **Handle 401 responses** -- redirect users to the login page on authentication failure, or re-authenticate with CCG.
+- **Log out properly** -- call the logout endpoint to invalidate tokens server-side.
 
-- **Use appropriate methods**: GET for reads, POST for creates, PUT/PATCH for updates
-- **Handle errors**: Check response status and parse error messages
-- **Validate input**: Client-side validation before sending to API
-- **Paginate large lists**: Use pagination parameters when available
-- **Don't send calculated fields**: Let server compute counts and timestamps
+### REST API
 
-### 3. WebSocket Collaboration
+- **Use appropriate HTTP methods** -- GET for reads, POST for creates, PUT for full replacement, PATCH for partial updates. Prefer PATCH when changing individual fields; if using PUT, read the full object first to avoid clearing fields.
+- **Handle errors consistently** -- check response status codes and parse error messages.
+- **Validate input client-side** -- but never trust client-side validation alone.
+- **Paginate large lists** -- use pagination parameters when available.
+- **Omit server-controlled fields** -- let the server compute IDs, counts, and timestamps.
 
-- **Join via REST first**: Always join collaboration session via REST API before WebSocket
-- **Handle state sync**: Process initial `diagram_state_sync` message
-- **Prevent echo**: Don't send WebSocket messages for remote changes
-- **Graceful reconnection**: Implement exponential backoff for reconnection
-- **Update progress**: Send progress updates for presenter mode
-- **Handle disconnection**: Save state before disconnecting
+### WebSocket Collaboration
 
-### 4. Performance
+- **Join via REST first** -- always create or retrieve a collaboration session through the REST API before opening a WebSocket connection.
+- **Handle state sync** -- process the initial `diagram_state_sync` message before sending operations.
+- **Prevent echo loops** -- do not send WebSocket messages when applying remote changes.
+- **Reconnect gracefully** -- implement exponential backoff for reconnection attempts.
+- **Send progress updates** -- keep presenter mode participants informed.
+- **Handle disconnection** -- save local state before disconnecting.
 
-- **Throttle high-frequency events**: Throttle cursor updates (100ms), debounce selection (250ms)
-- **Batch operations**: Use batch endpoints when creating multiple items
-- **Cache responses**: Cache GET responses with appropriate TTL
-- **Use WebSockets wisely**: Only for real-time collaboration, not for all updates
+### Performance
 
-### 5. Error Handling
+- **Throttle high-frequency events** -- throttle cursor updates (100 ms) and debounce selection changes (250 ms).
+- **Batch operations** -- use batch endpoints when creating or updating multiple items.
+- **Cache responses** -- cache GET responses with an appropriate TTL.
+- **Reserve WebSockets for collaboration** -- use the REST API for non-real-time operations.
 
-- **Retry transient errors**: Implement exponential backoff for 500/503 errors
-- **Don't retry 4xx**: Client errors should not be retried
-- **Show user-friendly messages**: Parse error details and show helpful messages
-- **Log errors**: Log errors for debugging but don't expose sensitive info to users
+### Error Handling
 
-### 6. Security
+- **Retry transient errors** -- implement exponential backoff for 500 and 503 responses.
+- **Do not retry 4xx errors** -- client errors indicate a problem with the request itself.
+- **Show user-friendly messages** -- parse the `error_description` and `details.suggestion` fields.
+- **Log without leaking** -- log errors for debugging, but do not expose sensitive information to end users.
 
-- **Validate on client and server**: Never trust client-side validation alone
-- **Sanitize user input**: Prevent XSS and injection attacks
-- **Use HTTPS**: Always use TLS in production
-- **Check permissions**: Verify user has required role before operations
+### Security
+
+- **Validate on both sides** -- never rely on client-side validation alone.
+- **Sanitize user input** -- prevent XSS and injection attacks.
+- **Use HTTPS in production** -- always use TLS outside of local development.
+- **Check permissions** -- verify that the user has the required role before performing operations.
 
 ## Code Examples
 
-See the TMI repository for complete code examples:
+The TMI repository contains complete integration examples:
 
-**Current Integration Guides** (`/docs/developer/integration/`):
-- `client-oauth-integration.md` - OAuth 2.0 client patterns with PKCE support
-- `client-websocket-integration-guide.md` - Comprehensive WebSocket collaborative editing
-
-**Migrated Documentation** (`/docs/migrated/developer/integration/`):
-- `README.md` - Integration patterns overview and quick start guide
+| Location | Description |
+|----------|-------------|
+| `/docs/developer/integration/client-oauth-integration.md` | OAuth 2.0 client patterns with PKCE support |
+| `/docs/developer/integration/client-websocket-integration-guide.md` | WebSocket collaborative editing guide |
+| `/docs/migrated/developer/integration/README.md` | Integration patterns overview and quick start |
 
 ## API Reference
 
-For complete API documentation:
+For complete API documentation, see the following resources:
 
-- **OpenAPI Spec**: `/docs/reference/apis/tmi-openapi.json`
-- **WebSocket Spec**: `/docs/reference/apis/tmi-asyncapi.yml`
-- **Server Endpoint**: `http://localhost:8080/` (server info and version)
+| Resource | Location |
+|----------|----------|
+| OpenAPI Spec | `/api-schema/tmi-openapi.json` |
+| WebSocket Spec | `/api-schema/tmi-asyncapi.yml` |
+| Server Endpoint | `http://localhost:8080/` (server info and version) |
+| REST API Reference | [[REST-API-Reference]] |
+| WebSocket API Reference | [[WebSocket-API-Reference]] |
+| API Specifications | [[API-Specifications]] |
 
 ## API v1.0.0 Migration Guide
 
 <!-- Migrated from: docs/developer/integration/openapi-v1-migration-guide.md on 2026-01-24 -->
 
-If you're migrating from a previous API version (v0.x) to v1.0.0, this section covers the key breaking changes and migration steps.
+If you are migrating from a previous API version (v0.x) to v1.0.0, this section covers the breaking changes and required migration steps.
 
 ### Breaking Changes Summary
 
@@ -1352,15 +1644,16 @@ If you're migrating from a previous API version (v0.x) to v1.0.0, this section c
 
 ### 1. Request Schema Changes
 
-**What Changed:** POST and PUT operations now use `Input` schemas that exclude server-generated fields.
+**What changed:** POST and PUT operations now use `Input` schemas that exclude server-generated fields.
 
-**Affected Resources:** Assets, Documents, Notes, Repositories
+**Affected resources:** Assets, Documents, Notes, Repositories
 
-**Migration:**
-- Remove `id` from POST requests (server-generated)
-- Remove `metadata` from POST requests (use metadata endpoints instead)
-- Remove `created_at` and `modified_at` from POST/PUT requests
-- Use `*Input` schemas for requests (`AssetInput`, `DocumentInput`, `NoteInput`, `RepositoryInput`)
+**Migration steps:**
+
+- Remove `id` from POST requests (now server-generated).
+- Remove `metadata` from POST requests (use the metadata endpoints instead).
+- Remove `created_at` and `modified_at` from POST/PUT requests.
+- Use the `*Input` schemas for requests (`AssetInput`, `DocumentInput`, `NoteInput`, `RepositoryInput`).
 
 **Example:**
 ```json
@@ -1383,9 +1676,9 @@ POST /threat_models/{id}/assets
 
 ### 2. Response Schema Changes
 
-**What Changed:** All resources now include `created_at` and `modified_at` timestamps in responses.
+**What changed:** All resources now include `created_at` and `modified_at` timestamps in responses.
 
-**Migration:** Update response type definitions to include timestamp fields:
+**Migration:** Update your response type definitions to include the new timestamp fields:
 
 ```typescript
 interface Asset {
@@ -1401,7 +1694,7 @@ interface Asset {
 
 ### 3. Batch to Bulk Endpoint Migration
 
-**What Changed:** Removed `/batch` endpoints for threats. Use `/bulk` endpoints instead.
+**What changed:** The `/batch` endpoints for threats have been removed. Use the `/bulk` endpoints instead.
 
 | Operation | Old (v0.x) | New (v1.0.0) |
 |-----------|----------|--------|
@@ -1412,9 +1705,9 @@ interface Asset {
 
 ### 4. List Response Changes
 
-**What Changed:** Note list endpoints now return summary schemas without the `content` field.
+**What changed:** Note list endpoints now return summary schemas without the `content` field.
 
-**Migration:** Fetch individual notes to get content:
+**Migration:** Fetch individual notes to retrieve content:
 
 ```javascript
 // List notes (summary only)
@@ -1441,11 +1734,11 @@ Content-Type: application/json-patch+json
 
 ### Code Generation
 
-If using code generation tools:
+If you use code generation tools, follow these steps:
 
-1. Download the new OpenAPI specification
-2. Regenerate client SDK using oapi-codegen, OpenAPI Generator, or Swagger Codegen
-3. Update code to use new `*Input` types for requests
+1. Download the new OpenAPI specification.
+2. Regenerate your client SDK using oapi-codegen, OpenAPI Generator, or Swagger Codegen.
+3. Update your code to use the new `*Input` types for requests.
 
 ```bash
 # Example with oapi-codegen
@@ -1457,34 +1750,43 @@ openapi-generator generate -i tmi-openapi-v1.json -g typescript-fetch -o ./src/c
 
 ### Additional Resources
 
-- [TMI API Clients](TMI-API-Clients) - Pre-built client libraries
-- [REST API Reference](REST-API-Reference) - Complete endpoint documentation
-- [API Specifications](API-Specifications) - OpenAPI and AsyncAPI specs
+- [[TMI-API-Clients]] -- Pre-built client libraries
+- [[REST-API-Reference]] -- Complete endpoint documentation
+- [[API-Specifications]] -- OpenAPI and AsyncAPI specs
 
 ## TypeScript Type Definitions
 
 <!-- Migrated from: docs/developer/integration/client-integration-guide.md on 2026-01-24 -->
 
-For TypeScript integration, here are the complete type definitions for collaboration sessions and WebSocket messages:
+The following TypeScript type definitions cover collaboration sessions and WebSocket messages. Use these as a reference when building a typed client.
 
 ### Collaboration Session Types
 
 ```typescript
 interface CollaborationSession {
-  session_id: string;
-  host: string;
+  session_id?: string;
+  host?: User;
   threat_model_id: string;
   threat_model_name: string;
   diagram_id: string;
   diagram_name: string;
-  participants: SessionParticipant[];
+  presenter?: User;
+  participants: Participant[];
   websocket_url: string;
 }
 
-interface SessionParticipant {
-  user_id: string;
-  joined_at: string; // ISO 8601 timestamp
+interface Participant {
+  user: User;
+  last_activity: string; // ISO 8601 timestamp
   permissions: 'reader' | 'writer' | 'owner';
+}
+
+interface User {
+  principal_type: string;
+  provider: string;
+  provider_id: string;
+  display_name?: string;
+  email?: string;
 }
 ```
 
@@ -1579,6 +1881,8 @@ interface TMICollaborativeClientConfig {
 
 ## Next Steps
 
-- [Testing](Testing.md) - Learn testing strategies
-- [Extending TMI](Extending-TMI.md) - Build addons and integrations
-- [Architecture and Design](Architecture-and-Design.md) - Understand the architecture
+- [[Testing]] -- Learn about testing strategies
+- [[Extending-TMI]] -- Build addons and integrations
+- [[Architecture-and-Design]] -- Understand the system architecture
+- [[Debugging-Guide]] -- Troubleshoot integration issues
+- [[Common-Issues]] -- Solutions to frequently encountered problems
