@@ -1,28 +1,32 @@
 # API Overview
 
-This page provides a high-level overview of TMI's API design philosophy, authentication methods, rate limiting, and versioning strategy.
+This page covers TMI's API design principles, authentication, rate limiting, versioning, and response conventions. After reading it, you will understand how to authenticate, structure requests, and handle responses across all TMI endpoints.
 
 ## API Design Philosophy
 
-TMI follows RESTful API principles with a focus on:
+TMI follows RESTful API principles organized around four priorities:
 
-**1. Resource-Oriented Design**:
-- Resources are nouns (threat_models, threats, diagrams)
+### Resource-Oriented Design
+
+- Resources are nouns (`threat_models`, `threats`, `diagrams`)
 - Standard HTTP methods (GET, POST, PUT, PATCH, DELETE)
 - Hierarchical resource relationships
 
-**2. Consistency**:
+### Consistency
+
 - Uniform response formats across endpoints
 - Consistent error handling
 - Standard HTTP status codes
 
-**3. Developer Experience**:
+### Developer Experience
+
 - Comprehensive OpenAPI specification
 - Auto-generated client SDKs
 - Clear error messages
 - Pagination for large datasets
 
-**4. Security First**:
+### Security First
+
 - OAuth 2.0 authentication
 - Role-based access control
 - HMAC signature verification for webhooks
@@ -30,7 +34,7 @@ TMI follows RESTful API principles with a focus on:
 
 ## URL Pattern Guidelines
 
-TMI uses five URL pattern categories. When adding a new API resource, apply these criteria in order:
+TMI organizes endpoints into five URL pattern categories. When you add a new API resource, apply these criteria in order:
 
 | Pattern | Authorization Model | Example | When to Use |
 |---------|-------------------|---------|-------------|
@@ -41,6 +45,7 @@ TMI uses five URL pattern categories. When adding a new API resource, apply thes
 | **Protocol** | Per RFC specification | `/oauth2/token`, `/.well-known/jwks.json` | Auth/identity endpoints defined by external standards |
 
 **Selection criteria (apply in order):**
+
 1. Auth/identity protocol endpoint? → **Protocol** (follow RFC for URL structure)
 2. Personal resource scoped to current user? → **User-scoped** under `/me/`
 3. Resource has a parent that controls access? → **Resource-hierarchical** (nest under parent)
@@ -63,229 +68,174 @@ TMI uses five URL pattern categories. When adding a new API resource, apply thes
 
 ## API Types
 
-TMI provides two primary API types:
+TMI exposes two API types:
 
 ### REST API
 
 Synchronous HTTP API for CRUD operations on resources.
 
-**Base URL**:
-- Development: `http://localhost:8080`
-- Production: `https://api.tmi.dev`
+| Property | Value |
+|----------|-------|
+| **Base URL (development)** | `http://localhost:8080` |
+| **Base URL (production)** | Determined by deployment configuration |
+| **Specification** | OpenAPI 3.0.3 |
+| **Path prefix** | None -- routes are served at the root (e.g., `/threat_models`, `/addons`) |
 
-**Specification**: OpenAPI 3.0.3
+**Key features:**
 
-**Key Features**:
 - Full CRUD operations on all resources
 - Advanced filtering and pagination
 - JSON Patch support for partial updates
 - Webhook subscriptions
 - Addon invocations
 
-**See**: [[REST-API-Reference]] for detailed endpoint documentation.
+See [[REST-API-Reference]] for detailed endpoint documentation.
 
 ### WebSocket API
 
 Real-time bidirectional communication for collaborative editing.
 
-**WebSocket URL**:
-- Development: `ws://localhost:8080/ws`
-- Production: `wss://api.tmi.dev/ws`
+| Property | Value |
+|----------|-------|
+| **Diagram collaboration** | `ws://localhost:8080/threat_models/{threat_model_id}/diagrams/{diagram_id}/ws` |
+| **Notifications** | `ws://localhost:8080/ws/notifications` |
+| **Specification** | AsyncAPI 3.0.0 |
 
-**Specification**: AsyncAPI 2.6.0
+In production, use `wss://` with the deployment hostname.
 
-**Key Features**:
+**Key features:**
+
 - Real-time diagram collaboration
 - Presence detection
 - Live cursor tracking
 - Conflict resolution
 - Edit locking
+- User notifications via dedicated WebSocket channel
 
-**See**: [[WebSocket-API-Reference]] for detailed protocol documentation.
+See [[WebSocket-API-Reference]] for detailed protocol documentation.
 
 ## Authentication
 
-### OAuth 2.0 Flow
+TMI uses OAuth 2.0 (or SAML 2.0) for authentication. All authentication flows result in a **JWT token** that the client uses for subsequent API requests. For detailed flow diagrams, token internals, browser security considerations, and WebSocket authentication, see [[Authentication]].
 
-TMI uses OAuth 2.0 authorization code flow with JWT tokens.
+### Two Authentication Models
 
-**Supported Providers**:
-- GitHub
-- Google
-- Microsoft (Azure AD)
-- SAML
-- Custom OAuth providers
+| Client type | Flow | Token delivery |
+|-------------|------|----------------|
+| **Browser applications** (TMI-UX) | OAuth 2.0 with PKCE | JWT issued in **HttpOnly cookies** -- the SPA never handles the token directly |
+| **Automation** (scripts, CI/CD, services) | Client Credentials Grant (CCG) | JWT returned in the response body, used as a **Bearer token** in subsequent requests |
 
-**Authentication Flow**:
+### Authenticating Automation Clients
 
-```
-1. Client → /auth/{provider}/login
-   ↓
-2. Redirect to OAuth provider
-   ↓
-3. User authenticates with provider
-   ↓
-4. Provider → /auth/{provider}/callback
-   ↓
-5. TMI validates and creates session
-   ↓
-6. Return JWT token to client
-```
-
-**Example**:
+For most developers integrating with the TMI API, **Client Credentials Grant** is the recommended approach. A user or administrator creates client credentials in TMI-UX (User Preferences > Client Credentials), then uses the `client_id` and `client_secret` to obtain tokens programmatically.
 
 ```bash
-# 1. Initiate OAuth flow
-curl http://localhost:8080/auth/github/login
-# Returns redirect URL to GitHub
+# Obtain an access token (assumes TMI_CLIENT_ID and TMI_CLIENT_SECRET are set)
+TOKEN=$(curl -s -X POST "$TMI_SERVER/oauth2/token" \
+  -d "grant_type=client_credentials&client_id=$TMI_CLIENT_ID&client_secret=$TMI_CLIENT_SECRET" \
+  | jq -r '.access_token')
 
-# 2. User authorizes on GitHub
-# GitHub redirects to: /auth/github/callback?code=...
-
-# 3. TMI exchanges code for token
-# Returns JWT token
+# Use the token for API requests
+curl -H "Authorization: Bearer $TOKEN" "$TMI_SERVER/threat_models"
 ```
 
-### JWT Tokens
+Access tokens expire after 1 hour by default. When the token expires, request a new one with the same client credentials -- CCG does not use refresh tokens.
 
-**Token Structure**:
-```json
-{
-  "sub": "user-uuid",
-  "email": "user@example.com",
-  "name": "User Name",
-  "groups": ["team-security", "team-engineering"],
-  "exp": 1642185600,
-  "iat": 1642099200
-}
-```
-
-**Token Claims**:
-- `sub`: User ID (UUID)
-- `email`: User email address
-- `name`: User display name
-- `groups`: User group memberships
-- `exp`: Expiration timestamp
-- `iat`: Issued at timestamp
-
-**Token Lifetime**: 24 hours (configurable)
-
-### Using Tokens
-
-Include JWT token in Authorization header:
-
-```http
-GET /api/v1/threat-models
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
-```
-
-**Token Refresh**:
-- Tokens expire after 24 hours
-- Re-authenticate when token expires
-- No refresh token flow (stateless design)
-
-### API Key Authentication
-
-**Not Currently Supported**
-
-TMI uses OAuth/JWT for all authentication. Long-lived API keys may be added in a future release.
-
-**Workaround**: Use service accounts with long-lived JWT tokens for automation.
+For the PKCE flow, token management, and complete authentication reference, see [[Authentication]].
 
 ## Rate Limiting
 
-TMI implements a comprehensive tiered rate limiting strategy to protect the API and ensure fair resource allocation.
-
-### Rate Limiting Strategy
-
-TMI uses a **four-tier rate limiting approach**:
+TMI uses a four-tier rate limiting strategy to protect the API and ensure fair resource allocation.
 
 1. **Public Discovery** (IP-based, 10 req/min) - Unauthenticated metadata endpoints
 2. **Auth Flows** (Multi-scope) - OAuth/SAML with session, IP, and user identifier tracking
-3. **Resource Operations** (User-based, 100 req/min, configurable) - Authenticated API endpoints
+3. **Resource Operations** (User-based, 1000 req/min default, configurable) - Authenticated API endpoints
 4. **Webhooks** (User-based, multiple limits, configurable) - Webhook subscriptions and events
+
+Note: The default of 1000 requests/minute for resource operations is set high for development. Production deployments should lower this via per-user quota management (`/admin/quotas/users`).
 
 ### Key Features
 
-- **Multi-scope limiting** prevents credential stuffing and DoS attacks on auth endpoints
-- **Per-user configurable quotas** support VIP users and integrations
-- **Database-backed quota storage** for webhook and resource operation limits
-- **Standard rate limit headers** (`X-RateLimit-Limit`, `X-RateLimit-Remaining`, `Retry-After`)
-- **Graceful degradation** when Redis is unavailable
+- **Multi-scope limiting** prevents credential stuffing and DoS attacks on auth endpoints.
+- **Per-user configurable quotas** support VIP users and integrations.
+- **Database-backed quota storage** for webhook and resource operation limits.
+- **Standard rate limit headers** (`X-RateLimit-Limit`, `X-RateLimit-Remaining`, `Retry-After`).
+- **Graceful degradation** when Redis is unavailable.
 
 ### Rate Limit Response
 
-When rate limited, the API returns 429 with retry information:
+When you exceed a rate limit, the API returns HTTP 429 with retry information:
 
 ```json
 {
-  "code": "rate_limit_exceeded",
-  "message": "Rate limit exceeded: 100 requests per minute. Retry after 45 seconds.",
-  "details": {
-    "limit": 100,
-    "window": "minute",
-    "retry_after": 45
-  }
+  "error": "rate_limit_exceeded",
+  "error_description": "Rate limit exceeded. Please retry after the specified time."
 }
 ```
 
-### Implementation Status
+The response includes the following headers:
 
-- ✅ Webhook rate limiting fully implemented (not yet integrated)
-- ❌ General API rate limiting specified but not implemented
-- ❌ Admin API for quota management planned
+| Header | Description |
+|--------|-------------|
+| `X-RateLimit-Limit` | Maximum requests allowed in the window |
+| `X-RateLimit-Remaining` | Requests remaining in the current window |
+| `X-RateLimit-Reset` | Unix timestamp when the window resets |
+| `Retry-After` | Seconds until the client should retry |
 
-**See**: [[API-Rate-Limiting]] for comprehensive rate limiting documentation including client integration examples, multi-scope enforcement details, and database schema.
+### Supported Rate Limiters
+
+The following rate limiters are available:
+
+- IP-based rate limiting for public endpoints (10 req/min)
+- Auth flow rate limiting (multi-scope)
+- User-based API rate limiting (default 1000 req/min, configurable per user)
+- Webhook rate limiting
+- Addon invocation rate limiting
+- Admin API for quota management (`/admin/quotas/users`, `/admin/quotas/webhooks`, `/admin/quotas/addons`)
+
+All rate limiters require Redis. If Redis is unavailable, rate limiting is disabled (fail-open).
+
+See [[API-Rate-Limiting]] for comprehensive documentation including client integration examples, multi-scope enforcement details, and database schema.
 
 ## Versioning
 
-### Current Version
+### Checking the Current Version
 
-**API Version**: 1.0.0
+The API version and server version are returned by the health endpoint, which does not require authentication:
 
-**Status**: Stable
+```bash
+curl http://localhost:8080/
+```
+
+The response includes `api.version` (from the OpenAPI specification) and `service.build` (the server build). See [Health Endpoints](#health-endpoints) for the full response format.
+
+The OpenAPI specification is available in the [TMI repository](https://github.com/ericfitz/tmi/blob/main/api-schema/tmi-openapi.json) and at the `/api-schema/tmi-openapi.json` endpoint on a running server.
 
 ### Versioning Strategy
 
-**URL-Based Versioning**: Versions included in URL path
+TMI does not use URL-based version prefixes; routes are served at the root path (e.g., `/threat_models`, not `/api/v1/threat_models`). The API version is defined in the OpenAPI specification.
 
-**Format**: `/api/v{major}`
-
-**Examples**:
-- `/api/v1/threat-models`
-- `/api/v2/threat-models` (future)
-
-**Version Support**:
-- Major versions supported for minimum 12 months after next major release
-- Breaking changes require major version increment
-- Deprecation warnings provided in advance
+- Breaking changes require a major version increment.
+- Deprecation warnings are provided in advance.
 
 ### Breaking vs Non-Breaking Changes
 
-**Non-Breaking Changes** (no version increment):
-- Adding new endpoints
-- Adding optional request parameters
-- Adding response fields
-- Adding new event types
-- Documentation improvements
-
-**Breaking Changes** (major version increment):
-- Removing endpoints
-- Removing request/response fields
-- Changing field types
-- Changing authentication methods
-- Modifying error response formats
+| Change Type | Version Impact | Examples |
+|-------------|----------------|----------|
+| **Non-breaking** | No version increment | Adding new endpoints, adding optional request parameters, adding response fields, adding new event types, documentation improvements |
+| **Breaking** | Major version increment | Removing endpoints, removing request/response fields, changing field types, changing authentication methods, modifying error response formats |
 
 ### Deprecation Policy
 
-When deprecating features:
+When deprecating features, TMI follows this process:
 
-1. **Announcement**: Minimum 3 months notice
-2. **Documentation**: Clear migration path provided
-3. **Headers**: `Deprecation` and `Sunset` headers on responses
-4. **Support**: Old version supported during transition
+1. **Announcement** -- Minimum 3 months notice.
+2. **Documentation** -- Clear migration path provided.
+3. **Headers** -- `Deprecation` and `Sunset` headers added to responses.
+4. **Support** -- Old version supported during the transition period.
 
-**Example Deprecation Header**:
+**Example deprecation headers:**
+
 ```http
 HTTP/1.1 200 OK
 Deprecation: true
@@ -297,7 +247,8 @@ Link: <https://api.tmi.dev/docs/migration-v2>; rel="deprecation"
 
 ### Success Responses
 
-**Single Resource**:
+**Single resource:**
+
 ```json
 {
   "id": "uuid",
@@ -306,10 +257,13 @@ Link: <https://api.tmi.dev/docs/migration-v2>; rel="deprecation"
 }
 ```
 
-**Resource List**:
+**Resource list:**
+
+List responses use a resource-specific key (e.g., `threat_models`, `threats`, `assets`, `diagrams`) rather than a generic `items` key.
+
 ```json
 {
-  "items": [
+  "threat_models": [
     {"id": "uuid-1", "name": "Item 1"},
     {"id": "uuid-2", "name": "Item 2"}
   ],
@@ -319,10 +273,11 @@ Link: <https://api.tmi.dev/docs/migration-v2>; rel="deprecation"
 }
 ```
 
-**Empty List**:
+**Empty list:**
+
 ```json
 {
-  "items": [],
+  "threat_models": [],
   "total": 0,
   "limit": 20,
   "offset": 0
@@ -331,40 +286,53 @@ Link: <https://api.tmi.dev/docs/migration-v2>; rel="deprecation"
 
 ### Error Responses
 
-**Standard Error Format**:
+**Standard error format** (per OpenAPI specification):
+
 ```json
 {
   "error": "error_code",
-  "message": "Human-readable error message",
+  "error_description": "Human-readable error description",
+  "error_uri": "https://docs.example.com/errors/error_code",
   "details": {
-    "field": "Additional context"
+    "code": "MACHINE_READABLE_CODE",
+    "context": { "field": "value" },
+    "suggestion": "Human-readable suggestion for resolving the error"
   }
 }
 ```
 
-**Common Error Codes**:
+Required fields are `error` and `error_description`. The `error_uri` and `details` fields are optional.
 
-**4xx Client Errors**:
-- `400 Bad Request`: Invalid request format or parameters
-- `401 Unauthorized`: Missing or invalid authentication token
-- `403 Forbidden`: Insufficient permissions
-- `404 Not Found`: Resource does not exist
-- `409 Conflict`: Resource conflict (e.g., duplicate)
-- `422 Unprocessable Entity`: Validation failed
-- `429 Too Many Requests`: Rate limit exceeded
+**Common HTTP status codes:**
 
-**5xx Server Errors**:
-- `500 Internal Server Error`: Unexpected server error
-- `503 Service Unavailable`: Service temporarily unavailable
+| Status | Meaning |
+|--------|---------|
+| `400 Bad Request` | Invalid request format or parameters |
+| `401 Unauthorized` | Missing or invalid authentication token |
+| `403 Forbidden` | Insufficient permissions |
+| `404 Not Found` | Resource does not exist |
+| `405 Method Not Allowed` | HTTP method not supported for the endpoint |
+| `406 Not Acceptable` | Requested content type not supported |
+| `409 Conflict` | Resource conflict (e.g., duplicate) |
+| `415 Unsupported Media Type` | Request Content-Type not supported |
+| `422 Unprocessable Entity` | Validation failed |
+| `429 Too Many Requests` | Rate limit exceeded |
+| `500 Internal Server Error` | Unexpected server error |
+| `503 Service Unavailable` | Service temporarily unavailable |
 
-**Example Validation Error**:
+**Example validation error:**
+
 ```json
 {
-  "error": "validation_failed",
-  "message": "Request validation failed",
+  "error": "invalid_request",
+  "error_description": "Request validation failed",
   "details": {
-    "name": "Name is required",
-    "description": "Description must be at least 10 characters"
+    "code": "VALIDATION_ERROR",
+    "context": {
+      "name": "Name is required",
+      "description": "Description must be at least 10 characters"
+    },
+    "suggestion": "Check required fields and field length constraints"
   }
 }
 ```
@@ -373,19 +341,24 @@ Link: <https://api.tmi.dev/docs/migration-v2>; rel="deprecation"
 
 ### Query Parameters
 
-**Standard Parameters**:
-- `limit`: Number of items to return (default: 50, max: 500)
-- `offset`: Number of items to skip (default: 0)
+| Parameter | Type | Default | Max | Description |
+|-----------|------|---------|-----|-------------|
+| `limit` | `integer` | 20 | 100 | Number of items to return |
+| `offset` | `integer` | 0 | -- | Number of items to skip |
 
-**Example**:
+Some endpoints (e.g., admin user listing, audit trails) use a secondary pagination scheme with a default limit of 50 and a max of 1000.
+
+**Example:**
+
 ```bash
-GET /api/v1/threat-models?limit=20&offset=40
+GET /threat_models?limit=20&offset=40
 ```
 
-**Response**:
+**Response:**
+
 ```json
 {
-  "items": [...],
+  "threat_models": [...],
   "total": 150,
   "limit": 20,
   "offset": 40
@@ -394,85 +367,85 @@ GET /api/v1/threat-models?limit=20&offset=40
 
 ### Pagination Best Practices
 
-1. **Use reasonable page sizes**: 20-50 items per page
-2. **Cache responses**: Reduce API calls
-3. **Handle empty results**: Check `total` before iterating
-4. **Implement cursor-based pagination**: For real-time data (future feature)
+1. **Use reasonable page sizes** -- 20 to 50 items per page.
+2. **Cache responses** -- Reduce redundant API calls.
+3. **Handle empty results** -- Check `total` before iterating.
+4. **Plan for cursor-based pagination** -- This is a planned future feature for real-time data.
 
 ## Filtering and Sorting
 
 ### Filtering
 
-**Query Parameters**: Filter results by field values
+You can filter results by passing field values as query parameters.
 
-**Example**:
+**Example:**
+
 ```bash
 # Filter by owner
-GET /api/v1/threat-models?owner=user@example.com
+GET /threat_models?owner=user@example.com
 
-# Filter by date range
-GET /api/v1/threat-models?created_after=2025-01-01
+# Filter by name
+GET /threat_models?name=payment
 
 # Multiple filters
-GET /api/v1/threat-models?owner=user@example.com&created_after=2025-01-01
+GET /threat_models?owner=user@example.com&name=payment
 ```
 
 ### Sorting
 
-**Query Parameter**: `sort`
+Use the `sort` query parameter with the format `field:direction`, where direction is `asc` or `desc`. The default sort order is `created_at:desc`.
 
-**Format**: `field` or `-field` (descending)
+Some admin endpoints use separate `sort_by` and `sort_order` parameters instead.
 
-**Example**:
+**Example:**
+
 ```bash
 # Sort by name ascending
-GET /api/v1/threat-models?sort=name
+GET /threat_models?sort=name:asc
 
-# Sort by created date descending
-GET /api/v1/threat-models?sort=-created_at
+# Sort by created date descending (default)
+GET /threat_models?sort=created_at:desc
 
-# Multiple sort fields
-GET /api/v1/threat-models?sort=-created_at,name
+# Sort threats by severity descending
+GET /threat_models/{id}/threats?sort=severity:desc
 ```
 
 ## Content Negotiation
 
 ### Request Headers
 
-**Content-Type**: `application/json` (required for POST/PUT/PATCH)
-
-**Accept**: `application/json` (default)
-
-**Accept-Encoding**: `gzip, deflate` (compression supported)
+| Header | Value | Notes |
+|--------|-------|-------|
+| `Content-Type` | `application/json` | Required for POST, PUT, and PATCH requests |
+| `Accept` | `application/json` | Default |
+| `Accept-Encoding` | `gzip, deflate` | Compression supported |
 
 ### Response Headers
 
-**Content-Type**: `application/json` (all responses)
-
-**Content-Encoding**: `gzip` (if compression enabled)
-
-**ETag**: Entity tag for caching
-
-**Cache-Control**: Cache directives
+| Header | Value | Notes |
+|--------|-------|-------|
+| `Content-Type` | `application/json` | All responses |
+| `Content-Encoding` | `gzip` | If compression is enabled |
+| `ETag` | Entity tag | For caching |
+| `Cache-Control` | Cache directives | Standard HTTP caching |
 
 ## CORS
 
-### Cross-Origin Requests
+CORS is enabled for browser-based clients. You configure allowed origins via the `TMI_CORS_ALLOWED_ORIGINS` environment variable.
 
-**Status**: CORS enabled for browser-based clients
+| Setting | Value |
+|---------|-------|
+| **Allowed Methods** | GET, POST, PUT, PATCH, DELETE, OPTIONS |
+| **Allowed Headers** | Content-Type, Content-Length, Accept-Encoding, Authorization, Accept, Origin, Cache-Control, Pragma, X-Requested-With |
+| **Credentials** | Supported (cookies, authorization headers) |
 
-**Allowed Origins**: Configurable via `CORS_ORIGINS` environment variable
+**Example configuration:**
 
-**Allowed Methods**: GET, POST, PUT, PATCH, DELETE, OPTIONS
-
-**Allowed Headers**: Authorization, Content-Type, X-Request-ID
-
-**Credentials**: Supported (cookies, authorization headers)
-
-**Example Configuration**:
 ```bash
-export CORS_ORIGINS="https://app.example.com,https://dashboard.example.com"
+export TMI_CORS_ALLOWED_ORIGINS="https://app.example.com,https://dashboard.example.com"
 ```
+
+In development mode (`TMI_IS_DEV=true`), any origin is reflected back (permissive but not wildcard). In production, only configured origins are allowed. Wildcard (`*`) is not permitted because credentials are supported.
 
 ## SDKs and Client Libraries
 
@@ -480,28 +453,31 @@ export CORS_ORIGINS="https://app.example.com,https://dashboard.example.com"
 
 Auto-generated from OpenAPI specification:
 
-**Languages**:
-- Go: [go-client-generated](https://github.com/ericfitz/tmi/tree/master/docs/reference/apis/sdks-generated/go-client-generated)
-- Java: [java-client-generated](https://github.com/ericfitz/tmi/tree/master/docs/reference/apis/sdks-generated/java-client-generated)
-- JavaScript: [javascript-client-generated](https://github.com/ericfitz/tmi/tree/master/docs/reference/apis/sdks-generated/javascript-client-generated)
-- Python: [python-client-generated](https://github.com/ericfitz/tmi/tree/master/docs/reference/apis/sdks-generated/python-client-generated)
+| Language | Source |
+|----------|--------|
+| Go | [go-client-generated](https://github.com/ericfitz/tmi/tree/master/docs/reference/apis/sdks-generated/go-client-generated) |
+| Java | [java-client-generated](https://github.com/ericfitz/tmi/tree/master/docs/reference/apis/sdks-generated/java-client-generated) |
+| JavaScript | [javascript-client-generated](https://github.com/ericfitz/tmi/tree/master/docs/reference/apis/sdks-generated/javascript-client-generated) |
+| Python | [python-client-generated](https://github.com/ericfitz/tmi/tree/master/docs/reference/apis/sdks-generated/python-client-generated) |
 
-**Features**:
+All generated SDKs include:
+
 - Type-safe models
 - Authentication helpers
 - Error handling
 - Async/await support (where applicable)
 
-### SDK Example
+### SDK Example (Python)
 
-**Python**:
 ```python
+import os
 from tmi_client import TMIClient
 
-# Initialize client
+# Initialize client with client credentials
 client = TMIClient(
     base_url='https://api.tmi.dev',
-    token='your-jwt-token'
+    client_id=os.environ['TMI_CLIENT_ID'],
+    client_secret=os.environ['TMI_CLIENT_SECRET'],
 )
 
 # Get threat models
@@ -518,47 +494,74 @@ new_tm = client.threat_models.create({
 
 ### API Testing Tools
 
-**Recommended**:
-- Postman: Import OpenAPI spec
-- Insomnia: REST client with GraphQL support
-- curl: Command-line testing
-- HTTPie: User-friendly curl alternative
+| Tool | Notes |
+|------|-------|
+| Postman | Import the OpenAPI spec directly |
+| Insomnia | REST client with GraphQL support |
+| curl | Command-line testing |
+| HTTPie | User-friendly curl alternative |
 
 ### Debug Headers
 
-**X-Request-ID**: Trace requests through system
+Each request is automatically assigned a `request_id` for tracing through the system. This ID appears in structured log output.
 
-**Example**:
+**Example:**
+
 ```bash
-curl -H "X-Request-ID: custom-trace-123" \
-     -H "Authorization: Bearer $TOKEN" \
-     https://api.tmi.dev/api/v1/threat-models
+# Obtain a token via client credentials
+TOKEN=$(curl -s -X POST http://localhost:8080/oauth2/token \
+  -d "grant_type=client_credentials&client_id=$TMI_CLIENT_ID&client_secret=$TMI_CLIENT_SECRET" \
+  | jq -r '.access_token')
+
+curl -H "Authorization: Bearer $TOKEN" \
+     http://localhost:8080/threat_models
 ```
 
-Check server logs for `request_id=custom-trace-123`
+Check server logs for `INCOMING_REQUEST [request-id]` entries.
 
 ### Health Endpoints
 
-**Health Check**:
+**Server info and health check:**
+
 ```bash
-GET /health
+GET /
 ```
 
-**Response**:
+This endpoint returns service information and health status. The response includes health details only when the status is degraded.
+
+**Response (healthy):**
+
 ```json
 {
-  "status": "healthy",
-  "version": "1.0.0",
-  "timestamp": "2025-01-15T10:00:00Z"
+  "status": { "code": "ok", "time": "2025-01-15T10:00:00Z" },
+  "service": { "name": "TMI", "build": "<server-version>" },
+  "api": { "version": "<api-version>", "specification": "https://github.com/ericfitz/tmi/blob/main/api-schema/tmi-openapi.json" }
 }
 ```
 
-**Readiness Check**:
-```bash
-GET /ready
+**Response (degraded):**
+
+```json
+{
+  "status": { "code": "degraded", "time": "2025-01-15T10:00:00Z" },
+  "service": { "name": "TMI", "build": "<server-version>" },
+  "api": { "version": "<api-version>", "specification": "..." },
+  "health": {
+    "database": { "status": "healthy", "latency_ms": 2 },
+    "redis": { "status": "unhealthy", "latency_ms": 0, "message": "connection refused" }
+  }
+}
 ```
 
-Checks database and Redis connectivity.
+The health check verifies database and Redis connectivity. It returns HTML when `Accept: text/html` is sent (for browser access).
+
+**Additional info endpoint:**
+
+```bash
+GET /api/server-info
+```
+
+This endpoint returns server-specific information including WebSocket capabilities.
 
 ## Best Practices
 
@@ -589,9 +592,12 @@ Checks database and Redis connectivity.
 
 ## Related Documentation
 
-- [[REST-API-Reference]] - Detailed endpoint documentation
-- [[WebSocket-API-Reference]] - WebSocket protocol details
-- [[API-Workflows]] - Common API usage patterns
-- [[API-Integration]] - Integration guide
-- [[API-Specifications]] - OpenAPI and AsyncAPI specs
-- [[Setting-Up-Authentication]] - OAuth configuration
+- [[REST-API-Reference]] -- Detailed endpoint documentation
+- [[WebSocket-API-Reference]] -- WebSocket protocol details
+- [[API-Rate-Limiting]] -- Rate limiting details and client integration
+- [[API-Workflows]] -- Common API usage patterns
+- [[API-Integration]] -- Integration guide
+- [[API-Specifications]] -- OpenAPI and AsyncAPI specs
+- [[Authentication]] -- Authentication flows, JWT tokens, and browser security
+- [[Setting-Up-Authentication]] -- OAuth provider configuration
+- [[Configuration-Reference]] -- Environment variables and server configuration
