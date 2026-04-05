@@ -2,15 +2,11 @@
 
 <!-- Migrated from: docs/reference/apis/rate-limiting-specification.md on 2025-01-24 -->
 
-**Version:** 2.0.0
-**Last Updated:** 2025-01-24
-**Status:** Fully Implemented
-
 ## Overview
 
 The TMI API implements rate limiting to protect against abuse, ensure fair resource allocation, and maintain service availability. Rate limits are applied at multiple scopes depending on the endpoint category and authentication status.
 
-This document provides comprehensive details about the rate limiting strategy documented in the OpenAPI specification via `x-rate-limit` extensions.
+This page provides details about the rate limiting strategy documented in the OpenAPI specification via `x-rate-limit` extensions.
 
 ## Table of Contents
 
@@ -21,22 +17,22 @@ This document provides comprehensive details about the rate limiting strategy do
 5. [Quota Caching](#quota-caching)
 6. [Rate Limit Headers](#rate-limit-headers)
 7. [Client Integration](#client-integration)
-8. [Database Schema](#database-schema)
-9. [Implementation Notes](#implementation-notes)
+8. [Implementation Notes](#implementation-notes)
 
 ---
 
 ## Rate Limiting Strategy
 
-TMI uses a **tiered rate limiting approach** with five distinct tiers:
+TMI uses a **tiered rate limiting approach** with six distinct tiers:
 
 | Tier | Name | Scope | Configurable | Endpoint Count |
 |------|------|-------|--------------|----------------|
-| 1 | Public Discovery | IP | No | 5 |
+| 1 | Public Discovery | IP | No | 4 |
 | 2 | Auth Flows | Multi-scope | No | 9 |
 | 3 | Resource Operations | User | Yes | 112 |
 | 4 | Webhooks | User | Yes | 7 |
-| 5 | Addon Invocations | User | Yes (DB) | 3 |
+| 5 | Addon Invocations | User | Yes | 3 |
+| 6 | Timmy AI Chat | Multi-scope | Yes | 6 |
 
 ### Design Principles
 
@@ -55,11 +51,12 @@ TMI uses a **tiered rate limiting approach** with five distinct tiers:
 **Applies to:** Unauthenticated endpoints that provide API metadata and discovery information.
 
 **Endpoints:**
-- `GET /` - API information
 - `GET /.well-known/openid-configuration` - OpenID configuration
 - `GET /.well-known/oauth-authorization-server` - OAuth metadata
 - `GET /.well-known/jwks.json` - JSON Web Key Set
 - `GET /.well-known/oauth-protected-resource` - Protected resource metadata
+
+> **Note:** `GET /` (API information / health check) is intentionally excluded from IP-based rate limiting because it is hit by ALB health checks, kubelet probes, and frontend status polls, which cause spurious 429s in cloud deployments.
 
 **Rate Limit Configuration:**
 ```yaml
@@ -122,9 +119,10 @@ Auth flow endpoints use **three concurrent rate limit scopes**:
    - Tracked via OAuth `state` parameter or SAML request ID
    - Protects against misconfigured clients or tight retry loops
 
-2. **IP Scope** (100 requests/minute)
+2. **IP Scope** (100 requests/minute; 20/minute for token endpoint)
    - Prevents DoS from single IP address
-   - High limit allows large organizations (corporate NAT, universities)
+   - High limit (100/min) allows large organizations (corporate NAT, universities)
+   - Token endpoint (`/oauth2/token`) uses a stricter limit of 20/min to mitigate authorization code brute force
    - Addresses shared IP concern for multi-user applications
 
 3. **User Identifier Scope** (10 attempts/hour)
@@ -175,15 +173,7 @@ limits:
 **User-Based Tracking:**
 - Rate limit applied per JWT subject (user ID)
 - Default: 1000 requests/minute per user
-- **Configurable:** Operators can customize limits per user via database
-
-**Quota Source:**
-- Table: `user_api_quotas`
-- Schema includes:
-  - `user_internal_uuid` (UUID, primary key, foreign key to users)
-  - `max_requests_per_minute` (INT, default 100 in DB, 1000 in code)
-  - `max_requests_per_hour` (INT, default NULL)
-  - `created_at`, `modified_at` (timestamps)
+- **Configurable:** Administrators can customize limits per user via the admin API (see [Configurable Quotas](#configurable-quotas))
 
 **Rationale:**
 - 1000 req/min supports interactive UI usage and reasonable automation
@@ -247,14 +237,6 @@ Webhook endpoints enforce **four distinct limits**:
    - Static limit on number of active subscriptions per user
    - Prevents resource exhaustion
 
-**Existing Implementation:**
-
-Webhook rate limiting is **fully implemented**:
-- Database table: `webhook_quotas` (see `docs/reference/legacy-migrations/002_business_domain.up.sql`)
-- Rate limiter: `api/webhook_rate_limiter.go`
-- Storage: Redis sorted sets for sliding window algorithm
-- Tests: `api/webhook_rate_limiter_test.go`
-
 **Rationale:**
 - Multiple limits provide granular control over webhook usage
 - Database-backed quotas proven effective in implementation
@@ -300,33 +282,83 @@ tracking_method: Sliding window with Redis sorted sets
    - Prevents addon abuse and resource exhaustion
    - Old entries automatically cleaned up
 
-**Database Schema:**
-
-Table: `addon_invocation_quotas`
-
-```sql
-CREATE TABLE IF NOT EXISTS addon_invocation_quotas (
-    owner_internal_uuid UUID PRIMARY KEY,
-    max_active_invocations INT NOT NULL DEFAULT 1,
-    max_invocations_per_hour INT NOT NULL DEFAULT 10,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    modified_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (owner_internal_uuid) REFERENCES users(internal_uuid) ON DELETE CASCADE
-);
-```
-
-**Implementation Status:**
-- Database table created
-- `GlobalAddonInvocationQuotaStore` initialized
-- `GlobalAddonRateLimiter` created and integrated
-- Rate limiting enforced in addon invocation handlers
-- Admin API endpoints for managing quotas implemented
-
 **Rationale:**
 - Addons execute custom code and consume significant resources
-- Single concurrent invocation prevents resource exhaustion
+- Concurrent invocation limit (default 3) prevents resource exhaustion
 - Hourly limit prevents abuse while allowing reasonable automation
 - Database-backed quotas allow per-user customization for power users
+
+---
+
+### Tier 6: Timmy AI Chat
+
+**Applies to:** Timmy conversational AI assistant endpoints. Timmy allows users to chat with an LLM about their threat models. For details on the Timmy feature, see [[Timmy-AI-Assistant]].
+
+**Endpoints:**
+- `/threat_models/{id}/timmy/sessions` (GET, POST)
+- `/threat_models/{id}/timmy/sessions/{session_id}` (GET, DELETE)
+- `/threat_models/{id}/timmy/sessions/{session_id}/messages` (GET, POST)
+
+**Rate Limit Configuration:**
+```yaml
+strategy: multi-scope
+tier: timmy-chat
+scopes:
+  - name: user_messages
+    limits:
+      - type: messages_per_hour
+        default: 60
+        configurable: true
+        tracking_method: Per authenticated user
+  - name: threat_model_sessions
+    limits:
+      - type: active_sessions
+        default: 50
+        configurable: true
+        tracking_method: Per threat model (across all users)
+  - name: server_llm
+    limits:
+      - type: concurrent_requests
+        default: 10
+        configurable: true
+        tracking_method: Server-wide semaphore
+```
+
+**Multi-Scope Enforcement:**
+
+Timmy uses **three concurrent rate limit scopes** to balance user experience, per-model resource allocation, and server-wide LLM capacity:
+
+1. **User Message Scope** (60 messages/hour per user)
+   - Prevents individual users from monopolizing LLM capacity
+   - Sliding window counter per user
+   - Returns `429` with `Retry-After` header when exceeded
+   - Configurable via `timmy.max_messages_per_user_per_hour`
+
+2. **Threat Model Session Scope** (50 active sessions per threat model)
+   - Prevents a single threat model from accumulating excessive active sessions
+   - Checked on session creation only
+   - Returns `429` when exceeded
+   - Configurable via `timmy.max_sessions_per_threat_model`
+
+3. **Server-Wide LLM Scope** (10 concurrent LLM requests)
+   - Prevents server overload from too many simultaneous LLM calls
+   - Implemented as a semaphore -- requests queue briefly before rejection
+   - Returns `503 Service Unavailable` with `Retry-After` when no slots are available
+   - Configurable via `timmy.max_concurrent_llm_requests`
+
+**Usage Tracking:**
+
+Every LLM interaction is recorded to the `timmy_usage` table, tracking prompt tokens, completion tokens, and embedding tokens. Administrators can query usage via admin endpoints with filters for user, threat model, and date range.
+
+**Graceful Degradation:**
+
+Rate limit state is tracked in Redis when available for multi-instance consistency, falling back to in-memory counters for single-instance deployments.
+
+**Rationale:**
+- LLM calls are expensive -- concurrent and per-user limits prevent runaway costs
+- Per-threat-model session limits prevent resource exhaustion from inactive sessions
+- Server-wide LLM concurrency limit protects backend LLM provider capacity
+- Usage tracking enables cost monitoring and per-user accountability
 
 ---
 
@@ -376,23 +408,49 @@ For each request to an auth flow endpoint:
 
 ### Redis Key Patterns
 
+**Auth flow scopes:**
 ```
-# Session scope
-ratelimit:session:{state_or_request_id}:minute
+# Session scope (5 requests/minute)
+auth:ratelimit:session:60s:{state_or_request_id}
 
-# IP scope
-ratelimit:ip:{ip_address}:minute
+# IP scope (100 or 20 requests/minute)
+auth:ratelimit:ip:60s:{ip_address}
 
-# User identifier scope
-ratelimit:user:{normalized_email}:hour
+# User identifier scope (10 attempts/hour)
+auth:ratelimit:user:3600s:{normalized_email}
+```
+
+**API rate limiting (Tier 3):**
+```
+# Per-minute limit
+api:ratelimit:minute:{user_id}
+
+# Per-hour limit (if configured)
+api:ratelimit:hour:{user_id}
+```
+
+**IP rate limiting (Tier 1):**
+```
+ip:ratelimit:60s:{ip_address}
+```
+
+**Webhook rate limiting (Tier 4):**
+```
+webhook:ratelimit:sub:minute:{owner_id}
+webhook:ratelimit:sub:day:{owner_id}
+webhook:ratelimit:events:minute:{owner_id}
+```
+
+**Addon rate limiting (Tier 5):**
+```
+addon:ratelimit:hour:{user_id}
 ```
 
 ### Graceful Degradation
 
 If Redis is unavailable:
-- **Session and user limits**: Disabled (logs warning)
-- **IP limit**: Falls back to in-memory tracking (loses distributed state)
-- **Service continues**: Rate limiting disabled to maintain availability
+- **All rate limit scopes**: Disabled (logs warning, allows requests through)
+- **Service continues**: Rate limiting disabled to maintain availability (fail-open behavior)
 
 ---
 
@@ -400,7 +458,7 @@ If Redis is unavailable:
 
 ### Overview
 
-Tiers 3 (Resource Operations), 4 (Webhooks), and 5 (Addon Invocations) support **per-user configurable quotas** stored in PostgreSQL. This allows operators to:
+Tiers 3 (Resource Operations), 4 (Webhooks), 5 (Addon Invocations), and 6 (Timmy) support **per-user configurable quotas**. This allows operators to:
 - Increase limits for VIP users or integrations
 - Implement tiered subscription plans
 - Grant higher quotas to CI/CD systems
@@ -505,78 +563,14 @@ curl -X PUT \
 
 ## Quota Caching
 
-### Overview
-
 To avoid database queries on every API request, TMI implements an in-memory quota cache with automatic expiration and invalidation.
 
-### Cache Implementation
+**Behavior:**
+- **Cache TTL:** 60 seconds -- quotas are fetched from the database at most once per minute per user
+- **Automatic invalidation:** When an administrator updates or deletes a quota via the admin API, the cache entry for that user is invalidated immediately
+- **Performance:** Cache hits add ~0.1ms latency vs ~5-10ms for database queries, resulting in 99%+ reduction in database load for quota checks
 
-**Global Instance:** `GlobalQuotaCache` (initialized in `main.go`)
-
-**Configuration:**
-- **TTL:** 60 seconds (configurable)
-- **Storage:** In-memory maps with read-write mutex
-- **Cleanup:** Automatic background goroutine removes expired entries
-
-**Cached Data:**
-- User API quotas (`map[string]*cachedUserAPIQuota`)
-- Webhook quotas (`map[string]*cachedWebhookQuota`)
-
-### Cache Behavior
-
-**On Cache Miss:**
-1. Fetch quota from database via store interface
-2. Store in cache with expiration timestamp (now + TTL)
-3. Return quota to caller
-
-**On Cache Hit:**
-1. Check if entry is expired (`time.Now().Before(expiresAt)`)
-2. If not expired: Return cached quota
-3. If expired: Fetch from database and update cache
-
-### Cache Invalidation
-
-**Per-User Invalidation (Primary):**
-```go
-GlobalQuotaCache.InvalidateUserAPIQuota(userID)  // Removes specific user's API quota
-GlobalQuotaCache.InvalidateWebhookQuota(userID)  // Removes specific user's webhook quota
-```
-
-**Automatic Invalidation:**
-- Called automatically when admin updates user quota via PUT endpoint
-- Called automatically when admin deletes user quota via DELETE endpoint
-- Ensures quota changes take effect immediately (within cache check)
-
-**Global Invalidation (Available but not exposed):**
-```go
-GlobalQuotaCache.InvalidateAll()  // Clears all cached quotas
-```
-
-### Performance Impact
-
-**Without Caching:**
-- Database query on every API request
-- ~5-10ms latency per request
-- Increased database load
-
-**With Caching:**
-- Database query only on cache miss (every 60 seconds per user)
-- ~0.1ms latency for cache hits
-- 99%+ reduction in database queries
-
-**Trade-off:**
-- Quota changes take up to 60 seconds to propagate (or immediate with invalidation)
-- Small memory overhead (negligible for typical user counts)
-
-### Implementation Details
-
-**Location:** `api/quota_cache.go`
-
-**Key Features:**
-- Thread-safe with `sync.RWMutex`
-- Automatic cleanup goroutine prevents memory leaks
-- Graceful shutdown via `Stop()` method
-- Falls back to database on cache failure
+**Trade-off:** Quota changes propagate within 60 seconds under normal operation, or immediately when changed via the admin API (which triggers cache invalidation)
 
 ---
 
@@ -604,13 +598,8 @@ X-RateLimit-Reset: 1732233600
 Retry-After: 45
 
 {
-  "code": "rate_limit_exceeded",
-  "message": "Rate limit exceeded: 100 requests per minute. Retry after 45 seconds.",
-  "details": {
-    "limit": 100,
-    "window": "minute",
-    "retry_after": 45
-  }
+  "error": "rate_limit_exceeded",
+  "error_description": "Rate limit exceeded. Please retry after the specified time."
 }
 ```
 
@@ -627,14 +616,8 @@ Retry-After: 30
 X-RateLimit-Scope: session
 
 {
-  "code": "rate_limit_exceeded",
-  "message": "Rate limit exceeded: 5 requests per minute per session. Retry after 30 seconds.",
-  "details": {
-    "limit": 5,
-    "scope": "session",
-    "window": "minute",
-    "retry_after": 30
-  }
+  "error": "rate_limit_exceeded",
+  "error_description": "Auth flow rate limit exceeded (session scope). Please retry after the specified time."
 }
 ```
 
@@ -750,95 +733,16 @@ async function makeRequestWithRetry(
 
 ---
 
-## Database Schema
-
-### Existing Tables
-
-#### webhook_quotas
-
-See `docs/reference/legacy-migrations/002_business_domain.up.sql` for complete schema.
-
-**Purpose:** Store per-user webhook rate limits and subscription quotas.
-
-**Key Fields:**
-- `owner_id` - User UUID (primary key)
-- `max_subscriptions` - Maximum active subscriptions (default: 10)
-- `max_events_per_minute` - Event publication rate (default: 12)
-- `max_subscription_requests_per_minute` - API request rate (default: 10)
-- `max_subscription_requests_per_day` - Daily API quota (default: 20)
-
-#### user_api_quotas
-
-**Purpose:** Store per-user API rate limits for resource operations.
-
-**Status:** Fully implemented (table exists in database)
-
-**Schema:**
-```sql
-CREATE TABLE IF NOT EXISTS user_api_quotas (
-    user_internal_uuid UUID PRIMARY KEY,
-    max_requests_per_minute INT NOT NULL DEFAULT 100,
-    max_requests_per_hour INT DEFAULT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    modified_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_internal_uuid) REFERENCES users(internal_uuid) ON DELETE CASCADE
-);
-```
-
-#### addon_invocation_quotas
-
-**Purpose:** Store per-user addon invocation rate limits.
-
-**Status:** Fully implemented (table exists in database)
-
-**Schema:**
-```sql
-CREATE TABLE IF NOT EXISTS addon_invocation_quotas (
-    owner_internal_uuid UUID PRIMARY KEY,
-    max_active_invocations INT NOT NULL DEFAULT 1,
-    max_invocations_per_hour INT NOT NULL DEFAULT 10,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    modified_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (owner_internal_uuid) REFERENCES users(internal_uuid) ON DELETE CASCADE
-);
-```
-
----
-
 ## Implementation Notes
-
-### Current Status
-
-**Fully Implemented:**
-- OpenAPI specification with `x-rate-limit` extensions
-- 429 response component with proper headers
-- API rate limiter (Redis-based sliding window)
-- Webhook rate limiter (Redis-based sliding window)
-- Addon invocation rate limiter (active + hourly limits)
-- `user_api_quotas` database table and store
-- `webhook_quotas` database table and store
-- `addon_invocation_quotas` database table and store
-- Quota caching system with 60s TTL
-- Cache invalidation on quota updates
-- Rate limiting middleware (`RateLimitMiddleware`)
-- Middleware registered in router (main.go)
-- Admin API for user API quota management
-- Admin API for webhook quota management
-- Admin API for addon invocation quota management
-- Rate limit headers (X-RateLimit-*)
-- Comprehensive test coverage for rate limiting
-
-**Partially Implemented:**
-- Multi-scope rate limiter for auth flows (code exists, basic integration)
-- IP-based rate limiting for public endpoints (code exists)
 
 ### Middleware Integration
 
 **Rate Limit Middleware** (`api/rate_limit_middleware.go`):
 - Registered globally in router: `r.Use(api.RateLimitMiddleware(apiServer))`
 - Applied to all authenticated endpoints
-- Skips public discovery endpoints (`/`, `/.well-known/*`)
+- Skips public discovery endpoints (`/.well-known/*`)
 - Skips auth flow endpoints (OAuth, SAML)
+- Skips unauthenticated requests with no `user_id` in context (e.g., `GET /` health check)
 - Extracts user ID from JWT context
 - Checks per-minute and per-hour limits
 - Returns HTTP 429 with retry-after on limit exceeded
@@ -850,25 +754,27 @@ CREATE TABLE IF NOT EXISTS addon_invocation_quotas (
 - Protects public endpoints from IP-based abuse
 - 10 requests/minute per IP address
 - Uses Redis sorted sets for distributed tracking
+- Needs completion: see ericfitz/tmi#235
 
 **Auth Flow Rate Limit Middleware** (`api/ip_and_auth_rate_limit_middleware.go`):
 - Registered: `r.Use(api.AuthFlowRateLimitMiddleware(apiServer))`
 - Applies to OAuth and SAML endpoints
 - Multi-scope tracking (session, IP, user identifier)
 - Prevents credential stuffing and auth flow abuse
+- Disabled when `TMI_BUILD_MODE=test` to avoid false failures during integration tests
+- Needs completion: see ericfitz/tmi#234
 
 ### Technology Stack
 
 **Rate Limiting:**
-- **Algorithm:** Sliding window (token bucket alternative)
+- **Algorithm:** Sliding window using Redis sorted sets
 - **Storage:** Redis sorted sets (ZSET)
-- **Key Pattern:** `ratelimit:{scope}:{identifier}:{window}`
+- **Key Pattern:** `{domain}:ratelimit:{scope}:{identifier}` (see Redis Key Patterns above)
 - **TTL:** Window duration + 60 seconds buffer
 
-**Database:**
-- **Storage:** PostgreSQL
-- **Tables:** `webhook_quotas`, `user_api_quotas`, `addon_invocation_quotas`
-- **Access:** Via store interface pattern
+**Quota Storage:**
+- Configurable quotas stored in the database, accessed via the admin API
+- Cached in-memory with 60-second TTL (see [Quota Caching](#quota-caching))
 
 **Graceful Degradation:**
 - Redis unavailable -> Rate limiting disabled, logs warning
@@ -878,8 +784,9 @@ CREATE TABLE IF NOT EXISTS addon_invocation_quotas (
 ### Performance Considerations
 
 **Redis Operations:**
-- Rate limit checks: 2-3 Redis commands (ZREMRANGEBYSCORE, ZCOUNT, ZADD)
-- Pipelined for atomicity and performance
+- Rate limit checks: 4-5 Redis commands per check (ZREMRANGEBYSCORE, ZCOUNT, ZRANGEWITHSCORES, EXPIRE pipelined; then ZADD if allowed)
+- First four commands pipelined for atomicity and performance
+- ZADD issued separately only when the request is under the limit
 - Expected latency: <5ms per check
 
 **Database Queries:**
@@ -918,6 +825,7 @@ CREATE TABLE IF NOT EXISTS addon_invocation_quotas (
 - [[API-Specifications]] - Full API specification with rate limit extensions
 - [[Webhook-Integration]] - Webhook configuration and rate limiting
 - [[Addon-System]] - Addon invocation rate limiting
+- [[Timmy-AI-Assistant]] - Timmy AI chat feature and rate limiting
 
 ### Standards and RFCs
 
@@ -931,23 +839,3 @@ CREATE TABLE IF NOT EXISTS addon_invocation_quotas (
 - [go-redis](https://github.com/go-redis/redis) - Go Redis client
 - [oapi-codegen](https://github.com/oapi-codegen/oapi-codegen) - OpenAPI code generation
 
----
-
-## Changelog
-
-### 2.0.0 (2025-01-24)
-
-- Added Tier 5: Addon Invocations with active and hourly limits
-- Updated default values to match current implementation
-- Added comprehensive admin API documentation for all quota types
-- Added quota caching section
-- Marked implementation status as Fully Implemented
-- Migrated to wiki format
-
-### 1.0.0 (2025-11-21)
-
-- Initial specification
-- Four-tier rate limiting strategy
-- Multi-scope auth flow protection
-- Database-backed configurable quotas
-- Comprehensive client integration guide
