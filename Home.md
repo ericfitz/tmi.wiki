@@ -148,7 +148,7 @@ This wiki is organized by task area, aligned with different audiences:
 4. **[Troubleshooting](Common-Issues)** - For everyone solving problems
 5. **[Development](Getting-Started-with-Development)** - For contributors and integrators
 6. **[Integrations](Issue-Tracker-Integration)** - For power users and developers
-7. **[Tools](TMI-API-Clients)** - For using TMI utilities
+7. **[Tools](API-Clients)** - For using TMI utilities
 8. **[API Reference](API-Overview)** - For API integration
 9. **[Reference](Configuration-Reference)** - For quick lookup
 

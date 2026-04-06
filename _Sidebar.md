@@ -62,7 +62,7 @@
 - [MCP Integration](MCP-Integration)
 
 ## Tools
-- [TMI API Clients](TMI-API-Clients)
+- [API Clients](API-Clients)
 - [API Client Maintenance](API-Client-Maintenance)
 - [TMI Terraform Analyzer](TMI-Terraform-Analyzer)
 - [TMI Promtail Logger](TMI-Promtail-Logger)

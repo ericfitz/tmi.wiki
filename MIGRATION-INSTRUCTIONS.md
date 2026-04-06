@@ -1,6 +1,6 @@
 # TMI Documentation Migration Instructions
 
-This document provides specific instructions for maintainers of each TMI component repository on how to update their repositories now that comprehensive documentation has been migrated to the [TMI Wiki](https://github.com/ericfitz/tmi.wiki).
+This page provides instructions for maintainers of each TMI component repository on how to update their repositories now that documentation has been migrated to the [TMI Wiki](https://github.com/ericfitz/tmi.wiki).
 
 ## Overview
 
@@ -14,96 +14,37 @@ The TMI documentation has been consolidated into a comprehensive wiki organized 
 
 **Repository**: https://github.com/ericfitz/tmi
 
-### Actions Required
+### Current Status
 
-#### 1. Update README.md
+The README.md Documentation section (lines 78-96) has **already been updated** to point to the wiki with audience-organized links (Developers, Operations Teams, Complete Documentation Index).
 
-Replace the "Documentation" section (lines 81-99) with:
+### Remaining Actions
 
-```markdown
-## Documentation
+#### 1. Clean Up Residual Documentation
 
-📚 **[Complete Documentation on the TMI Wiki](https://github.com/ericfitz/tmi/wiki)**
+Most documentation has already been moved to `docs/migrated/`. One file remains outside that directory:
 
-The TMI Wiki provides comprehensive documentation organized by audience and task:
+- `docs/developer/testing/cats-issues-for-endava.md` -- Review whether this should be moved to `docs/migrated/` or deleted.
 
-- **[Getting Started](https://github.com/ericfitz/tmi/wiki/Using-TMI-for-Threat-Modeling)** - For end users learning TMI
-- **[Deployment Guide](https://github.com/ericfitz/tmi/wiki/Planning-Your-Deployment)** - For operators deploying TMI
-- **[Operation Guide](https://github.com/ericfitz/tmi/wiki/Monitoring-and-Health)** - For SREs running TMI
-- **[Development Guide](https://github.com/ericfitz/tmi/wiki/Getting-Started-with-Development)** - For contributors
-- **[API Reference](https://github.com/ericfitz/tmi/wiki/API-Overview)** - For API integration
-- **[Troubleshooting](https://github.com/ericfitz/tmi/wiki/Common-Issues)** - For problem solving
+The `docs/migrated/` directory itself can be deleted once all content has been verified as present in the wiki.
 
-### Quick Links
+#### 2. Keep These Files (Required for Builds)
 
-- [Development Setup](https://github.com/ericfitz/tmi/wiki/Getting-Started-with-Development)
-- [Deployment Options](https://github.com/ericfitz/tmi/wiki/Deploying-TMI-Server)
-- [API Documentation](http://api-docs.tmi.dev.s3-website-us-east-1.amazonaws.com)
-- [OpenAPI Specification](docs/reference/apis/tmi-openapi.json)
-```
+**DO NOT DELETE OR MOVE** the `api-schema/` directory. It contains API specifications used in builds:
+- `api-schema/tmi-openapi.json` -- OpenAPI 3.0 specification (referenced in Makefile)
+- `api-schema/tmi-asyncapi.yml` -- AsyncAPI specification
+- `api-schema/api-workflows.json` -- API workflow definitions (Arazzo)
 
-#### 2. Archive Documentation (Optional but Recommended)
+These files are at the repository root in `api-schema/`, not in `docs/`.
 
-**Move to archive** (or delete if you prefer):
+#### 3. Architecture Documentation
 
-```bash
-# Create archive directory
-mkdir -p docs/archive
+Architecture documentation has already been moved to `docs/migrated/reference/architecture/` and contains:
+- `AUTHORIZATION.md`
+- `README.md`
+- `oauth-flow-diagrams.md`
 
-# Move migrated documentation to archive
-mv docs/developer/ docs/archive/
-mv docs/operator/ docs/archive/
-mv docs/agent/ docs/archive/
-mv docs/README.md docs/archive/
-
-# Update reference README to point to wiki
-cat > docs/reference/README.md << 'EOF'
-# TMI Reference Documentation
-
-This directory contains reference materials used in builds and automation.
-
-## API Specifications
-
-- [tmi-openapi.json](apis/tmi-openapi.json) - OpenAPI 3.0 specification (used in builds)
-- [tmi-asyncapi.yml](apis/tmi-asyncapi.yml) - AsyncAPI specification (used in builds)
-- [api-workflows.json](apis/api-workflows.json) - API workflow definitions (used in builds)
-
-**Note**: These files are used in the build process and must remain in this location.
-
-## Complete Documentation
-
-For all documentation, see the [TMI Wiki](https://github.com/ericfitz/tmi/wiki).
-EOF
-```
-
-#### 3. Keep These Files (Required for Builds)
-
-**DO NOT DELETE OR MOVE:**
-- `docs/reference/apis/tmi-openapi.json`
-- `docs/reference/apis/tmi-asyncapi.yml`
-- `docs/reference/apis/api-workflows.json`
-- `docs/reference/apis/README.md` (can be updated per above)
-
-These files are used in build processes and automation.
-
-#### 4. Update docs/reference/architecture/README.md
-
-Replace content with:
-
-```markdown
-# TMI Architecture Documentation
-
-Architecture documentation has been migrated to the [TMI Wiki](https://github.com/ericfitz/tmi/wiki).
-
-See:
-- [Architecture and Design](https://github.com/ericfitz/tmi/wiki/Architecture-and-Design)
-- [System Architecture](https://github.com/ericfitz/tmi/wiki/Architecture-and-Design#system-architecture)
-- [Authentication Flow](https://github.com/ericfitz/tmi/wiki/Architecture-and-Design#authentication-and-authorization-flow)
-
-Architecture diagrams and images in this directory are preserved for reference.
-```
-
-**Keep the image files** (oauth-2.0-flow.png, oauth-2.0-flow.svg, tmi-oauth-flow.png) as they may be referenced elsewhere.
+No image files (PNG/SVG) remain in the repository. The architecture docs in `docs/migrated/` can be removed once confirmed in the wiki.
 
 ---
 
@@ -115,42 +56,33 @@ Architecture diagrams and images in this directory are preserved for reference.
 
 #### 1. Update README.md
 
-Replace the "Documentation" section (lines 34-40) with:
+The Documentation section (lines 34-41) currently points to the local `docs/` directory. Replace it with:
 
 ```markdown
 ## Documentation
 
-📚 **[Complete Documentation on the TMI Wiki](https://github.com/ericfitz/tmi/wiki)**
-
-The TMI Wiki provides comprehensive documentation including:
+Comprehensive documentation is organized by audience:
 
 - **[Getting Started](https://github.com/ericfitz/tmi/wiki/Using-TMI-for-Threat-Modeling)** - Learn how to use TMI
 - **[Web App Deployment](https://github.com/ericfitz/tmi/wiki/Deploying-TMI-Web-Application)** - Deploy the Angular application
 - **[Development Setup](https://github.com/ericfitz/tmi/wiki/Getting-Started-with-Development)** - Set up your dev environment
 - **[Architecture](https://github.com/ericfitz/tmi/wiki/Architecture-and-Design)** - Understand the system design
 
-For web app-specific development details, see [Getting Started with Development](https://github.com/ericfitz/tmi/wiki/Getting-Started-with-Development#tmi-web-app-setup).
+See **[TMI Wiki](https://github.com/ericfitz/tmi/wiki)** for the complete documentation catalog.
 ```
 
-#### 2. Archive Documentation (Optional but Recommended)
+#### 2. Review docs/ Contents
 
-```bash
-# Create archive directory
-mkdir -p docs/archive
+The `docs/` directory contains these subdirectories:
 
-# Move migrated documentation to archive
-mv docs/developer/ docs/archive/
-mv docs/agent/ docs/archive/
-mv docs/analysis/ docs/archive/
-mv docs/implementation/ docs/archive/
-mv docs/testing/ docs/archive/
-mv docs/README.md docs/archive/
+- `docs/agent/` -- contains `interesting-x6-events.txt` (review if still needed)
+- `docs/mockups/` -- contains `user-preferences-dialog-mockups.pdf` (keep if actively referenced)
+- `docs/reference/` -- contains authentication flow images and a dependency analysis (keep reference material)
+- `docs/superpowers/` -- contains development plans and specs (keep, these are active development artifacts)
 
-# Optionally keep docs/reference/ if it has UX-specific references
-# Or move it: mv docs/reference/ docs/archive/
-```
+There are **no** `docs/developer/`, `docs/analysis/`, `docs/implementation/`, or `docs/testing/` directories to archive. No `docs/README.md` file exists.
 
-#### 3. Update or Create docs/README.md
+#### 3. Optionally Create docs/README.md
 
 ```markdown
 # TMI-UX Documentation
@@ -161,7 +93,7 @@ Documentation has been migrated to the [TMI Wiki](https://github.com/ericfitz/tm
 
 - [Web Application Deployment](https://github.com/ericfitz/tmi/wiki/Deploying-TMI-Web-Application)
 - [Development Setup](https://github.com/ericfitz/tmi/wiki/Getting-Started-with-Development)
-- [Architecture](https://github.com/ericfitz/tmi/wiki/Architecture-and-Design#tmi-web-app-architecture)
+- [Architecture](https://github.com/ericfitz/tmi/wiki/Architecture-and-Design)
 - [Contributing](https://github.com/ericfitz/tmi/wiki/Contributing)
 
 ## Local Development
@@ -171,7 +103,7 @@ See the [Getting Started with Development](https://github.com/ericfitz/tmi/wiki/
 Quick start:
 \`\`\`bash
 pnpm install
-pnpm run dev  # Starts on port 4200
+pnpm start    # Starts Angular dev server on port 4200
 \`\`\`
 ```
 
@@ -194,7 +126,7 @@ REST API clients for the TMI (Threat Modeling Improved) platform.
 
 ## Documentation
 
-📚 **[Complete Client Documentation on the TMI Wiki](https://github.com/ericfitz/tmi/wiki/TMI-API-Clients)**
+📚 **[Complete Client Documentation on the TMI Wiki](https://github.com/ericfitz/tmi/wiki/API-Clients)**
 
 The wiki provides comprehensive guides for:
 
@@ -248,10 +180,10 @@ c := client.NewClient("https://api.tmi.dev")
 
 ## Documentation Links
 
-- [TMI API Clients Guide](https://github.com/ericfitz/tmi/wiki/TMI-API-Clients)
+- [TMI API Clients Guide](https://github.com/ericfitz/tmi/wiki/API-Clients)
 - [API Integration Guide](https://github.com/ericfitz/tmi/wiki/API-Integration)
 - [REST API Reference](https://github.com/ericfitz/tmi/wiki/REST-API-Reference)
-- [OpenAPI Specification](https://github.com/ericfitz/tmi/blob/main/docs/reference/apis/tmi-openapi.json)
+- [OpenAPI Specification](https://github.com/ericfitz/tmi/blob/main/api-schema/tmi-openapi.json)
 - [API Documentation](http://api-docs.tmi.dev.s3-website-us-east-1.amazonaws.com)
 
 ## License
@@ -291,7 +223,7 @@ The wiki provides comprehensive documentation including installation, configurat
 For complete documentation, see:
 
 - **[TMI Terraform Analyzer Guide](https://github.com/ericfitz/tmi/wiki/TMI-Terraform-Analyzer)** - Complete installation and usage guide
-- **[Tools Documentation](https://github.com/ericfitz/tmi/wiki/TMI-API-Clients)** - All TMI tools
+- **[Tools Documentation](https://github.com/ericfitz/tmi/wiki/API-Clients)** - All TMI tools
 - **[TMI Wiki](https://github.com/ericfitz/tmi/wiki)** - Complete TMI documentation
 
 ## Quick Reference
@@ -393,15 +325,15 @@ Apache License 2.0
 
 | Repository | Archive docs/ | Keep Files | Update README |
 |------------|---------------|------------|---------------|
-| **tmi** | ✅ Yes (except reference/apis) | `docs/reference/apis/*` | ✅ Yes |
-| **tmi-ux** | ✅ Yes | None required | ✅ Yes |
+| **tmi** | Already moved to `docs/migrated/` | `api-schema/*` | ✅ Already done |
+| **tmi-ux** | No archivable docs exist | `docs/reference/*`, `docs/superpowers/*` | ✅ Needs update |
 | **tmi-clients** | N/A (no docs/) | None required | ✅ Expand |
 | **tmi-tf** | N/A (no docs/) | None required | ✅ Add links |
 | **tmi-promtail** | N/A (no docs/) | None required | ✅ Expand |
 
 ### Files to Never Delete
 
-**In `tmi/docs/reference/apis/`** (required for builds):
+**In `tmi/api-schema/`** (required for builds):
 - ✅ `tmi-openapi.json`
 - ✅ `tmi-asyncapi.yml`
 - ✅ `api-workflows.json`
@@ -413,9 +345,9 @@ Apache License 2.0
 After making changes, verify:
 
 1. ✅ README links work and point to correct wiki pages
-2. ✅ Build processes still work (especially in tmi repo)
+2. ✅ Build processes still work (especially `make build-server` and `make generate` in tmi repo)
 3. ✅ No broken links in updated READMEs
-4. ✅ Key files (OpenAPI specs) are still in place
+4. ✅ Key files in `api-schema/` (OpenAPI, AsyncAPI, Arazzo specs) are still in place
 
 ---
 

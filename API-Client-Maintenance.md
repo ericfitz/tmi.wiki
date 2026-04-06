@@ -1,6 +1,6 @@
 # API Client Maintenance
 
-This page covers the maintenance, operations, and release processes for the TMI auto-generated API client libraries. For end-user installation and usage, see [[TMI-API-Clients]].
+This page covers the maintenance, operations, and release processes for the TMI auto-generated API client libraries. For end-user installation and usage, see [[API-Clients]].
 
 ## Overview
 
@@ -521,7 +521,7 @@ If the Go client fails to build with references to undefined types, swagger-code
 
 ## Related Pages
 
-- [[TMI-API-Clients]] -- End-user installation and usage guide
+- [[API-Clients]] -- End-user installation and usage guide
 - [[API-Overview]] -- Complete API documentation
 - [[API-Integration]] -- Integration patterns and examples
 - [[Getting-Started-with-Development]] -- Development environment setup

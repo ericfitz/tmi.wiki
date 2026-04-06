@@ -703,7 +703,7 @@ class DiagramCollaborationManager {
 
 ## Client Integration Patterns
 
-For pre-built client libraries, see [[TMI-API-Clients]].
+For pre-built client libraries, see [[API-Clients]].
 
 ### JavaScript OAuth Client
 
@@ -1750,7 +1750,7 @@ openapi-generator generate -i tmi-openapi-v1.json -g typescript-fetch -o ./src/c
 
 ### Additional Resources
 
-- [[TMI-API-Clients]] -- Pre-built client libraries
+- [[API-Clients]] -- Pre-built client libraries
 - [[REST-API-Reference]] -- Complete endpoint documentation
 - [[API-Specifications]] -- OpenAPI and AsyncAPI specs
 
