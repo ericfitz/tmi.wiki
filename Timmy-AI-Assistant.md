@@ -2,6 +2,8 @@
 
 Timmy is TMI's conversational AI assistant for threat model analysis. It is scoped to a single threat model and reasons over the model's data — assets, threats, diagrams, documents, repositories, and notes — to help users understand, analyze, and improve their threat models.
 
+[Development demo video](https://youtu.be/CXW6PCrnZ1Q) (YouTube)
+
 ## Purpose
 
 Timmy is inspired by Google's NotebookLM: a "grounded" chat that reasons over specific sources rather than answering from general knowledge alone. Users control which sub-entities are included in the conversation via the `timmy_enabled` flag on each sub-entity, allowing them to focus the discussion on relevant material.
