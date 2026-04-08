@@ -1,6 +1,6 @@
 # Architecture and Design
 
-This document describes the system architecture, component design, data models, and authentication flows for the TMI (Threat Modeling Improved) system.
+This page describes the system architecture, component design, data models, and authentication flows for the TMI (Threat Modeling Improved) system.
 
 ## System Components
 
@@ -8,10 +8,10 @@ TMI consists of two main applications:
 
 | Component | Technology | Repository | Description |
 |-----------|------------|------------|-------------|
-| **tmi** | Go/Gin | [ericfitz/tmi](https://github.com/ericfitz/tmi) | Backend API server providing RESTful endpoints, WebSocket collaboration, OAuth authentication, and PostgreSQL/Redis data storage |
-| **tmi-ux** | TypeScript/Angular | [ericfitz/tmi-ux](https://github.com/ericfitz/tmi-ux) | Frontend web application providing the user interface, DFD diagram editor (AntV/X6), and client-side session management |
+| **tmi** | Go / Gin | [ericfitz/tmi](https://github.com/ericfitz/tmi) | Backend API server providing RESTful endpoints, WebSocket collaboration, OAuth authentication, and multi-database (PostgreSQL, MySQL, SQLite, SQL Server, Oracle) / Redis data storage |
+| **tmi-ux** | TypeScript / Angular | [ericfitz/tmi-ux](https://github.com/ericfitz/tmi-ux) | Frontend web application providing the user interface, DFD diagram editor (AntV/X6), and client-side session management |
 
-Throughout this document, sections are labeled to indicate which component they apply to:
+Throughout this page, sections are labeled to indicate which component they apply to:
 - **[Backend: tmi]** - Go server-side implementation
 - **[Frontend: tmi-ux]** - Angular client-side implementation
 - **[Both]** - Applies to both components or describes their interaction
@@ -21,10 +21,15 @@ Throughout this document, sections are labeled to indicate which component they 
 - [System Overview](#system-overview)
 - [Architecture Patterns](#architecture-patterns)
 - [Component Architecture](#component-architecture)
-- [Data Architecture](#data-architecture)
-- [Authentication and Authorization](#authentication-and-authorization)
-- [Collaboration Architecture](#collaboration-architecture)
-- [Security Design](#security-design)
+- [Data Architecture [Backend: tmi]](#data-architecture-backend-tmi)
+- [Authentication and Authorization [Both]](#authentication-and-authorization-both)
+- [Collaboration Architecture [Both]](#collaboration-architecture-both)
+- [Security Design [Both]](#security-design-both)
+- [Scalability Architecture [Backend: tmi]](#scalability-architecture-backend-tmi)
+- [Deployment Architecture [Backend: tmi]](#deployment-architecture-backend-tmi)
+- [Implementation Reference](#implementation-reference)
+- [Source Repository Reference Materials](#source-repository-reference-materials)
+- [Validation Framework [Frontend: tmi-ux]](#validation-framework-frontend-tmi-ux)
 
 ## System Overview
 
@@ -38,8 +43,8 @@ Throughout this document, sections are labeled to indicate which component they 
                                                         │
                                                         ▼
 ┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
-│  OAuth Providers│◄──►│  Authentication  │◄──►│   PostgreSQL    │
-│ (Google/GitHub) │    │   & JWT Layer    │    │   Primary DB    │
+│ OAuth/SAML IdPs │◄──►│  Authentication  │◄──►│    RDBMS        │
+│  (Configurable) │    │   & JWT Layer    │    │   Primary DB    │
 └─────────────────┘    └──────────────────┘    └─────────────────┘
                                                         │
                                                         ▼
@@ -69,12 +74,13 @@ The Angular web application provides:
 - **Offline Capabilities**: Local state management and auto-save
 
 #### Data Layer [Backend: tmi]
-- **PostgreSQL**: Primary data storage for persistent entities
+- **RDBMS**: Primary data storage for persistent entities (PostgreSQL, MySQL, SQLite, SQL Server, or Oracle)
 - **Redis**: Session storage and real-time coordination
 - **File Storage**: Static assets and uploaded content
 
 #### External Integrations [Both]
-- **OAuth Providers**: Google, GitHub, Microsoft authentication
+- **OAuth Providers**: Dynamically configured via config, environment, or database (e.g., Google, GitHub, Microsoft)
+- **SAML Providers**: Enterprise SSO integration with configurable SAML providers
 - **Monitoring Stack**: Observability and alerting systems
 
 ## Architecture Patterns
@@ -90,23 +96,24 @@ The tmi backend follows DDD principles to organize business logic:
 - `User` - Authenticated user accounts
 
 **Value Objects**: Immutable data containers
-- `Position` - Cell position (x, y coordinates)
-- `Size` - Dimensions (width, height)
-- `Authorization` - Access control rules
+- `Authorization` - Access control entry (principal_type, provider_id, provider, role)
+- `Metadata` - Key-value metadata pair (entity_type, entity_id, key, value)
+- `Cell` - Diagram cell data (id, shape, data) --- stored as JSON within Diagram
 
 **Aggregates**: Consistency boundaries
-- ThreatModel aggregate contains Diagrams, Threats, Documents, Sources
-- Diagram aggregate contains Cells and cell metadata
+- ThreatModel aggregate contains Diagrams, Threats, Assets, Documents, Notes, Repositories
+- Diagram aggregate contains Cells (stored as JSON array within the Diagram entity)
 
-**Repositories**: Data access abstraction
-- `ThreatModelRepository` - Threat model persistence
-- `DiagramRepository` - Diagram persistence
-- `UserRepository` - User account management
+**Stores**: Data access abstraction (interface + GORM implementation pattern)
+- `ThreatModelStoreInterface` / `GormThreatModelStore` - Threat model persistence
+- `DiagramStoreInterface` / `GormDiagramStore` - Diagram persistence
+- `UserStore` / `GormUserStore` - User account management
+- Additional stores for Assets, Documents, Notes, Repositories, Threats, Metadata, etc.
 
 **Services**: Business logic coordination
-- `AuthenticationService` - OAuth and JWT management
-- `AuthorizationService` - Permission checking
-- `CollaborationService` - WebSocket coordination
+- `auth.Service` - OAuth and JWT management (`auth/service.go`)
+- Authorization middleware and utilities (`api/middleware.go`, `api/auth_utils.go`)
+- `WebSocketHub` - WebSocket collaboration coordination (`api/websocket.go`)
 
 ### 2. Hexagonal Architecture (Ports & Adapters) [Backend: tmi]
 
@@ -115,29 +122,29 @@ The tmi backend follows DDD principles to organize business logic:
 - No dependencies on frameworks or external systems
 
 **Ports**: Interfaces for external communication
-- `AuthProvider` interface for OAuth providers
-- `DatabaseStore` interface for persistence
-- `CacheStore` interface for Redis
+- `Provider` interface for OAuth providers (`auth/provider.go`)
+- `ThreatModelStoreInterface`, `DiagramStoreInterface`, etc. for persistence (`api/store.go`)
+- `ProviderRegistry` interface for provider configuration (`auth/provider_registry.go`)
 
 **Adapters**: Implementations of external integrations
-- `GoogleAuthAdapter` - Google OAuth implementation
-- `PostgresAdapter` - PostgreSQL persistence
-- `RedisAdapter` - Redis caching
+- Dynamically configured OAuth providers via `ProviderRegistry` (config, environment, or database)
+- `GormThreatModelStore`, `GormDiagramStore`, etc. - GORM-based persistence (PostgreSQL, MySQL, SQLite, SQL Server, Oracle)
+- Redis-backed ticket store, state store, and cache
 
-**Dependency Inversion**: Core depends on abstractions, not implementations
+**Dependency Inversion**: The core depends on abstractions, not concrete implementations.
 
 ### 3. Event-Driven Architecture [Both]
 
-**Command-Query Separation**: Clear separation of reads and writes
+**Command-Query Separation**: Clear separation between reads and writes.
 - Commands: POST, PUT, PATCH, DELETE operations
 - Queries: GET operations
 
-**Domain Events**: Business event notifications
+**Domain Events**: Business event notifications.
 - `ThreatModelCreated`
 - `DiagramUpdated`
 - `UserJoinedCollaboration`
 
-**Real-time Events**: WebSocket-based real-time updates
+**Real-time Events**: WebSocket-based real-time updates.
 - `diagram_operation` - Diagram changes
 - `presenter_cursor` - Cursor position in presenter mode
 - `join`/`leave` - Collaboration session events
@@ -146,31 +153,31 @@ The tmi backend follows DDD principles to organize business logic:
 
 <!-- Migrated from: docs/reference/architecture/validation.md on 2026-01-25 -->
 
-The tmi-ux frontend uses automated tools to enforce architecture boundaries and validate design decisions.
+The tmi-ux frontend uses automated tooling to enforce architecture boundaries and validate design decisions.
 
 #### ESLint Architecture Rules
 
-The tmi-ux project uses ESLint rules (defined in `eslint.config.js`) to enforce architecture boundaries automatically:
+The tmi-ux project uses ESLint rules (defined in `eslint.config.js`) to enforce architecture boundaries automatically.
 
 **Core Layer Isolation** (`src/app/core/**`):
-- Core services cannot import from feature modules (`pages/*`, `auth/services/*`)
-- Solution: Use interfaces in `core/interfaces/` for cross-layer communication
+- Core services must not import from feature modules (`pages/*`, `auth/services/*`).
+- Use interfaces in `core/interfaces/` for cross-layer communication instead.
 
 **Domain Layer Purity** (`src/app/**/domain/**`):
-- Domain objects cannot depend on Angular (`@angular/core`, `@angular/common`)
-- Domain objects cannot depend on RxJS (`rxjs`, `rxjs/*`)
-- Domain objects cannot depend on infrastructure, application, or service layers
-- Domain objects cannot depend on third-party framework libraries (`@antv/*`, `@jsverse/*`)
-- Keep domain objects as pure TypeScript classes with business logic only
+- Domain objects must not depend on Angular (`@angular/core`, `@angular/common`).
+- Domain objects must not depend on RxJS (`rxjs`, `rxjs/*`).
+- Domain objects must not depend on infrastructure, application, or service layers.
+- Domain objects must not depend on third-party framework libraries (`@antv/*`, `@jsverse/*`).
+- Keep domain objects as pure TypeScript classes with business logic only.
 
 **Import Restrictions**:
-- No imports from `*.module` files (use standalone components instead)
-- No importing entire `@angular/material` library (import specific modules)
-- Prefer `@app/shared/imports` for common imports
+- Do not import from `*.module` files (use standalone components instead).
+- Do not import the entire `@angular/material` library (import specific modules).
+- Prefer `@app/shared/imports` for common imports.
 
 **Service Provisioning**:
-- Root services use `providedIn: 'root'`
-- Feature services provided in component `providers` array
+- Root services use `providedIn: 'root'`.
+- Feature services are provided in the component `providers` array.
 
 #### Running Architecture Validation
 
@@ -202,10 +209,12 @@ madge --image graph.svg src/
 
 #### Layer Boundary Verification
 
-- **Core** - Should not depend on features
-- **Features** - Can depend on core
-- **Domain** - Should have no external dependencies (pure TypeScript)
-- **Infrastructure** - Can depend on domain and core
+| Layer | Allowed Dependencies |
+|-------|---------------------|
+| **Core** | Must not depend on features |
+| **Features** | May depend on core |
+| **Domain** | No external dependencies (pure TypeScript) |
+| **Infrastructure** | May depend on domain and core |
 
 #### Architecture Metrics
 
@@ -230,7 +239,11 @@ For complete validation procedures and troubleshooting, see the TMI-UX source re
 **Handler Pattern**:
 ```go
 // api/threat_model_handlers.go
-func CreateThreatModel(c *gin.Context) error {
+type ThreatModelHandler struct {
+    wsHub *WebSocketHub
+}
+
+func (h *ThreatModelHandler) CreateThreatModel(c *gin.Context) {
     // 1. Parse request
     // 2. Validate input
     // 3. Apply business logic
@@ -241,36 +254,41 @@ func CreateThreatModel(c *gin.Context) error {
 
 **Key Handlers**:
 - `threat_model_handlers.go` - Threat model CRUD
-- `diagram_handlers.go` - Diagram operations
-- `auth_handlers.go` - Authentication endpoints
-- `collaboration_handlers.go` - WebSocket management
+- `threat_model_diagram_handlers.go` - Diagram operations within threat models
+- `websocket_handlers.go`, `websocket_session_handlers.go`, `websocket_presenter_handlers.go` - WebSocket collaboration management
+- Authentication handlers are in `/auth/handlers.go`, `/auth/handlers_oauth.go`, `/auth/handlers_saml.go`, etc.
 
 #### 2. Authentication Layer (`/auth`)
 
 **OAuth Flow**:
 ```go
-// auth/oauth.go
-type OAuthProvider interface {
-    GetAuthURL(state string) string
-    ExchangeCode(code string) (*TokenResponse, error)
-    GetUserInfo(token string) (*UserInfo, error)
+// auth/provider.go
+type Provider interface {
+    GetOAuth2Config() *oauth2.Config
+    GetAuthorizationURL(state string) string
+    ExchangeCode(ctx context.Context, code string) (*TokenResponse, error)
+    GetUserInfo(ctx context.Context, accessToken string) (*UserInfo, error)
+    ValidateIDToken(ctx context.Context, idToken string) (*IDTokenClaims, error)
 }
 ```
 
-**Providers**:
-- Google OAuth
-- GitHub OAuth
+**Providers** (dynamically configured via config, environment, or database):
+- OAuth providers (e.g., Google, GitHub, Microsoft) registered via `ProviderRegistry`
+- SAML providers for enterprise SSO
 - Test provider (development only)
 
 **JWT Management**:
 ```go
-// auth/jwt.go
+// auth/service.go
 type Claims struct {
-    Subject string `json:"sub"`
-    Email   string `json:"email"`
-    Name    string `json:"name"`
-    Role    string `json:"role"`
-    jwt.StandardClaims
+    Email              string   `json:"email"`
+    EmailVerified      bool     `json:"email_verified,omitempty"`
+    Name               string   `json:"name"`
+    IdentityProvider   string   `json:"idp,omitempty"`
+    Groups             []string `json:"groups,omitempty"`
+    IsAdministrator    *bool    `json:"tmi_is_administrator,omitempty"`
+    IsSecurityReviewer *bool    `json:"tmi_is_security_reviewer,omitempty"`
+    jwt.RegisteredClaims
 }
 ```
 
@@ -278,21 +296,35 @@ type Claims struct {
 
 **Store Pattern**:
 ```go
-// Store provides thread-safe storage for entities
-type Store[T any] struct {
-    data  map[string]T
-    mutex sync.RWMutex
+// Interface-based store abstraction (api/store.go)
+type ThreatModelStoreInterface interface {
+    Get(id string) (ThreatModel, error)
+    GetIncludingDeleted(id string) (ThreatModel, error)
+    GetAuthorization(id string) ([]Authorization, User, error)
+    List(offset, limit int, filter func(ThreatModel) bool) []ThreatModel
+    ListWithCounts(offset, limit int, filter func(ThreatModel) bool, filters *ThreatModelFilters) ([]TMListItem, int)
+    Create(item ThreatModel, idSetter func(ThreatModel, string) ThreatModel) (ThreatModel, error)
+    Update(id string, item ThreatModel) error
+    Delete(id string) error
 }
 
-// ThreatModelStore stores threat models by UUID
-var ThreatModelStore = NewStore[api.ThreatModel]()
+// Global store instances
+var ThreatModelStore ThreatModelStoreInterface
+var DiagramStore DiagramStoreInterface
+// ... additional stores for Assets, Documents, Notes, Repositories, Threats, Metadata, etc.
+
+// GORM-backed implementation (api/database_store_gorm.go)
+type GormThreatModelStore struct {
+    db    *gorm.DB
+    mutex sync.RWMutex
+}
 ```
 
-Benefits:
-- Type safety with generics
-- Concurrency protection with mutexes
-- Clear separation between different entity stores
-- Easy to replace with database implementation
+**Benefits**:
+- Interface-based abstraction allows swapping implementations.
+- GORM-backed stores support PostgreSQL, MySQL, SQLite, SQL Server, and Oracle.
+- Mutexes provide concurrency protection.
+- Each entity type has a clearly separated store.
 
 ### Web Application Components [Frontend: tmi-ux]
 
@@ -341,43 +373,43 @@ export class LoggerService {
 - WebSocket-based collaboration
 - Real-time synchronization
 
-The DFD editor follows a layered architecture with clear separation of concerns:
+The DFD editor follows a layered architecture with clear separation of concerns.
 
 **State Management Layer** (`pages/dfd/application/services/`):
-- `AppStateService` - Orchestrates diagram state including sync status, remote operations, and conflict resolution
-- `AppWebSocketEventProcessor` - Processes incoming WebSocket events and emits typed application-level events
-- `AppOperationStateManager` - Manages operation state flags and drag tracking for history coordination
+- `AppStateService` - Orchestrates diagram state, including sync status, remote operations, and conflict resolution.
+- `AppWebSocketEventProcessor` - Processes incoming WebSocket events and emits typed application-level events.
+- `AppOperationStateManager` - Manages operation state flags and drag tracking for history coordination.
 
-**Key Patterns Implemented**:
-- **Event-based Communication**: Services communicate via Observable event streams rather than bidirectional dependencies. `AppOperationStateManager` emits `stateEvents$` that `AppStateService` subscribes to, avoiding circular dependencies.
+**Key Patterns**:
+- **Event-based Communication**: Services communicate through Observable event streams rather than bidirectional dependencies. `AppOperationStateManager` emits `stateEvents$` that `AppStateService` subscribes to, avoiding circular dependencies.
 - **Processed Event Interfaces**: Raw WebSocket events are transformed into typed application events (`ProcessedDiagramOperation`, `ProcessedDiagramSync`, etc.) before consumption by the state layer.
 - **Single Responsibility**: Event processing is separated from state management, enabling independent testing and maintenance.
 
-For implementation details, see the source repository: `docs/migrated/refactoring/app-state-service-refactor-plan.md`
+For implementation details, see the source repository: `docs/migrated/refactoring/app-state-service-refactor-plan.md`.
 
 **DFD Change Propagation Architecture**:
 
 <!-- Migrated from: docs/reference/architecture/dfd-change-propagation/index.md on 2026-01-25 -->
 
-The DFD component implements a sophisticated change propagation system for handling user interactions, collaborative editing, auto-save, and visual effects. The system has evolved into a complex architecture with:
-- 15+ services involved in change propagation
-- 20+ decision points that affect flow
-- 4 different pathways for node creation
-- 3 state stores requiring synchronization
-- 500+ lines of coordination logic in the main DfdComponent (actual: 2274+ lines)
+The DFD component implements a change propagation system for handling user interactions, collaborative editing, auto-save, and visual effects. The system has evolved into a complex architecture with:
+- 15+ services involved in change propagation.
+- 20+ decision points that affect flow.
+- 4 different pathways for node creation.
+- 3 state stores requiring synchronization.
+- 2,274+ lines of coordination logic in the main DfdComponent.
 
 **Architecture Strengths**:
-- Robust collaborative editing with real-time synchronization
-- Sophisticated history management that excludes visual-only changes
-- Comprehensive auto-save system that prevents data loss
-- Flexible visual effects that provide immediate user feedback
+- Robust collaborative editing with real-time synchronization.
+- History management that excludes visual-only changes.
+- Comprehensive auto-save system that prevents data loss.
+- Flexible visual effects that provide immediate user feedback.
 
 **Known Architectural Issues**:
-1. Multiple Code Paths: Similar operations can follow different code paths depending on context
-2. Scattered Orchestration: Logic spread across the DfdComponent and multiple services
-3. Complex State Management: Overlapping responsibilities between stores
-4. Permission Checking Complexity: Race conditions and unclear fallback logic
-5. Auto-save Logic Duplication: Repeated across different event sources
+1. **Multiple Code Paths**: Similar operations can follow different code paths depending on context.
+2. **Scattered Orchestration**: Logic is spread across the DfdComponent and multiple services.
+3. **Complex State Management**: Overlapping responsibilities between stores.
+4. **Permission Checking Complexity**: Race conditions and unclear fallback logic.
+5. **Auto-save Logic Duplication**: Auto-save logic is repeated across different event sources.
 
 **Change Propagation Patterns**:
 
@@ -392,24 +424,22 @@ The system implements four distinct patterns for propagating changes:
 
 **Developer Guidelines**:
 
-When working on **DFD features**: Review the user actions flow to understand current behavior, check which systems changes will affect, and consider impact on both solo and collaborative modes.
+- **DFD features**: Review the user actions flow to understand current behavior, check which systems your changes will affect, and consider the impact on both solo and collaborative modes.
+- **Collaborative editing**: Understand WebSocket message handling, review permission checking complexity, and study state synchronization patterns.
+- **Auto-save and persistence**: Understand the auto-save triggering logic, review history filtering mechanisms, and consider performance implications.
 
-When working on **collaborative editing**: Understand WebSocket message handling, review permission checking complexity, and study state synchronization patterns.
-
-When working on **auto-save/persistence**: Understand the auto-save triggering logic, review history filtering mechanisms, and consider performance implications.
-
-For comprehensive documentation including Mermaid flow diagrams, see the TMI source repository at `docs/migrated/reference/architecture/dfd-change-propagation/`.
+For comprehensive documentation including Mermaid flow diagrams, see the source repository at `docs/migrated/reference/architecture/dfd-change-propagation/`.
 
 **Visual Effects Pipeline** (`pages/dfd/infrastructure/services/`):
 
 <!-- Migrated from: docs/reference/architecture/dfd-change-propagation/visual-effects-pipeline.md on 2026-01-25 -->
 
-The visual effects system provides immediate visual feedback for user interactions while avoiding interference with semantic change propagation and the history system. Key services:
+The visual effects system provides immediate visual feedback for user interactions without interfering with semantic change propagation or the history system. Key services:
 
-- `InfraVisualEffectsService` - Manages creation highlights with fade-out animations
-- `InfraX6SelectionAdapter` - Handles X6-specific selection implementation and visual effects
-- `InfraPortStateService` - Manages port visibility state and connection tracking
-- `DfdStateStore` - Local UI state store (cells$, selectedNode$, canUndo$, canRedo$, isLoading$)
+- `InfraVisualEffectsService` - Manages creation highlights with fade-out animations.
+- `InfraX6SelectionAdapter` - Handles X6-specific selection implementation and visual effects.
+- `InfraPortStateService` - Manages port visibility state and connection tracking.
+- `DfdStateStore` - Local UI state store (`cells$`, `selectedNode$`, `canUndo$`, `canRedo$`, `isLoading$`).
 
 **Visual Effect Types**:
 
@@ -428,9 +458,9 @@ The visual effects system provides immediate visual feedback for user interactio
 - Creation: Blue glow (`rgba(0, 150, 255, 0.9)`), 12px blur, 500ms fade duration
 
 **State Synchronization**: The system manages multiple state stores:
-- `DfdStateStore` - Local UI state (cells$, selectedNode$, canUndo$, canRedo$, isLoading$)
-- `AppStateService` - Collaborative state (pendingOperations, syncState, conflicts)
-- X6 Graph - Source of truth for diagram structure
+- `DfdStateStore` - Local UI state (`cells$`, `selectedNode$`, `canUndo$`, `canRedo$`, `isLoading$`).
+- `AppStateService` - Collaborative state (`pendingOperations`, `syncState`, `conflicts`).
+- X6 Graph - Source of truth for diagram structure.
 
 For detailed diagrams and flow documentation, see the source repository: `docs/migrated/reference/architecture/dfd-change-propagation/visual-effects-pipeline.md`
 
@@ -438,14 +468,14 @@ For detailed diagrams and flow documentation, see the source repository: `docs/m
 
 <!-- Migrated from: docs/reference/architecture/unified-operation-flow.md on 2026-01-25 -->
 
-The DFD editor uses a unified operation flow architecture where ALL graph modifications flow through a single, well-defined pipeline. This ensures consistency, enables proper history tracking, supports real-time collaboration, and provides a single point for persistence operations.
+The DFD editor uses a unified operation flow architecture where all graph modifications flow through a single, well-defined pipeline. This approach ensures consistency, enables proper history tracking, supports real-time collaboration, and provides a single point for persistence operations.
 
 **Key Principles**:
-1. **Single Source of Truth**: All changes flow through `AppGraphOperationManager`
-2. **Source Awareness**: Every operation knows its origin (user, remote, load, undo/redo)
-3. **Converged Pipeline**: Maximum code reuse across different operation sources
-4. **History at the Right Level**: Track graph-interaction-level operations, not low-level X6 events
-5. **Coordinated Side Effects**: History, broadcasting, and auto-save are coordinated based on operation source
+1. **Single Source of Truth**: All changes flow through `AppGraphOperationManager`.
+2. **Source Awareness**: Every operation knows its origin (user, remote, load, undo/redo).
+3. **Converged Pipeline**: Maximize code reuse across different operation sources.
+4. **History at the Right Level**: Track graph-interaction-level operations, not low-level X6 events.
+5. **Coordinated Side Effects**: History, broadcasting, and auto-save are coordinated based on operation source.
 
 **Operation Sources**:
 
@@ -525,17 +555,17 @@ The DFD editor uses a unified operation flow architecture where ALL graph modifi
 
 **State Flags**:
 
-Managed by `AppOperationStateManager`:
-- `isApplyingRemoteChange`: Suppress history and broadcast
-- `isDiagramLoading`: Suppress history and broadcast
-- `isUndoRedoOperation`: Suppress history, allow broadcast/save
+`AppOperationStateManager` manages the following flags:
+- `isApplyingRemoteChange` - Suppresses history and broadcast.
+- `isDiagramLoading` - Suppresses history and broadcast.
+- `isUndoRedoOperation` - Suppresses history; allows broadcast and save.
 
 **Benefits of Unified Architecture**:
-- **Consistency**: All operations follow same path, no special cases
-- **Testability**: Single pipeline to test, mock at clear boundaries
-- **Observability**: All operations emit events, easy to track
-- **Extensibility**: Add new operation types by implementing executors
-- **Collaboration Support**: Remote operations integrate seamlessly
+- **Consistency**: All operations follow the same path with no special cases.
+- **Testability**: A single pipeline to test with clear mock boundaries.
+- **Observability**: All operations emit events for easy tracking.
+- **Extensibility**: You add new operation types by implementing executors.
+- **Collaboration Support**: Remote operations integrate seamlessly.
 
 For complete implementation details including code examples and history entry format, see the source repository: `docs/migrated/reference/architecture/unified-operation-flow.md`
 
@@ -543,27 +573,27 @@ For complete implementation details including code examples and history entry fo
 
 <!-- Migrated from: docs/development/HISTORY_TRACKING_IMPLEMENTATION.md on 2026-01-25 -->
 
-The DFD editor implements a custom GraphOperation history system for undo/redo functionality, replacing X6's built-in history plugin. The system uses three distinct patterns:
+The DFD editor implements a custom GraphOperation history system for undo/redo functionality, replacing the X6 built-in history plugin. The system uses three distinct patterns.
 
-**Retroactive Pattern** - Used when X6 creates elements via user interaction (dragging to create nodes/edges):
-1. X6 creates the element and fires an event (e.g., `node:added`, `edge:connected`)
-2. Event handler validates the element and creates a retroactive GraphOperation with `metadata.retroactive = true`
-3. Operation executor detects element exists and captures state for history
+**Retroactive Pattern** - Used when X6 creates elements through user interaction (dragging to create nodes or edges):
+1. X6 creates the element and fires an event (e.g., `node:added`, `edge:connected`).
+2. The event handler validates the element and creates a retroactive GraphOperation with `metadata.retroactive = true`.
+3. The operation executor detects that the element already exists and captures its state for history.
 
-Implementation: `app-edge.service.ts` (`handleEdgeAdded()`), `app-dfd.facade.ts` (`handleNodeAdded()`), `edge-operation-executor.ts` / `node-operation-executor.ts`
+Implementation files: `app-edge.service.ts` (`handleEdgeAdded()`), `app-dfd.facade.ts` (`handleNodeAdded()`), `edge-operation-executor.ts` / `node-operation-executor.ts`.
 
 **Drag Completion Pattern** - Used for operations with multiple interim events (movement, resizing, vertices):
-1. X6 fires continuous events during drag
-2. `AppOperationStateManager` tracks drag state; `dragCompleted$` fires on mouseup
-3. Drag completion handler creates GraphOperation with before/after state (only final state recorded)
+1. X6 fires continuous events during the drag.
+2. `AppOperationStateManager` tracks drag state; `dragCompleted$` fires on mouseup.
+3. The drag completion handler creates a GraphOperation with before/after state (only the final state is recorded).
 
-Implementation: `app-dfd.facade.ts` (`handleDragCompletion()`, `_handleNodeMove()`, `_handleNodeResize()`, `_handleEdgeVerticesDrag()`)
+Implementation files: `app-dfd.facade.ts` (`handleDragCompletion()`, `_handleNodeMove()`, `_handleNodeResize()`, `_handleEdgeVerticesDrag()`).
 
 **Direct Operation Pattern** - Used for explicit user actions (delete, cut, paste):
-1. User triggers action; code creates GraphOperation BEFORE modifying X6
-2. Execute operation which modifies X6 and records in history
+1. The user triggers an action; code creates a GraphOperation before modifying X6.
+2. The operation executes, modifying X6 and recording the change in history.
 
-Implementation: `app-dfd.facade.ts` (`deleteSelectedCells()`, `cut()`, `copy()`, `paste()`)
+Implementation files: `app-dfd.facade.ts` (`deleteSelectedCells()`, `cut()`, `copy()`, `paste()`).
 
 **Supported Operations**:
 - Node: Creation (retroactive), Movement (drag), Resizing (drag), Deletion (direct), Label editing (direct), Embedding (event)
@@ -578,7 +608,7 @@ Implementation: `app-dfd.facade.ts` (`deleteSelectedCells()`, `cut()`, `copy()`,
 | `AppHistoryService` | Manages undo/redo stack |
 | `NodeOperationExecutor` / `EdgeOperationExecutor` | Handle create/update/delete operations |
 
-**Excluded Operations**: Z-Order changes, metadata changes, and data asset assignment are intentionally excluded from history tracking.
+**Excluded from History**: Z-order changes, metadata changes, and data asset assignments are intentionally excluded from history tracking.
 
 For implementation details, see the source repository: `docs/migrated/development/HISTORY_TRACKING_IMPLEMENTATION.md`
 
@@ -586,7 +616,7 @@ For implementation details, see the source repository: `docs/migrated/developmen
 
 <!-- Migrated from: docs/reference/architecture/dfd-change-propagation/user-actions-flow.md on 2026-01-25 -->
 
-User interactions with the DFD graph follow different propagation paths depending on whether the user is in collaborative mode or solo editing mode. The system implements filtering to ensure only semantic changes trigger saves and broadcasts.
+User interactions with the DFD graph follow different propagation paths depending on whether the user is in collaborative mode or solo editing mode. The system filters changes to ensure that only semantic changes trigger saves and broadcasts.
 
 **Key Services and Their Roles**:
 
@@ -603,13 +633,13 @@ User interactions with the DFD graph follow different propagation paths dependin
 
 **User Action Categories**:
 
-1. **Node Creation**: User adds node via toolbar -> `AppDfdFacade.createNodeWithIntelligentPositioning()` -> `InfraNodeService.addGraphNode()` -> X6 graph adds node -> X6 event `node:added` -> `AppDfdFacade.handleNodeAdded()` creates `CreateNodeOperation` for history
+1. **Node Creation**: User adds a node via toolbar --> `AppDfdFacade.createNodeWithIntelligentPositioning()` --> `InfraNodeService.addGraphNode()` --> X6 graph adds node --> X6 event `node:added` --> `AppDfdFacade.handleNodeAdded()` creates `CreateNodeOperation` for history.
 
-2. **Node Drag/Move**: User drags node -> X6 handles mouse events and updates position -> On drag completion, `AppDfdFacade.handleDragCompletion()` creates `UpdateNodeOperation` with position change for history
+2. **Node Drag/Move**: User drags a node --> X6 handles mouse events and updates position --> On drag completion, `AppDfdFacade.handleDragCompletion()` creates `UpdateNodeOperation` with position change for history.
 
-3. **Node Deletion**: User selects and presses Delete -> `AppEventHandlersService.onDeleteSelected()` -> Starts atomic operation via broadcaster -> `InfraX6SelectionAdapter.deleteSelected()` -> Creates `DeleteNodeOperation`/`DeleteEdgeOperation` for each cell
+3. **Node Deletion**: User selects a node and presses Delete --> `AppEventHandlersService.onDeleteSelected()` --> Starts atomic operation via broadcaster --> `InfraX6SelectionAdapter.deleteSelected()` --> Creates `DeleteNodeOperation` / `DeleteEdgeOperation` for each cell.
 
-4. **Edge Creation**: User drags from source port -> X6 validates connection -> `AppEdgeService.handleEdgeAdded()` validates DFD rules -> Creates `CreateEdgeOperation` for history
+4. **Edge Creation**: User drags from a source port --> X6 validates the connection --> `AppEdgeService.handleEdgeAdded()` validates DFD rules --> Creates `CreateEdgeOperation` for history.
 
 **Collaborative vs Solo Mode Decision**:
 
@@ -632,19 +662,19 @@ DfdCollaborationService.isCollaborating()?
 
 **History Filtering Logic**:
 
-The system filters changes to determine what should be recorded in history:
+The system filters changes to determine what to record in history:
 
-- **Position/size changes**: Included in history as semantic changes
-- **Visual attributes only** (filters, selection styling): Excluded from history via `AppOperationStateManager.executeVisualEffect()`
-- **Tool changes**: Filtered out during history processing
-- **Remote changes during sync**: Excluded via `isApplyingRemoteChange` flag
+- **Position and size changes**: Included in history as semantic changes.
+- **Visual attributes only** (filters, selection styling): Excluded from history via `AppOperationStateManager.executeVisualEffect()`.
+- **Tool changes**: Filtered out during history processing.
+- **Remote changes during sync**: Excluded via the `isApplyingRemoteChange` flag.
 
 **Performance Considerations**:
 
-- **Batching**: Multiple related changes are batched into single operations via `AppOperationStateManager.executeAtomicOperation()`
-- **Filtering**: Visual-only changes are filtered to reduce noise
-- **Debouncing**: Auto-save is debounced via `AppHistoryService` to prevent excessive API calls
-- **History Limits**: History stacks are capped to prevent memory issues
+- **Batching**: Multiple related changes are batched into single operations via `AppOperationStateManager.executeAtomicOperation()`.
+- **Filtering**: Visual-only changes are filtered to reduce noise.
+- **Debouncing**: Auto-save is debounced via `AppHistoryService` to prevent excessive API calls.
+- **History Limits**: History stacks are capped to prevent memory issues.
 
 For implementation details, see the source repository: `docs/migrated/reference/architecture/dfd-change-propagation/user-actions-flow.md`
 
@@ -654,30 +684,30 @@ For implementation details, see the source repository: `docs/migrated/reference/
 
 The auto-save system uses comprehensive decision logic documented in Mermaid flowcharts:
 
-- **Primary Auto-save Decision Flow**: Determines when changes should trigger persistence based on load state, collaboration mode, and semantic vs. visual changes
-- **History Recording Decision Tree**: Controls what operations are recorded in undo/redo history
-- **Visual Attribute Detection**: Identifies and filters visual-only changes (selection effects, shadows, port highlights)
-- **Collaboration Mode History Handling**: Manages the relationship between local and server-side history in collaborative sessions
-- **Error Scenarios and Recovery**: Documents save failure handling and history corruption recovery flows
+- **Primary Auto-save Decision Flow**: Determines when changes should trigger persistence based on load state, collaboration mode, and semantic vs. visual changes.
+- **History Recording Decision Tree**: Controls which operations are recorded in undo/redo history.
+- **Visual Attribute Detection**: Identifies and filters visual-only changes (selection effects, shadows, port highlights).
+- **Collaboration Mode History Handling**: Manages the relationship between local and server-side history in collaborative sessions.
+- **Error Scenarios and Recovery**: Documents save failure handling and history corruption recovery flows.
 
 For complete decision tree diagrams, see: `docs/migrated/reference/architecture/dfd-change-propagation/autosave-decision-tree.md`
 
-**Threat Management** (`pages/threats/`):
-- STRIDE-based threat analysis
-- Threat categorization
+**Threat Management** (`pages/tm/components/threat-page/`):
+- Framework-based threat analysis (STRIDE and others via `threat_type` array)
+- Threat categorization with CVSS scoring and CWE identifiers
 - Mitigation tracking
 
 #### 4. Service Provisioning Standards [Frontend: tmi-ux]
 
 <!-- Migrated from: docs/reference/architecture/service-provisioning.md on 2026-01-25 -->
 
-This section defines the standards for providing services in the tmi-ux Angular application. Following these standards ensures consistent behavior, prevents circular dependencies, and maintains a clean architecture.
+This section defines the standards for providing services in the tmi-ux Angular application. Following these standards ensures consistent behavior, prevents circular dependencies, and maintains clean architecture.
 
 ##### Key Principles
 
 **1. Use Root-Level Provisioning for Shared Services**
 
-Services that manage application-wide state or are used across multiple components should use root-level provisioning:
+Services that manage application-wide state or are used across multiple components use root-level provisioning:
 
 ```typescript
 @Injectable({
@@ -688,7 +718,7 @@ export class AuthService {
 }
 ```
 
-**Examples of services that should be root-provided:**
+**Examples of root-provided services:**
 - Authentication services (`AuthService`)
 - API services (`ApiService`, `ThreatModelService`)
 - Logging services (`LoggerService`)
@@ -697,7 +727,7 @@ export class AuthService {
 
 **2. Use Component-Level Provisioning for Component-Specific Services**
 
-Services that are tightly coupled to a specific component's lifecycle should be provided at the component level:
+Services that are tightly coupled to a specific component's lifecycle are provided at the component level:
 
 ```typescript
 @Component({
@@ -709,7 +739,7 @@ export class ExampleComponent {
 }
 ```
 
-**Examples of services that should be component-provided:**
+**Examples of component-provided services:**
 - Graph adapters (e.g., X6 adapters in DFD component)
 - Event handlers specific to a component
 - History managers for undo/redo within a component
@@ -719,7 +749,7 @@ export class ExampleComponent {
 
 **1. Duplicate Provisioning**
 
-Bad: Providing a root-level service again in a component
+Incorrect -- providing a root-level service again in a component:
 
 ```typescript
 // service.ts
@@ -734,7 +764,7 @@ export class SharedService {}
 })
 ```
 
-Good: Use the root-provided instance
+Correct -- use the root-provided instance:
 
 ```typescript
 // component.ts
@@ -748,7 +778,7 @@ export class ExampleComponent {
 
 **2. Circular Dependencies**
 
-Bad: Core services depending on feature services
+Incorrect -- core services depending on feature services:
 
 ```typescript
 // In core/services/
@@ -757,7 +787,7 @@ export class CoreService {
 }
 ```
 
-Good: Use dependency injection tokens or interfaces
+Correct -- use dependency injection tokens or interfaces:
 
 ```typescript
 // In core/services/
@@ -798,18 +828,18 @@ When reviewing or refactoring services:
 
 Some valid exceptions to these standards include:
 
-1. **Testing isolation:** Providing a service at component level for easier testing
-2. **Multiple instances required:** Rare cases where multiple service instances are needed
-3. **Legacy code:** Existing patterns that are too risky to refactor immediately
+1. **Testing isolation**: Providing a service at the component level for easier testing.
+2. **Multiple instances required**: Rare cases where multiple service instances are needed.
+3. **Legacy code**: Existing patterns that are too risky to refactor immediately.
 
-All exceptions should be documented with a comment explaining the reasoning.
+Document all exceptions with a comment explaining the reasoning.
 
 
 #### 5. PDF Report Generation [Frontend: tmi-ux]
 
 <!-- Migrated from: docs/agent/pdf-report-diagram-rendering-design.md on 2026-01-25 -->
 
-The tmi-ux application generates PDF reports client-side using the `pdf-lib` library with diagram images rendered from stored SVG data.
+The tmi-ux application generates PDF reports on the client side using the `pdf-lib` library, with diagram images rendered from stored SVG data.
 
 **Architecture Overview**:
 ```
@@ -830,13 +860,13 @@ The tmi-ux application generates PDF reports client-side using the `pdf-lib` lib
 
 **Key Components**:
 
-- **`ThreatModelReportService`** (`pages/tm/services/threat-model-report.service.ts`): Main service for PDF generation using pdf-lib
+- **`ThreatModelReportService`** (`pages/tm/services/report/threat-model-report.service.ts`): Main service for PDF generation using pdf-lib
 - **`AppExportService`** (`pages/dfd/application/services/app-export.service.ts`): Prepares diagram exports and SVG optimization
 - **`AppSvgOptimizationService`** (`pages/dfd/application/services/app-svg-optimization.service.ts`): SVGO-based SVG optimization for thumbnails
 
 **Diagram Image Storage Model**:
 
-Diagrams store pre-rendered SVG images for use in PDF reports and thumbnails:
+Diagrams store pre-rendered SVG images for use in PDF reports and thumbnails.
 
 ```typescript
 interface DiagramImage {
@@ -854,19 +884,19 @@ interface Diagram {
 
 **SVG Capture Flow**:
 
-1. When user saves a diagram or navigates away from the DFD editor, the component captures an SVG thumbnail
-2. The `_captureDiagramSvgThumbnail()` method in `dfd.component.ts` uses X6's `toSVG()` export
-3. SVG is processed and optimized via `AppExportService.processSvg()` with SVGO optimization
-4. Base64-encoded SVG is stored with the diagram via `saveManuallyWithImage()`
+1. When a user saves a diagram or navigates away from the DFD editor, the component captures an SVG thumbnail.
+2. The `_captureDiagramSvgThumbnail()` method in `dfd.component.ts` uses X6's `toSVG()` export.
+3. The SVG is processed and optimized via `AppExportService.processSvg()` with SVGO optimization.
+4. The base64-encoded SVG is stored with the diagram via `saveManuallyWithImage()`.
 
 **PDF Rendering Flow**:
 
-1. `ThreatModelReportService.generateReport()` creates a pdf-lib document
+1. `ThreatModelReportService.generateReport()` creates a pdf-lib document.
 2. For each diagram with stored SVG data (`diagram.image?.svg`):
-   - SVG is decoded from base64
-   - `convertSvgToPng()` renders SVG to canvas at 300 DPI for print quality
-   - PNG data is embedded into the PDF document
-3. Fallback behavior shows placeholder text when no SVG is available
+   - The SVG is decoded from base64.
+   - `convertSvgToPng()` renders the SVG to a canvas at 300 DPI for print quality.
+   - The PNG data is embedded into the PDF document.
+3. If no SVG is available, the system shows placeholder text as a fallback.
 
 **Print Quality Considerations**:
 
@@ -888,62 +918,71 @@ interface Diagram {
 ```
 ThreatModel (1) ──< (N) Diagram
     │                    │
-    │                    └──< (N) Cell
-    │                            │
-    │                            └──< (N) CellMetadata
+    │                    └──< (N) Cell (stored as JSON array in Diagram)
     │
     ├──< (N) Threat
-    │        │
-    │        └──< (N) ThreatMetadata
+    │
+    ├──< (N) Asset
     │
     ├──< (N) Document
-    │        │
-    │        └──< (N) DocumentMetadata
     │
-    ├──< (N) Source
-    │        │
-    │        └──< (N) SourceMetadata
+    ├──< (N) Note
     │
-    └──< (N) ThreatModelMetadata
+    └──< (N) Repository
+
+Metadata (polymorphic, keyed by EntityType + EntityID)
+    - Applies to: ThreatModel, Diagram, Threat, Asset, Document, Note, Repository
 ```
 
 ### Key Entities
 
 #### ThreatModel
 
-Primary container for security analysis work.
+The primary container for security analysis work.
 
 **Fields**:
 - `id` (UUID) - Unique identifier
 - `name` (string) - Display name
 - `description` (string) - Detailed description
-- `owner` (string) - Email of owner
+- `owner` (User object) - Owner user
 - `authorization` (array) - Access control list
 - `created_at` (timestamp) - Creation time
 - `modified_at` (timestamp) - Last modification
+- `created_by` (User object) - User who created the threat model
+- `status` (string) - Status in the organization's SDLC process
+- `threat_model_framework` (string) - Framework (default: STRIDE)
+- `alias` (string array) - Alternative names/identifiers
+- `is_confidential` (bool) - Immutable after creation
+- `issue_uri` (string) - Link to issue tracker
+- `security_reviewer` (User object, optional) - Assigned security reviewer
+- `project_id` (UUID, optional) - Associated project
 - `diagram_count` (int) - Number of diagrams (calculated)
 - `threat_count` (int) - Number of threats (calculated)
 - `document_count` (int) - Number of documents (calculated)
+- `asset_count` (int) - Number of assets (calculated)
+- `note_count` (int) - Number of notes (calculated)
 
 **Authorization Structure**:
 ```json
 {
-  "owner": "alice@example.com",
+  "owner": { "email": "alice@example.com", "name": "Alice" },
   "authorization": [
     {
-      "subject": "bob@example.com",
-      "subject_type": "user",
+      "provider_id": "bob@example.com",
+      "principal_type": "user",
+      "provider": "google",
       "role": "writer"
     },
     {
-      "subject": "security-team",
-      "subject_type": "group",
-      "idp": "google",
+      "provider_id": "security-team",
+      "principal_type": "group",
+      "provider": "google",
       "role": "reader"
     },
     {
-      "subject": "everyone",
-      "subject_type": "group",
+      "provider_id": "everyone",
+      "principal_type": "group",
+      "provider": "*",
       "role": "reader"
     }
   ]
@@ -952,50 +991,67 @@ Primary container for security analysis work.
 
 #### Diagram
 
-Visual representation of system data flows.
+A visual representation of system data flows.
 
 **Fields**:
 - `id` (UUID) - Unique identifier
 - `threat_model_id` (UUID) - Parent threat model
 - `name` (string) - Diagram name
 - `description` (string) - Purpose/scope
-- `cells` (array) - Diagram elements
-- `update_vector` (int) - Version for conflict resolution
+- `type` (string) - Diagram type with version (e.g., "DFD-1.0.0")
+- `cells` (array) - Diagram elements (nodes and edges following X6 structure)
+- `update_vector` (int) - Server-managed monotonic version counter for conflict resolution
+- `image` (object, optional) - Pre-rendered SVG image data with version
+- `color_palette` (array, optional) - Custom color palette for diagram elements
+- `include_in_report` (bool) - Whether to include in generated reports
+- `timmy_enabled` (bool) - Whether AI assistant is enabled
 
-**Cell Types**:
+**Node Shape Types**:
 - `actor` - External entity
 - `process` - Processing component
 - `store` - Data storage
 - `security-boundary` - Trust boundary
 - `text-box` - Annotations
 
-**Cell Structure**:
+**Edge Shape Types**:
+- `flow` - Data flow between nodes
+
+**Cell Structure** (follows AntV/X6 format):
 ```json
 {
   "id": "uuid",
   "shape": "process",
-  "x": 100,
-  "y": 200,
-  "width": 120,
-  "height": 80,
-  "label": "Authentication Service",
-  "metadata": {}
+  "data": {
+    "label": "Authentication Service",
+    "_metadata": [{"key": "...", "value": "..."}]
+  }
 }
 ```
 
+Node cells include position and size in their X6 data properties. Edge cells include `source` and `target` references.
+
 #### Threat
 
-Identified security risk or vulnerability.
+An identified security risk or vulnerability.
 
 **Fields**:
 - `id` (UUID)
 - `threat_model_id` (UUID)
 - `name` (string) - Threat name
 - `description` (string) - Detailed description
-- `stride` (string) - STRIDE category
-- `severity` (string) - Critical/High/Medium/Low
-- `status` (string) - Open/Mitigated/Accepted/Fixed
-- `mitigation` (string) - Mitigation strategy
+- `threat_type` (string array) - Threat classification types (e.g., STRIDE categories like "Spoofing", "Tampering")
+- `severity` (string) - Severity level
+- `priority` (string) - Priority level for addressing
+- `status` (string) - Current status
+- `mitigation` (string) - Recommended or planned mitigation
+- `mitigated` (bool) - Whether the threat has been mitigated
+- `score` (float) - Numeric risk/impact score
+- `cvss` (array) - CVSS scoring information
+- `cwe_id` (string array) - CWE identifiers
+- `diagram_id` (UUID, optional) - Associated diagram
+- `cell_id` (UUID, optional) - Associated cell within diagram
+- `asset_id` (UUID, optional) - Associated asset
+- `issue_uri` (string, optional) - Link to issue tracker
 
 ### Data Storage Strategy
 
@@ -1007,39 +1063,45 @@ Identified security risk or vulnerability.
 ├─── Data Access Layer ───┤
 │    Repository Pattern    │
 ├─── Storage Layer ───────┤
-│ PostgreSQL │   Redis     │
+│  RDBMS     │   Redis     │
 │ (Persistent)│ (Temporary) │
 └─────────────────────────┘
 ```
 
-#### PostgreSQL (Primary Storage)
-- **ACID Compliance**: Strong consistency for business data
-- **Relational Integrity**: Foreign key constraints
-- **Schema Migrations**: Versioned schema evolution
-- **Performance**: Optimized indexes
+#### RDBMS (Primary Storage)
 
-#### Redis (Cache & Sessions)
-- **Session Storage**: JWT session validation
-- **Real-time Coordination**: WebSocket connection tracking
-- **Caching**: Frequently accessed data
-- **Rate Limiting**: Request throttling
+TMI supports five relational databases via GORM: PostgreSQL, MySQL, SQLite, SQL Server, and Oracle.
+
+- **ACID Compliance**: Strong consistency for business data.
+- **Relational Integrity**: Foreign key constraints.
+- **Schema Migrations**: GORM AutoMigrate for all supported databases.
+- **Performance**: Optimized indexes.
+
+#### Redis (Cache and Sessions)
+- **Session Storage**: JWT session validation.
+- **Real-time Coordination**: WebSocket connection tracking.
+- **Caching**: Frequently accessed data.
+- **Rate Limiting**: Request throttling.
 
 ## Authentication and Authorization [Both]
 
 <!-- Migrated from: docs/reference/architecture/oauth-flow-diagrams.md on 2025-01-24 -->
 
-The TMI system implements comprehensive authentication flows across both components:
+For a comprehensive guide to how authentication works in TMI -- including detailed sequence diagrams, client credentials, and helper functions -- see [[Authentication]].
+
+The TMI system implements authentication flows across both components:
 - **OAuth 2.0 with PKCE** (RFC 7636) for enhanced security
+- **Client Credentials Grant** for automation and service-to-service authentication
 - **SAML 2.0** for enterprise SSO integration
 - **JWT tokens** for API authentication (HS256, RS256, or ES256 signing)
 
-For detailed sequence diagrams and visual documentation of all authentication flows, see the TMI source repository at `docs/migrated/reference/architecture/oauth-flow-diagrams.md`, which includes:
-- Complete PKCE flow sequences with Redis state management
-- Token refresh flows and lifecycle diagrams
-- State management and CSRF protection details
-- Multi-provider support (Google, GitHub, Microsoft, TMI test provider)
-- SAML SP-initiated and IdP-initiated flows
-- Error handling scenarios
+For detailed sequence diagrams and visual documentation of all authentication flows, see the source repository at `docs/migrated/reference/architecture/oauth-flow-diagrams.md`, which includes:
+- Complete PKCE flow sequences with Redis state management.
+- Token refresh flows and lifecycle diagrams.
+- State management and CSRF protection details.
+- Multi-provider support (Google, GitHub, Microsoft, TMI test provider).
+- SAML SP-initiated and IdP-initiated flows.
+- Error handling scenarios.
 
 ### OAuth 2.0 Flow Overview
 
@@ -1069,7 +1131,7 @@ For detailed sequence diagrams and visual documentation of all authentication fl
    {
      "access_token": "eyJhbGc...",
      "token_type": "Bearer",
-     "expires_in": 86400
+     "expires_in": 3600
    }
    ```
 
@@ -1077,7 +1139,7 @@ For detailed sequence diagrams and visual documentation of all authentication fl
 
 <!-- Migrated from: docs/developer/planning/user-identification-architecture.md on 2025-01-24 -->
 
-The tmi backend uses a consolidated user identification architecture with clear separation between internal and external identifiers:
+The tmi backend uses a consolidated user identification architecture with clear separation between internal and external identifiers.
 
 #### User Identity Fields
 
@@ -1091,15 +1153,15 @@ The tmi backend uses a consolidated user identification architecture with clear 
 
 #### Key Design Decisions
 
-1. **Provider-Scoped Users**: Users from different OAuth providers are treated as separate users, even with the same email address. `alice@google` and `alice@github` are distinct users.
+1. **Provider-Scoped Users**: Users from different OAuth providers are treated as separate users, even when they share the same email address. For example, `alice@google` and `alice@github` are distinct users.
 
-2. **Consolidated Schema**: All user data is stored in a single `users` table with `(provider, provider_user_id)` as a unique constraint. No separate `user_providers` table.
+2. **Consolidated Schema**: All user data is stored in a single `users` table with `(provider, provider_user_id)` as a unique constraint. There is no separate `user_providers` table.
 
-3. **JWT Claims**: The JWT `sub` claim always contains the `provider_user_id`, never the `internal_uuid`. This ensures external systems work with provider identifiers.
+3. **JWT Claims**: The JWT `sub` claim always contains the `provider_user_id`, never the `internal_uuid`. This ensures that external systems work with provider identifiers.
 
 4. **Context Utilities**: Handler code uses `GetUserFromContext()`, `GetUserInternalUUID()`, and `GetUserProviderID()` for type-safe access to user identity.
 
-5. **Redis Caching**: User lookups are cached with 15-minute TTL to reduce database queries.
+5. **Redis Caching**: User lookups are cached with a 15-minute TTL to reduce database queries.
 
 #### Database Schema
 
@@ -1125,36 +1187,36 @@ The tmi backend provides comprehensive user and group management through admin A
 
 TMI uses hard deletion with automatic ownership transfer:
 
-1. Begin transaction
+1. Begin a transaction.
 2. For each owned threat model:
-   - Find alternate owner (another user with 'owner' role)
-   - If alternate owner exists: Transfer ownership + remove deleting user's permissions
-   - If no alternate owner: Delete threat model (CASCADE deletes diagrams, threats, etc.)
-3. Delete remaining permissions (reader/writer on other threat models)
-4. Delete user record (CASCADE deletes related entities)
-5. Commit transaction
-6. Audit log deletion with statistics
+   - Find an alternate owner (another user with the `owner` role).
+   - If an alternate owner exists, transfer ownership and remove the deleting user's permissions.
+   - If no alternate owner exists, delete the threat model (CASCADE deletes diagrams, threats, etc.).
+3. Delete remaining permissions (reader/writer on other threat models).
+4. Delete the user record (CASCADE deletes related entities).
+5. Commit the transaction.
+6. Write an audit log entry with deletion statistics.
 
-This ensures:
-- Data consistency with existing self-deletion flow
-- Transactional integrity (no orphaned resources)
-- Automatic ownership transfer preserves collaborative work
-- Hard deletion complies with data minimization principles
+This approach ensures:
+- Data consistency with the existing self-deletion flow.
+- Transactional integrity (no orphaned resources).
+- Automatic ownership transfer that preserves collaborative work.
+- Hard deletion that complies with data minimization principles.
 
 #### Group Management
 
 Groups in TMI follow a provider-scoped model:
-- **Provider-specific groups**: Come from IdP claims (SAML/OAuth)
-- **Provider-independent groups**: Created by admins with `provider="*"`
-- **Special "everyone" group**: Grants access to all authenticated users
+- **Provider-specific groups**: Sourced from IdP claims (SAML/OAuth).
+- **Provider-independent groups**: Created by administrators with `provider="*"`.
+- **Special "everyone" group**: Grants access to all authenticated users.
 
 #### Authorization Middleware
 
 TMI uses layered authorization middleware:
 
-1. **Admin-Only** (`AdministratorMiddleware`): All `/admin/*` endpoints require administrator privileges
-2. **Same-Provider** (`SameProviderMiddleware`): SAML/OAuth endpoints validate JWT idp claim matches path parameter
-3. **SAML-Only** (`SAMLProviderOnlyMiddleware`): Rejects non-SAML providers
+1. **Admin-Only** (`AdministratorMiddleware`): All `/admin/*` endpoints require administrator privileges.
+2. **Same-Provider** (`SameProviderMiddleware`): SAML/OAuth endpoints validate that the JWT `idp` claim matches the path parameter.
+3. **SAML-Only** (`SAMLProviderOnlyMiddleware`): Rejects non-SAML providers.
 
 #### Admin API Endpoints
 
@@ -1179,29 +1241,29 @@ TMI uses layered authorization middleware:
 
 <!-- Migrated from: docs/reference/architecture/session-management.md on 2026-01-25 -->
 
-The tmi-ux application implements comprehensive client-side session management that ensures users are automatically logged out when authentication tokens expire, with advance warning and the option to extend their session.
+The tmi-ux application implements client-side session management that automatically logs users out when authentication tokens expire, with advance warning and the option to extend the session.
 
 #### Session Management Components
 
 **AuthService** (`src/app/auth/services/auth.service.ts`):
-- Token storage, validation, and refresh
-- Key methods: `getValidToken()`, `refreshToken()`, `isTokenValid()`, `shouldRefreshToken()` (15-minute window), `logout()`
+- Handles token storage, validation, and refresh.
+- Key methods: `getValidToken()`, `refreshToken()`, `isTokenValid()`, `shouldRefreshToken()` (15-minute window), `logout()`.
 
 **SessionManagerService** (`src/app/auth/services/session-manager.service.ts`):
-- Timer-based session lifecycle management
-- Monitors token expiry times and sets appropriate timers
-- Shows warning dialog 5 minutes before token expiry for inactive users
-- Coordinates with AuthService for token refresh
+- Manages the session lifecycle with timers.
+- Monitors token expiry times and sets appropriate timers.
+- Shows a warning dialog 5 minutes before token expiry for inactive users.
+- Coordinates with AuthService for token refresh.
 
 **JWT Interceptor** (`src/app/auth/interceptors/jwt.interceptor.ts`):
-- Automatic token attachment and reactive refresh
-- Adds Bearer tokens to API requests
-- Handles 401 responses with automatic token refresh and retry
+- Attaches tokens automatically and handles reactive refresh.
+- Adds Bearer tokens to API requests.
+- Handles 401 responses with automatic token refresh and request retry.
 
 **SessionExpiryDialogComponent** (`src/app/core/components/session-expiry-dialog/`):
-- Shows countdown timer 5 minutes before session expiry
-- Provides "Extend Session" and "Logout" buttons
-- Automatically dismisses when user takes action or time expires
+- Shows a countdown timer 5 minutes before session expiry.
+- Provides "Extend Session" and "Logout" buttons.
+- Automatically dismisses when the user takes action or the timer expires.
 
 #### Session Types
 
@@ -1213,11 +1275,11 @@ The tmi-ux application implements comprehensive client-side session management t
 
 #### Session Lifecycle
 
-1. **Login**: User authenticates -> AuthService stores token -> SessionManager starts expiry timers
-2. **Active Session**: Activity check timer runs every minute, proactive refresh 15 minutes before expiry for active users
-3. **Warning**: 5 minutes before expiry (for inactive users), SessionExpiryDialog shows countdown
-4. **Extension**: User clicks "Extend Session" -> token refreshed -> timers reset
-5. **Logout**: Manual, automatic (expired), or failed refresh -> all timers stopped -> redirect to home
+1. **Login**: User authenticates --> AuthService stores token --> SessionManager starts expiry timers.
+2. **Active Session**: Activity check timer runs every minute; proactive refresh occurs 15 minutes before expiry for active users.
+3. **Warning**: 5 minutes before expiry (for inactive users), SessionExpiryDialog shows a countdown.
+4. **Extension**: User clicks "Extend Session" --> token is refreshed --> timers reset.
+5. **Logout**: Manual, automatic (expired), or failed refresh --> all timers stop --> redirect to home.
 
 #### Timer Settings
 
@@ -1241,10 +1303,10 @@ The tmi-ux application implements comprehensive client-side session management t
 
 #### Security Considerations
 
-- **Token Encryption**: Tokens encrypted in localStorage using browser fingerprint
-- **Session Fixation Prevention**: OAuth flows include CSRF protection via state parameters
-- **Token Rotation**: Refresh tokens rotated on each refresh
-- **Cross-tab Behavior**: All tabs share the same token storage; logout in one tab affects all tabs
+- **Token Encryption**: Tokens are encrypted in localStorage using a browser fingerprint.
+- **Session Fixation Prevention**: OAuth flows include CSRF protection via state parameters.
+- **Token Rotation**: Refresh tokens are rotated on each refresh.
+- **Cross-tab Behavior**: All tabs share the same token storage; logging out in one tab affects all tabs.
 
 For complete session management details including sequence diagrams, see the source repository: `docs/migrated/reference/architecture/session-management.md`
 
@@ -1281,19 +1343,19 @@ For complete session management details including sequence diagrams, see the sou
 
 5. **Owner Field Precedence**: The user listed in the "owner" field automatically gets owner role permissions, regardless of what appears in the authorization field. If the same user appears in both the owner field and authorization list, the owner field takes absolute precedence and they receive owner permissions.
 
-6. **Owner Transfer Protection**: When an owner changes the owner field to a different username, the handler automatically adds the original owner as a subject in the authorization field with "owner" role. This prevents owners from losing access when transferring ownership.
+6. **Owner Transfer Protection**: When an owner changes the owner field to a different user, the handler automatically adds the original owner as a principal in the authorization field with "owner" role. This prevents owners from losing access when transferring ownership.
 
-7. **Subject Duplication Validation**: Input validation prevents duplicate subjects in the authorization field to maintain data integrity. Requests containing duplicate subjects will be rejected as invalid.
+7. **Principal Duplication Validation**: Input validation prevents duplicate principals in the authorization field to maintain data integrity. Requests containing duplicate principals will be rejected as invalid.
 
 8. **Permission Resolution for Multiple Roles**: If a user appears multiple times in the authorization field with different roles, the system grants the highest role (owner > writer > reader). However, input validation should prevent this scenario.
 
-9. **Role Updates**: If a patch request for the authorization field includes a subject that already exists in the authorization field, the new role value will overwrite the existing role for that subject.
+9. **Role Updates**: If a patch request for the authorization field includes a principal that already exists in the authorization field, the new role value will overwrite the existing role for that principal.
 
 10. **Role Precedence**: Owner > Writer > Reader.
 
 11. **Canonical Order**: There is no canonical ordering to entries in authorization; authorization checks do not short-circuit on the first match for a user. If the requesting user is not the owner, then all authorization entries are considered in the authorization decision.
 
-12. **Pseudo-Group "everyone"**: The special group "everyone" grants access to all authenticated users regardless of their identity provider (IdP) or actual group memberships. When an authorization entry has `subject_type: "group"` and `subject: "everyone"`, any authenticated user receives the specified role. The IdP field is ignored for the "everyone" pseudo-group.
+12. **Pseudo-Group "everyone"**: The special group "everyone" grants access to all authenticated users regardless of their identity provider (IdP) or actual group memberships. When an authorization entry has `principal_type: "group"` and `provider_id: "everyone"`, any authenticated user receives the specified role. The provider field is ignored for the "everyone" pseudo-group.
 
 #### Permission Resolution Logic
 
@@ -1305,7 +1367,7 @@ The system uses the following logic to determine a user's effective permissions:
 
 **Multiple Role Resolution**: If a user appears multiple times in the authorization list with different roles (which should be prevented by input validation), the system grants the highest role.
 
-**Owner-Subject Duplication**: The system gracefully handles cases where the owner also appears in the authorization list:
+**Owner-Principal Duplication**: The system gracefully handles cases where the owner also appears in the authorization list:
 - Owner in auth list with lower role: Owner field wins
 - Owner in auth list with equal role: Both provide same permissions
 - Supports ownership transitions: Allows scenarios for safe ownership transfers with no unowned intermediate state
@@ -1322,9 +1384,9 @@ The system uses the following logic to determine a user's effective permissions:
 
 The "everyone" pseudo-group is a cross-IdP group that matches all authenticated users:
 
-- **Subject Value**: `"everyone"`
-- **Subject Type**: `"group"`
-- **IdP Requirement**: None (the IdP field is ignored for pseudo-groups)
+- **Provider ID**: `"everyone"`
+- **Principal Type**: `"group"`
+- **Provider Requirement**: None (the provider field is ignored for pseudo-groups; conventionally set to `"*"`)
 - **Behavior**: Any authenticated user automatically matches this group, regardless of:
   - Their identity provider (e.g., tmi, Google, SAML)
   - Their actual group memberships from the IdP
@@ -1335,11 +1397,12 @@ The "everyone" pseudo-group is a cross-IdP group that matches all authenticated 
 **Public Read Access**:
 ```json
 {
-  "owner": "admin@example.com",
+  "owner": {"email": "admin@example.com"},
   "authorization": [
     {
-      "subject": "everyone",
-      "subject_type": "group",
+      "provider_id": "everyone",
+      "principal_type": "group",
+      "provider": "*",
       "role": "reader"
     }
   ]
@@ -1349,11 +1412,12 @@ The "everyone" pseudo-group is a cross-IdP group that matches all authenticated 
 **Public Write Access**:
 ```json
 {
-  "owner": "admin@example.com",
+  "owner": {"email": "admin@example.com"},
   "authorization": [
     {
-      "subject": "everyone",
-      "subject_type": "group",
+      "provider_id": "everyone",
+      "principal_type": "group",
+      "provider": "*",
       "role": "writer"
     }
   ]
@@ -1363,22 +1427,24 @@ The "everyone" pseudo-group is a cross-IdP group that matches all authenticated 
 **Mixed Authorization (everyone + specific grants)**:
 ```json
 {
-  "owner": "admin@example.com",
+  "owner": {"email": "admin@example.com"},
   "authorization": [
     {
-      "subject": "everyone",
-      "subject_type": "group",
+      "provider_id": "everyone",
+      "principal_type": "group",
+      "provider": "*",
       "role": "reader"
     },
     {
-      "subject": "editors-team",
-      "subject_type": "group",
-      "idp": "google",
+      "provider_id": "editors-team",
+      "principal_type": "group",
+      "provider": "google",
       "role": "writer"
     },
     {
-      "subject": "reviewer@example.com",
-      "subject_type": "user",
+      "provider_id": "reviewer@example.com",
+      "principal_type": "user",
+      "provider": "google",
       "role": "writer"
     }
   ]
@@ -1400,16 +1466,18 @@ When a user matches multiple authorization entries (including "everyone"), the h
 **Team Collaboration**:
 ```json
 {
-  "owner": "alice@example.com",
+  "owner": {"email": "alice@example.com"},
   "authorization": [
     {
-      "subject": "bob@example.com",
-      "subject_type": "user",
+      "provider_id": "bob@example.com",
+      "principal_type": "user",
+      "provider": "google",
       "role": "owner"
     },
     {
-      "subject": "charlie@example.com",
-      "subject_type": "user",
+      "provider_id": "charlie@example.com",
+      "principal_type": "user",
+      "provider": "google",
       "role": "writer"
     }
   ]
@@ -1424,7 +1492,7 @@ Certain fields are server-controlled and cannot be modified by users:
 2. **created_at** - Set by the server to the current system time at object creation, represented in UTC in RFC 3339 format
 3. **modified_at** - Set by the server to the current system time at object mutation, represented in UTC in RFC 3339 format
 4. **created_by** - Set at creation (from JWT)
-5. **Count fields** - Calculated from database (diagram_count, threat_count, etc.)
+5. **Count fields** - Calculated from database (diagram_count, threat_count, document_count, asset_count, note_count)
 
 Attempts by users to change created_at or modified_at values are rejected.
 
@@ -1436,7 +1504,7 @@ The tmi-ux Angular application enforces role-based access control in the UI thro
 
 **ThreatModelAuthorizationService** (`pages/tm/services/threat-model-authorization.service.ts`):
 
-A centralized service that manages threat model authorization state reactively:
+A centralized service that manages threat model authorization state reactively.
 
 ```typescript
 // Observable streams for reactive permission checking
@@ -1452,7 +1520,7 @@ getCurrentUserPermission(): 'reader' | 'writer' | 'owner' | null
 
 **Permission Checking Patterns**:
 
-Components subscribe to the authorization service and update local properties:
+Components subscribe to the authorization service and update local properties.
 
 ```typescript
 // In component initialization
@@ -1464,7 +1532,7 @@ this.authorizationService.canEdit$.subscribe(canEdit => {
 
 **Template-Level Enforcement**:
 
-UI elements are conditionally rendered or disabled based on permissions:
+UI elements are conditionally rendered or disabled based on permissions.
 
 ```html
 <!-- Hide action buttons for readers -->
@@ -1480,7 +1548,7 @@ UI elements are conditionally rendered or disabled based on permissions:
 
 **Dialog Read-Only Mode**:
 
-All editor dialogs receive an `isReadOnly` flag to disable editing when the user has reader permissions:
+All editor dialogs receive an `isReadOnly` flag to disable editing when the user has reader permissions.
 
 ```typescript
 const dialogData: AssetEditorDialogData = {
@@ -1491,7 +1559,7 @@ const dialogData: AssetEditorDialogData = {
 
 **Method Guards**:
 
-Component methods that modify data include early-return guards:
+Component methods that modify data include early-return guards.
 
 ```typescript
 addAsset(): void {
@@ -1513,25 +1581,27 @@ This client-side enforcement complements the server-side RBAC to provide defense
 [User A] ──WebSocket──┐
                        ├── [TMI WebSocket Hub] ──Redis── [Session State]
 [User B] ──WebSocket──┘           │
-                                  ├── [Operation Log] ──PostgreSQL
+                                  ├── [Operation Log] ──RDBMS
                                   └── [Conflict Resolution]
 ```
 
 ### WebSocket Protocol [Both]
 
-The WebSocket protocol is implemented on the server side (tmi) and consumed by the client (tmi-ux).
+The server (tmi) implements the WebSocket protocol, and the client (tmi-ux) consumes it.
 
 #### Connection Management
 
 **Connection URL**:
 ```
-ws://localhost:8080/threat_models/{tm_id}/diagrams/{diagram_id}/ws?token={jwt}
+ws://localhost:8080/threat_models/{tm_id}/diagrams/{diagram_id}/ws
 ```
 
 **Authenticated WebSocket connections**:
-- JWT token required in query parameter
-- Token validated on connection
-- User added to collaboration session
+- The WebSocket endpoint is behind JWT authentication middleware (Bearer token in the HTTP header).
+- A ticket-based authentication flow is also available: clients first request a short-lived ticket via `GET /ws/ticket?session_id={id}`, then present the ticket when connecting.
+- Tickets expire after 30 seconds and are single-use.
+- User permissions are validated on connection (read access to the threat model is required).
+- The user is added to the collaboration session upon connection.
 
 #### Message Types
 
@@ -1573,31 +1643,28 @@ ws://localhost:8080/threat_models/{tm_id}/diagrams/{diagram_id}/ws?token={jwt}
 
 ### Collaboration Features
 
-**Multi-user Editing**: Simultaneous diagram editing with conflict resolution
-
-**Presenter Mode**: Designated presenter with cursor sharing for meetings
-
-**State Synchronization**: Automatic state correction and resync when conflicts detected
-
-**Undo/Redo**: Collaborative undo/redo with history management
+- **Multi-user Editing**: Simultaneous diagram editing with conflict resolution.
+- **Presenter Mode**: A designated presenter with cursor sharing for meetings.
+- **State Synchronization**: Automatic state correction and resync when conflicts are detected.
+- **Undo/Redo**: Collaborative undo/redo with history management.
 
 ### Conflict Resolution
 
-**Update Vector**: Each diagram has an `update_vector` (version number)
+**Update Vector**: Each diagram has an `update_vector` (version number).
 
-**State Sync Message**: On connection, client receives current state:
+**State Sync Message**: On connection or resync, the client receives the current state:
 ```json
 {
-  "message_type": "diagram_state_sync",
+  "message_type": "diagram_state",
   "diagram_id": "uuid",
   "update_vector": 42,
   "cells": [ /* current state */ ]
 }
 ```
 
-**Conflict Detection**: Server detects conflicts when client's version doesn't match
+**Conflict Detection**: The server detects conflicts when the client's version does not match.
 
-**State Correction**: Server sends correction message to resync client:
+**State Correction**: The server sends a correction message to resync the client:
 ```json
 {
   "message_type": "state_correction",
@@ -1610,7 +1677,7 @@ ws://localhost:8080/threat_models/{tm_id}/diagrams/{diagram_id}/ws?token={jwt}
 
 <!-- Migrated from: docs/reference/architecture/dfd-change-propagation/change-propagation-matrix.md on 2026-01-25 -->
 
-The following matrix shows which systems are affected by different types of operations in the tmi-ux DFD component:
+The following matrix shows which systems each operation type affects in the tmi-ux DFD component.
 
 | Operation Type | X6 Graph | History | Auto-save | WebSocket | Visual Effects | State Store | Collaboration |
 |----------------|----------|---------|-----------|-----------|----------------|-------------|---------------|
@@ -1640,54 +1707,54 @@ The following matrix shows which systems are affected by different types of oper
 
 **1. Collaborative Mode Detection**
 
-Multiple services check `DfdCollaborationService.isCollaborating()`. This is the most critical decision point affecting almost every operation flow.
+Multiple services check `DfdCollaborationService.isCollaborating()`. This is the most critical decision point, affecting almost every operation flow.
 
 When collaborating:
-- Use WebSocket for persistence
-- Suppress local history
-- Enable operation broadcasting via `AppEventHandlersService`
-- Check collaboration permissions
+- Use WebSocket for persistence.
+- Suppress local history.
+- Enable operation broadcasting via `AppEventHandlersService`.
+- Check collaboration permissions.
 
-When solo:
-- No permission checks
-- Use REST for persistence
-- Enable local history
-- Disable broadcaster
+When in solo mode:
+- No permission checks.
+- Use REST for persistence.
+- Enable local history.
+- Disable the broadcaster.
 
 **2. History Filtering Decision**
 
-`AppOperationStateManager.shouldExcludeAttribute()` determines what operations create history entries and trigger auto-save. Visual-only attributes (filters, ports, highlights, tool changes) are excluded from history to prevent cluttering undo/redo.
+`AppOperationStateManager.shouldExcludeAttribute()` determines which operations create history entries and trigger auto-save. Visual-only attributes (filters, ports, highlights, tool changes) are excluded from history to prevent cluttering undo/redo.
 
 **3. Permission Validation**
 
-`InfraWebsocketCollaborationAdapter.sendDiagramOperation()` checks permissions before sending operations. In collaborative mode, it checks `DfdCollaborationService.hasPermission('edit')`. If collaboration permissions are not yet loaded, it falls back to threat model permission.
+`InfraWebsocketCollaborationAdapter.sendDiagramOperation()` checks permissions before sending operations. In collaborative mode, it checks `DfdCollaborationService.hasPermission('edit')`. If collaboration permissions have not yet loaded, it falls back to the threat model permission.
 
 **4. Auto-save Validation**
 
-The DFD component's auto-save logic validates:
-- Not during initial diagram load
-- Not when collaborating (WebSocket handles persistence)
-- Required data is available
+The DFD component's auto-save logic validates that:
+- The initial diagram load has completed.
+- The user is not in collaborative mode (WebSocket handles persistence in that case).
+- All required data is available.
 
 **5. Visual Effect Application**
 
 `InfraVisualEffectsService.applyCreationHighlight()` prevents visual conflicts by:
-- Skipping cells with active effects
-- Skipping currently selected cells
-- Using history suppression during animations
+- Skipping cells with active effects.
+- Skipping currently selected cells.
+- Using history suppression during animations.
 
 #### Error Handling and Recovery
 
 **WebSocket Failure Recovery**
 
 `InfraWebsocketCollaborationAdapter._sendOperationWithRetry()` handles failures:
-- Network/Timeout errors: Queue for retry with exponential backoff
-- Permission errors: Block operation immediately
-- Connection lost: Queue operations for reconnection
+- **Network/Timeout errors**: Queue for retry with exponential backoff.
+- **Permission errors**: Block the operation immediately.
+- **Connection lost**: Queue operations for reconnection.
 
 **State Correction**
 
-When the server detects a version mismatch (client's update vector differs from server's), it sends a state correction message triggering a full diagram resync.
+When the server detects a version mismatch (the client's update vector differs from the server's), it sends a state correction message that triggers a full diagram resync.
 
 For complete implementation details, see the source repository: `docs/reference/architecture/dfd-change-propagation/`
 
@@ -1695,116 +1762,89 @@ For complete implementation details, see the source repository: `docs/reference/
 
 ### Data Security
 
-**Encryption in Transit**: TLS 1.3 for all communications
-
-**Encryption at Rest**: Database and file storage encryption
-
-**Data Validation**: Input sanitization and validation
-- JSON schema validation
-- SQL injection prevention
-- XSS prevention in web app
-
-**Audit Logging**: Comprehensive audit trail for all operations
-- Who accessed what
-- When modifications occurred
-- What changes were made
+- **Encryption in Transit**: TLS 1.3 for all communications.
+- **Encryption at Rest**: Database and file storage encryption.
+- **Data Validation**: Input sanitization and validation, including JSON schema validation, SQL injection prevention, and XSS prevention in the web application.
+- **Audit Logging**: A comprehensive audit trail for all operations, recording who accessed what, when modifications occurred, and what changes were made.
 
 ### Authentication Security
 
 **JWT Security**:
-- Signed with HS256 algorithm
-- Configurable expiration (default 24 hours)
-- Secret key management via environment variables
+- Configurable signing algorithm: HS256, RS256, or ES256.
+- Configurable expiration (default: 1 hour / 3600 seconds).
+- Key management via environment variables (HMAC secret, RSA key paths, or ECDSA key paths).
 
 **OAuth Security**:
-- CSRF protection with state parameter
-- Authorization code flow (not implicit flow)
-- Token validation on every request
+- CSRF protection with the state parameter.
+- Authorization code flow (not implicit flow).
+- Token validation on every request.
 
 **Session Management**:
-- Redis-based session storage
-- Automatic cleanup of expired sessions
-- Logout invalidates tokens
+- Redis-based session storage.
+- Automatic cleanup of expired sessions.
+- Logout invalidates tokens.
 
 ### Authorization Security
 
-**Middleware-based Authorization**: Every request checked before reaching handler
-
-**Resource-level Permissions**: Permissions checked for specific resources, not just endpoints
-
-**Principle of Least Privilege**: Default to reader role, explicit grants for higher permissions
+- **Middleware-based Authorization**: Every request is checked before reaching the handler.
+- **Resource-level Permissions**: Permissions are checked for specific resources, not just endpoints.
+- **Principle of Least Privilege**: The default role is reader; higher permissions require explicit grants.
 
 ### Container Security [Backend: tmi]
 
-**Chainguard Base Images**: The tmi server uses [Chainguard](https://chainguard.dev/) images for minimal attack surface with daily security updates
-
-**Non-root Execution**: All containers run as `nonroot:nonroot` by default
-
-**Security Scanning**: Regular vulnerability scanning with Grype (Anchore)
-
-**Static Binaries**: Built with `CGO_ENABLED=0` for no runtime dependencies
-
-**Minimal Attack Surface**: No shell, package manager, or unnecessary tools in runtime images (~57MB total)
+- **Chainguard Base Images**: The tmi server uses [Chainguard](https://chainguard.dev/) images for a minimal attack surface with daily security updates.
+- **Non-root Execution**: All containers run as `nonroot:nonroot` by default.
+- **Security Scanning**: Regular vulnerability scanning with Grype (Anchore).
+- **Static Binaries**: Built with `CGO_ENABLED=0` for no runtime dependencies.
+- **Minimal Attack Surface**: No shell, package manager, or unnecessary tools in runtime images (~57 MB total).
 
 ## Scalability Architecture [Backend: tmi]
 
 ### Horizontal Scaling
 
-**Stateless Servers**: The tmi servers are designed for horizontal scaling
-
-**Load Balancing**: Round-robin or least-connections load balancing
-
-**Session Affinity**: Redis-based session storage for multi-server deployment
-
-**Database Scaling**: Read replicas and connection pooling
+- **Stateless Servers**: The tmi servers are designed for horizontal scaling.
+- **Load Balancing**: Round-robin or least-connections load balancing.
+- **Session Affinity**: Redis-based session storage for multi-server deployment.
+- **Database Scaling**: Read replicas and connection pooling.
 
 ### Performance Optimization
 
-**Caching Strategy**: Multi-layer caching with Redis and application cache
-
-**Connection Pooling**: Database and Redis connection pooling
-
-**Lazy Loading**: On-demand resource loading and pagination
-
-**CDN Integration**: Static asset delivery through CDN
+- **Caching Strategy**: Multi-layer caching with Redis and application cache.
+- **Connection Pooling**: Database and Redis connection pooling.
+- **Lazy Loading**: On-demand resource loading and pagination.
+- **CDN Integration**: Static asset delivery through CDN.
 
 ### Resource Management
 
-**Memory Management**: Efficient Go garbage collection tuning
-
-**Connection Limits**: Appropriate limits for concurrent connections
-
-**Rate Limiting**: API and WebSocket rate limiting
-
-**Resource Quotas**: Per-user and per-organization resource limits
+- **Memory Management**: Efficient Go garbage collection tuning.
+- **Connection Limits**: Appropriate limits for concurrent connections.
+- **Rate Limiting**: API and WebSocket rate limiting.
+- **Resource Quotas**: Per-user and per-organization resource limits.
 
 ## Deployment Architecture [Backend: tmi]
 
 ### Container Strategy
 
-**Docker Images**: Multi-stage builds with Chainguard base images
-- Builder: `cgr.dev/chainguard/go:latest` for secure Go compilation
-- Runtime: `cgr.dev/chainguard/static:latest` for minimal attack surface (~57MB)
+**Docker Images**: Multi-stage builds with Chainguard base images.
+- Builder: `cgr.dev/chainguard/go:latest` for secure Go compilation.
+- Runtime: `cgr.dev/chainguard/static:latest` for minimal attack surface (~57 MB).
 
-**Static Binaries**: Built with `CGO_ENABLED=0` for maximum portability
+**Static Binaries**: Built with `CGO_ENABLED=0` for maximum portability.
 
-**Security Hardening**: Non-root execution (`nonroot:nonroot`), no shell in runtime
+**Security Hardening**: Non-root execution (`nonroot:nonroot`), no shell in runtime.
 
-**Configuration Management**: Environment-based configuration
+**Configuration Management**: Environment-based configuration.
 
-**Health Checks**: Comprehensive health check endpoints
+**Health Checks**: Comprehensive health check endpoints.
 
-**Database Support**: Container builds support PostgreSQL, MySQL, SQLServer, SQLite (Oracle excluded due to CGO requirement)
+**Database Support**: Container builds support PostgreSQL, MySQL, SQL Server, and SQLite. Oracle is excluded due to a CGO requirement.
 
 ### Orchestration
 
-**Kubernetes Deployment**: Cloud-native orchestration option
-
-**Service Mesh**: Advanced networking and security
-
-**GitOps**: Infrastructure and application deployment automation
-
-**Blue-Green Deployment**: Zero-downtime deployment strategy
+- **Kubernetes Deployment**: Cloud-native orchestration option.
+- **Service Mesh**: Advanced networking and security.
+- **GitOps**: Infrastructure and application deployment automation.
+- **Blue-Green Deployment**: Zero-downtime deployment strategy.
 
 ## Implementation Reference
 
@@ -1812,16 +1852,16 @@ For complete implementation details, see the source repository: `docs/reference/
 
 <!-- Updated from: docs/migrated/developer/planning/user-group-management-apis.md on 2025-01-24 -->
 
-TMI provides comprehensive admin-level user and group management APIs:
+TMI provides admin-level user and group management APIs.
 
-**Admin-Only APIs (Cross-Provider)** - All implemented:
-- `GET/PATCH/DELETE /admin/users` - List, update, delete users across all providers
-- `GET/POST/PATCH/DELETE /admin/groups` - Manage groups including provider-independent groups (provider="*")
-- Note: Group deletion returns 501 (placeholder for future implementation)
+**Admin-Only APIs (Cross-Provider)** --- all implemented:
+- `GET/PATCH/DELETE /admin/users` - List, update, and delete users across all providers.
+- `GET/POST/PATCH/DELETE /admin/groups` - Manage groups, including provider-independent groups (`provider="*"`).
+- Group deletion currently returns 501 (placeholder for future implementation).
 
-**SAML UI-Driven APIs (Provider-Scoped)** - All implemented:
-- `GET /saml/providers/{idp}/users` - List users for SAML provider autocomplete
-- Enhanced `GET /oauth2/providers/{idp}/groups` with authorization checks
+**SAML UI-Driven APIs (Provider-Scoped)** --- all implemented:
+- `GET /saml/providers/{idp}/users` - List users for SAML provider autocomplete.
+- `GET /oauth2/providers/{idp}/groups` - List groups with authorization checks.
 
 **Implementation Components**:
 - Database stores: `api/user_store.go`, `api/group_store.go`
@@ -1835,7 +1875,7 @@ For complete design decisions, see the source repository: `docs/migrated/develop
 
 <!-- Migrated from: docs/reference/README.md on 2025-01-24 -->
 
-The TMI source repository contains comprehensive reference documentation organized in the `docs/reference/` directory:
+The TMI source repository contains reference documentation organized in the `docs/reference/` directory.
 
 ### Directory Structure
 
@@ -1853,30 +1893,18 @@ The TMI source repository contains comprehensive reference documentation organiz
 
 <!-- Migrated from: docs/reference/features/README.md on 2026-01-25 -->
 
-The `docs/reference/features/` directory contains technical documentation for major features:
+The `docs/reference/features/` directory contains technical documentation for major features.
 
-- **collaborative-editing.md** - Real-time collaborative editing implementation
-  - WebSocket communication architecture
-  - State synchronization
-  - Conflict resolution
-  - Presence and awareness
-  - Permission management (Owner/Writer/Reader roles)
-
-- **dfd-user-interaction-guide.md** - DFD editor user interaction patterns
-  - Node and edge manipulation
-  - Selection and multi-select
-  - Keyboard shortcuts
-  - Context menus
-  - Visual feedback
-
-- **status-severity-priority-values.md** - Status, severity, and priority value definitions
+- **`collaborative-editing.md`** - Real-time collaborative editing implementation, covering WebSocket communication architecture, state synchronization, conflict resolution, presence and awareness, and permission management (Owner/Writer/Reader roles).
+- **`dfd-user-interaction-guide.md`** - DFD editor user interaction patterns, covering node and edge manipulation, selection and multi-select, keyboard shortcuts, context menus, and visual feedback.
+- **`status-severity-priority-values.md`** - Status, severity, and priority value definitions.
 
 ### Key Reference Files
 
-- **`collaboration-protocol.md`** - Complete WebSocket collaboration protocol specification including roles (Host, Participant, Presenter), message types, session lifecycle, undo/redo mechanics, and security considerations
-- **`tmi-openapi.json`** - OpenAPI 3.0.3 specification for the REST API
-- **`tmi-asyncapi.yml`** - AsyncAPI specification for WebSocket real-time collaboration
-- **`tmi.arazzo.yaml`** / **`tmi.arazzo.json`** - Arazzo workflow specifications with PKCE OAuth flows
+- **`collaboration-protocol.md`** - Complete WebSocket collaboration protocol specification, including roles (Host, Participant, Presenter), message types, session lifecycle, undo/redo mechanics, and security considerations.
+- **`tmi-openapi.json`** - OpenAPI 3.0.3 specification for the REST API.
+- **`tmi-asyncapi.yml`** - AsyncAPI specification for WebSocket real-time collaboration.
+- **`tmi.arazzo.yaml`** / **`tmi.arazzo.json`** - Arazzo workflow specifications with PKCE OAuth flows.
 
 For detailed API specifications, see [[API-Specifications]].
 
@@ -1885,7 +1913,7 @@ For detailed API specifications, see [[API-Specifications]].
 
 <!-- Migrated from: docs/developer/features/validation-framework.md on 2026-01-25 -->
 
-The tmi-ux ThreatModel validation system provides comprehensive client-side validation for threat model objects, ensuring they conform to the OpenAPI specification and maintain internal consistency. The system is designed to be flexible and extensible, supporting different diagram types and validation requirements.
+The tmi-ux ThreatModel validation system provides client-side validation for threat model objects, ensuring they conform to the OpenAPI specification and maintain internal consistency. The system is flexible and extensible, supporting different diagram types and validation requirements.
 
 ### Basic Usage
 
@@ -1962,7 +1990,7 @@ const result = this.validator.validate(threatModel, config);
 
 ### Custom Diagram Validators
 
-Extend validation for new diagram types by implementing the `DiagramValidator` interface:
+You can extend validation for new diagram types by implementing the `DiagramValidator` interface:
 
 ```typescript
 import { DiagramValidator, ValidationContext, ValidationError } from './validation';
@@ -1999,7 +2027,7 @@ this.validator.registerDiagramValidator(new CustomDiagramValidator());
 
 ### Validation Results
 
-The validation result provides detailed information about validation status:
+The validation result provides detailed information about validation status.
 
 ```typescript
 interface ValidationResult {
@@ -2122,30 +2150,30 @@ export class ThreatModelEditComponent {
 
 ### Performance Considerations
 
-1. **Use schema-only validation** (`validateSchema`) during editing for faster feedback
-2. **Use full validation** (`validate`) before saving or importing
-3. **Debounce validation** in real-time scenarios to avoid excessive processing
-4. **Configure maxErrors** to limit processing when many errors are expected
-5. **Use failFast** for quick feedback when only the first error matters
+1. **Use schema-only validation** (`validateSchema`) during editing for faster feedback.
+2. **Use full validation** (`validate`) before saving or importing.
+3. **Debounce validation** in real-time scenarios to avoid excessive processing.
+4. **Configure `maxErrors`** to limit processing when many errors are expected.
+5. **Use `failFast`** for quick feedback when only the first error matters.
 
 ### Extending the System
 
 #### Adding New Diagram Types
 
-1. Implement the `DiagramValidator` interface
-2. Define validation rules for the new type
-3. Register the validator with `registerDiagramValidator()`
-4. The system automatically handles version patterns (e.g., `DFD-1.0.x`)
+1. Implement the `DiagramValidator` interface.
+2. Define validation rules for the new type.
+3. Register the validator with `registerDiagramValidator()`.
+4. The system automatically handles version patterns (e.g., `DFD-1.0.x`).
 
 #### Adding Custom Field Validation
 
-1. Create `FieldValidationRule` objects
-2. Include them in validation config via `customRules`
-3. Use `customValidator` function for complex logic
+1. Create `FieldValidationRule` objects.
+2. Include them in the validation config via `customRules`.
+3. Use the `customValidator` function for complex logic.
 
 ## Next Steps
 
-- [API Integration](API-Integration.md) - Learn to integrate with TMI APIs
-- [Testing](Testing.md) - Testing strategies and patterns
-- [Extending TMI](Extending-TMI.md) - Addon development and webhooks
-- [Security Best Practices](Security-Best-Practices.md) - Security guidelines
+- [[API-Integration]] - Learn to integrate with TMI APIs
+- [[Testing]] - Testing strategies and patterns
+- [[Extending-TMI]] - Addon development and webhooks
+- [[Security-Best-Practices]] - Security guidelines
