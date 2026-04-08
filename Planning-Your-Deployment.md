@@ -7,8 +7,8 @@ This guide helps you plan and prepare for deploying TMI (Threat Modeling Improve
 TMI is a collaborative threat modeling platform with:
 - Real-time collaborative diagram editing via WebSockets
 - Role-based access control (reader, writer, owner)
-- OAuth authentication with JWT
-- RESTful API with OpenAPI 3.0 specification
+- OAuth 2.0 authentication with PKCE (RFC 7636) and JWT
+- RESTful API with OpenAPI 3.0.3 specification
 - Support for multiple threat modeling frameworks (STRIDE, CIA, LINDDUN, etc.)
 
 ## Architecture Overview
@@ -19,7 +19,7 @@ TMI is a collaborative threat modeling platform with:
                       ↓
             [TMI Server Instances]
                       ↓
-            [Database Cluster (PostgreSQL)]
+            [Database (PostgreSQL/Oracle/MySQL/SQL Server/SQLite)]
             [Cache Cluster (Redis)]
             [Monitoring Stack]
 ```
@@ -27,9 +27,9 @@ TMI is a collaborative threat modeling platform with:
 ### Key Components
 - **TMI Server**: Go HTTP server with WebSocket support for real-time collaboration
 - **TMI Web Application**: Angular/TypeScript frontend
-- **PostgreSQL Database**: Primary data storage for threat models, diagrams, and user data
+- **Database**: Primary data storage for threat models, diagrams, and user data (supports PostgreSQL, Oracle, MySQL, SQL Server, and SQLite via GORM)
 - **Redis Cache**: Session storage, caching, and real-time WebSocket message coordination
-- **OAuth Integration**: Authentication via Google, GitHub, and Microsoft
+- **OAuth/SAML Integration**: Authentication via configurable identity providers (Google, GitHub, Microsoft, or any OAuth 2.0/SAML provider)
 - **Load Balancer**: Traffic distribution, SSL termination, health checks (production)
 - **Monitoring**: Observability stack for metrics and alerts (recommended)
 
@@ -39,7 +39,7 @@ TMI is a collaborative threat modeling platform with:
 **Best for**: Small teams, development/staging environments
 
 **Components**:
-- Single server running TMI server, web app, PostgreSQL, and Redis
+- Single server running TMI server, web app, database (e.g., PostgreSQL), and Redis
 - Nginx reverse proxy for SSL termination
 - Local file-based logging
 - Basic monitoring with health checks
@@ -67,7 +67,7 @@ TMI is a collaborative threat modeling platform with:
 ### 3. Cloud Terraform Templates (Recommended)
 **Best for**: Deploying to AWS, OCI, GCP, or Azure with minimal effort
 
-TMI provides **8 ready-to-use Terraform templates** — public and private variants for each of 4 cloud providers. Each template deploys a complete TMI stack (Kubernetes cluster, managed PostgreSQL, Redis, load balancer, secrets, logging) with a single `terraform apply`.
+TMI provides **8 ready-to-use Terraform templates** -- public and private variants for each of 4 cloud providers. Each template deploys a complete TMI stack (Kubernetes cluster, managed PostgreSQL, Redis, load balancer, secrets, logging) with a single `terraform apply`.
 
 **Public templates** are internet-accessible, low-cost deployments for evaluation:
 
@@ -78,12 +78,12 @@ TMI provides **8 ready-to-use Terraform templates** — public and private varia
 | **GCP** | ~$80-100 | GKE Autopilot + Cloud SQL |
 | **AWS** | ~$140-150 | EKS + t3.medium node |
 
-**Private templates** are for internal deployments with no public ingress — the deployer establishes connectivity (VPN, bastion, etc.).
+**Private templates** are for internal deployments with no public ingress -- the deployer establishes connectivity (VPN, bastion, etc.).
 
 **Pros**: One-command deployment, provider-native services, automatic secret generation, WebSocket support configured
 **Cons**: Requires cloud provider account and Terraform knowledge
 
-See [Terraform Deployment](Terraform-Deployment) for full details.
+See [[Terraform-Deployment]] for full details.
 
 ### 4. Container Orchestration (Custom)
 **Best for**: Organizations with existing Kubernetes infrastructure
@@ -91,7 +91,7 @@ See [Terraform Deployment](Terraform-Deployment) for full details.
 **Components**:
 - Existing Kubernetes cluster
 - TMI deployed via Helm or raw manifests
-- External PostgreSQL and Redis
+- External database and Redis
 - Custom ingress/load balancer configuration
 
 **Pros**: Integrates with existing infrastructure, full control
@@ -105,26 +105,26 @@ See [Terraform Deployment](Terraform-Deployment) for full details.
 
 #### System Requirements
 - **Operating System**: Linux, macOS, or Windows (with WSL)
-- **PostgreSQL**: Version 12 or higher
+- **Database**: PostgreSQL 12+, Oracle, MySQL, SQL Server, or SQLite (PostgreSQL recommended for production)
 - **Redis**: Version 6 or higher
-- **Node.js**: Version 20+ (for web app)
-- **Go**: Version 1.24+ (for building server)
+- **Node.js**: Version 22+ (for web app)
+- **Go**: Version 1.26+ (for building server)
 
 #### Network & Security
 - Domain name with DNS configured (for production)
 - SSL/TLS certificates (Let's Encrypt recommended)
-- Inbound access on configured ports (default: 8080 for API, 4200 for web app)
+- Inbound access on configured ports (default: 8080 for API server)
 - Outbound HTTPS access to OAuth providers
 - Firewall configured to restrict database/Redis access
 
 #### OAuth Applications
-You need to register OAuth applications with at least one provider:
+You need to register OAuth applications with at least one provider. TMI supports any OAuth 2.0 provider via environment-variable-based configuration (`OAUTH_PROVIDERS_<NAME>_*`). Common providers include:
 - **Google**: [Google Cloud Console](https://console.cloud.google.com/)
 - **GitHub**: [GitHub Developer Settings](https://github.com/settings/developers)
 - **Microsoft**: [Azure Portal](https://portal.azure.com/)
 
 Each OAuth application needs:
-- Client ID and Client Secret
+- Client ID (Client Secret for confidential clients; public clients use PKCE)
 - Authorized redirect URIs configured
 - Appropriate scopes enabled
 
@@ -172,7 +172,7 @@ Use this matrix to choose your deployment approach:
 - Less infrastructure control
 - Vendor lock-in
 
-**See**: [Heroku Deployment Guide](Deploying-TMI-Server#heroku-deployment)
+See [[Deploying-TMI-Server|Heroku Deployment Guide]]
 
 ### Traditional Server (VPS/Bare Metal)
 **Best for**: Maximum control, existing infrastructure
@@ -188,7 +188,7 @@ Use this matrix to choose your deployment approach:
 - Need to manage OS updates
 - Security hardening is your responsibility
 
-**See**: [Traditional Server Deployment](Deploying-TMI-Server#traditional-server-deployment)
+See [[Deploying-TMI-Server|Traditional Server Deployment]]
 
 ### Docker/Docker Compose
 **Best for**: Consistent environments, easy local development
@@ -204,7 +204,7 @@ Use this matrix to choose your deployment approach:
 - Single-host limitations
 - Need orchestration for production HA
 
-**See**: [Docker Deployment](Deploying-TMI-Server#docker-deployment)
+See [[Deploying-TMI-Server|Docker Deployment]]
 
 ### Kubernetes
 **Best for**: Large-scale deployments, cloud-native architecture
@@ -220,12 +220,13 @@ Use this matrix to choose your deployment approach:
 - Operational complexity
 - Overkill for small deployments
 
-**See**: [Kubernetes Deployment](Deploying-TMI-Server#kubernetes-deployment)
+See [[Deploying-TMI-Server|Kubernetes Deployment]]
 
 ## Security Planning
 
 ### Authentication Strategy
-- **OAuth Providers**: Choose which providers to enable (Google, GitHub, Microsoft)
+- **OAuth Providers**: Choose which providers to enable (any OAuth 2.0 or SAML provider)
+- **PKCE**: OAuth 2.0 authorization code flow uses PKCE (RFC 7636) for public clients
 - **JWT Configuration**: Plan token expiration and refresh policies
 - **Session Management**: Redis for session storage with appropriate TTLs
 - **HTTPS**: Required for all production deployments
@@ -237,7 +238,7 @@ Use this matrix to choose your deployment approach:
 - **Rate Limiting**: Implement at load balancer or reverse proxy level
 
 ### Data Security
-- **Database Encryption**: Enable encryption at rest for PostgreSQL
+- **Database Encryption**: Enable encryption at rest for your database
 - **Backup Encryption**: Encrypt all database backups
 - **Secret Management**: Use environment variables or secret management tools (Vault, etc.)
 - **Audit Logging**: Enable application and database audit logs
@@ -286,7 +287,7 @@ Use this matrix to choose your deployment approach:
 - [ ] Backup storage configured and tested
 
 ### Database & Cache
-- [ ] PostgreSQL installed and configured
+- [ ] Database installed and configured (PostgreSQL, Oracle, MySQL, SQL Server, or SQLite)
 - [ ] Redis installed and configured
 - [ ] Database backups scheduled
 - [ ] Connection pooling configured
@@ -303,7 +304,7 @@ Use this matrix to choose your deployment approach:
 - [ ] Log aggregation configured
 - [ ] Metrics collection setup
 - [ ] Alert rules defined
-- [ ] Health check endpoints configured
+- [ ] Health check configured (TMI uses the root endpoint `/` for health checks)
 - [ ] Dashboard created
 
 ### Documentation
@@ -319,8 +320,8 @@ Use this matrix to choose your deployment approach:
 ```
 Developer Machine
 ├── TMI Server (localhost:8080)
-├── TMI Web App (localhost:4200)
-├── PostgreSQL (Docker container)
+├── TMI Web App (localhost:4200, Angular dev server)
+├── Database (Docker container or SQLite)
 └── Redis (Docker container)
 ```
 
@@ -332,7 +333,7 @@ Developer Machine
 Staging Server
 ├── TMI Server (staging-api.example.com)
 ├── TMI Web App (staging.example.com)
-├── PostgreSQL (managed service or dedicated server)
+├── Database (managed service or dedicated server)
 └── Redis (managed service or dedicated server)
 ```
 
@@ -346,7 +347,7 @@ Load Balancer (HTTPS)
 ├── TMI Web App (static hosting or CDN)
 │
 Database Layer
-├── PostgreSQL (primary + read replicas)
+├── Database (primary + read replicas, PostgreSQL recommended)
 └── Redis (cluster or sentinel)
 │
 Monitoring Stack
@@ -360,29 +361,29 @@ Monitoring Stack
 
 ## Next Steps
 
-1. **Choose your deployment approach** based on the decision matrix
-2. **Review [Deploying TMI Server](Deploying-TMI-Server)** for detailed server deployment instructions
-3. **Review [Deploying TMI Web Application](Deploying-TMI-Web-Application)** for frontend deployment
-4. **Setup [Authentication](Setting-Up-Authentication)** with your chosen OAuth providers
-5. **Configure [Database](Database-Setup)** for your environment
-6. **Integrate [Components](Component-Integration)** to connect everything together
-7. **Complete [Post-Deployment](Post-Deployment)** verification and testing
+1. **Choose your deployment approach** based on the decision matrix above
+2. **Review [[Deploying-TMI-Server]]** for detailed server deployment instructions
+3. **Review [[Deploying-TMI-Web-Application]]** for frontend deployment
+4. **Set up [[Setting-Up-Authentication|authentication]]** with your chosen OAuth providers
+5. **Configure your [[Database-Setup|database]]** for your environment
+6. **Integrate [[Component-Integration|components]]** to connect everything together
+7. **Complete [[Post-Deployment]]** verification and testing
 
 ## Getting Help
 
-- **Documentation**: [Home](Home) | [FAQ](FAQ)
-- **Common Issues**: [Common Issues](Common-Issues)
+- **Documentation**: [[Home]] | [[FAQ]]
+- **Common Issues**: [[Common-Issues]]
 - **GitHub**: [TMI Repository](https://github.com/ericfitz/tmi)
 - **Community**: File an issue on GitHub for questions
 
 ## Related Pages
 
-- [Deploying TMI Server](Deploying-TMI-Server)
-- [Deploying TMI Web Application](Deploying-TMI-Web-Application)
-- [Setting Up Authentication](Setting-Up-Authentication)
-- [Database Setup](Database-Setup)
-- [Security Best Practices](Security-Best-Practices)
-- [Configuration Reference](Configuration-Reference)
+- [[Deploying-TMI-Server]] -- Server deployment instructions
+- [[Deploying-TMI-Web-Application]] -- Frontend deployment
+- [[Setting-Up-Authentication]] -- OAuth provider configuration
+- [[Database-Setup]] -- Database installation and configuration
+- [[Security-Best-Practices]] -- Security guidelines
+- [[Configuration-Reference]] -- Full configuration variable reference
 
 ## Detailed Guides (GitHub Repository)
 

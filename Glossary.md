@@ -8,25 +8,29 @@ This page defines TMI-specific terms and concepts used throughout the applicatio
 A comprehensive document that identifies, analyzes, and documents potential security threats to a system or application. In TMI, a threat model contains diagrams, threat assessments, and recommendations for risk mitigation.
 
 ### Data Flow Diagram (DFD)
-A visual representation of how data moves through a system. DFDs show processes, data stores, actors (external entities), and the data flows between them. The foundation for threat identification.
+A visual representation of how data moves through a system. DFDs show processes, data stores, actors, security boundaries, and the data flows between them. The foundation for threat identification.
 
 ### Element
 A component within a Data Flow Diagram. Types include:
 - **Process** - Application or service that processes data
 - **Data Store** - Database, cache, or file system
-- **Actor** - External entity or user
-- **Inter-Trust Boundary** - Security boundary between elements
+- **Actor** - Person, system, or external entity that interacts with the modeled system
+- **Security Boundary** - Boundary delineating different security zones
+- **Text Box** - Annotation or label element for documentation
 
 ### Data Flow
 A connection between elements showing the movement of data. Data flows are analyzed for security threats.
 
 ### Threat
-A potential security risk or vulnerability identified in a threat model. Threats include attack vectors, security weaknesses, and possible exploitation paths.
+A potential security risk or vulnerability identified in a threat model. Each threat has a **name** (not "title"), and may include description, severity, likelihood, risk level, score, priority, status, mitigation details, CWE identifiers, CVSS vectors, and an optional link to an issue tracker. Threats can be associated with a specific diagram and cell element.
 
 ### Threat Framework
 A structured methodology for identifying threats. Supported frameworks:
 - **STRIDE** - Spoofing, Tampering, Repudiation, Information Disclosure, Denial of Service, Elevation of Privilege
 - **CIA** - Confidentiality, Integrity, Availability
+- **LINDDUN** - Linkability, Identifiability, Non-repudiation, Detectability, Disclosure of information, Unawareness, Non-compliance (privacy-focused)
+- **DIE** - Distributed, Immutable, Ephemeral (cloud-native security)
+- **PLOT4ai** - Privacy-focused framework for AI/ML threat modeling
 
 ## Security & Access Control
 
@@ -61,12 +65,11 @@ An entity (user or group) referenced in authorization:
 - **group** - Collection of users from an identity provider
 
 ### Identity Provider (IdP)
-An external service that authenticates users and provides identity information:
-- **Google** - Google Workspace accounts
-- **GitHub** - GitHub user accounts
-- **Microsoft** - Azure AD and Microsoft 365 accounts
-- **SAML** - Custom SAML 2.0 providers
-- **test** - Built-in test provider for development
+An external service that authenticates users and provides identity information. TMI supports dynamically configured providers via two protocols:
+- **OAuth 2.0 / OpenID Connect** - Any standards-compliant OIDC provider (e.g., Google, GitHub, Microsoft Entra ID) configured through environment variables or YAML
+- **SAML 2.0** - Any SAML-compliant identity provider (e.g., Okta, ADFS) configured with metadata URL and attribute mappings
+
+Providers are not hard-coded; each deployment configures the set of enabled providers.
 
 ## API & Integration
 
@@ -74,10 +77,10 @@ An external service that authenticates users and provides identity information:
 HTTP-based API for programmatic access to threat models, diagrams, and threats. Follows RESTful principles with JSON payloads.
 
 ### WebSocket
-Real-time bidirectional communication protocol enabling collaborative diagram editing. Used for live updates when multiple users edit simultaneously.
+Real-time bidirectional communication protocol enabling collaborative diagram editing. Used for live updates when multiple users edit simultaneously. WebSocket connections use ticket-based authentication: clients first request a short-lived ticket via the REST API (`/ws/ticket`), then present that ticket as a query parameter when establishing the WebSocket connection. This avoids exposing JWTs in WebSocket URLs or server logs.
 
-### OAuth 2.0
-Industry-standard authentication protocol. TMI uses OAuth for secure authentication with external identity providers.
+### OAuth 2.0 with PKCE
+Industry-standard authentication protocol. TMI uses the OAuth 2.0 Authorization Code flow with PKCE (Proof Key for Code Exchange, RFC 7636) for secure authentication with external identity providers. PKCE prevents authorization code interception attacks and is mandatory for all OAuth flows. Only the S256 code challenge method is supported.
 
 ### JWT (JSON Web Token)
 A cryptographically signed token representing an authenticated user. Used to authorize API requests.
@@ -104,7 +107,7 @@ In-memory cache and message broker providing:
 - Temporary data storage
 
 ### Schema
-The structure of database tables and their relationships. Includes tables for threat models, diagrams, threats, users, authorization, and metadata.
+The structure of database tables and their relationships. Includes tables for threat models, diagrams, threats, users, authorization, audit trails, and metadata. Schema changes are managed through GORM `AutoMigrate`, which automatically creates and updates tables, columns, indexes, and constraints based on Go struct definitions at server startup.
 
 ## Development & Deployment
 

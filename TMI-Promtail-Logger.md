@@ -1,14 +1,14 @@
 # TMI Promtail Logger
 
-Promtail logger application for sending TMI server logs to Grafana via Loki.
+Log forwarding service that sends TMI server logs to Grafana via Loki.
 
-> **Important**: Promtail is entering End-of-Life (EOL) phase and is expected to reach EOL on March 2, 2026. All future feature development will occur in [Grafana Alloy](https://grafana.com/docs/alloy/latest/). Consider migrating to Alloy for new deployments.
+> **End of Life:** Promtail reached End-of-Life (EOL) on March 2, 2026. It no longer receives feature updates or bug fixes. All future development occurs in [Grafana Alloy](https://grafana.com/docs/alloy/latest/). New deployments should use Alloy, and existing Promtail deployments should plan migration.
 
 ## Overview
 
 The TMI Promtail Logger is a lightweight log forwarding service that streams TMI server logs to Grafana Loki for centralized logging, monitoring, and analysis. It uses Grafana's Promtail agent configured specifically for Heroku deployments to collect and forward logs in real-time.
 
-**Repository**: `/Users/efitz/Projects/tmi-promtail`
+**Repository**: [github.com/ericfitz/tmi-promtail](https://github.com/ericfitz/tmi-promtail)
 
 This tool enables comprehensive log management for TMI server deployments, making it easy to:
 - Search and filter logs across time ranges
@@ -19,12 +19,12 @@ This tool enables comprehensive log management for TMI server deployments, makin
 
 ## Features
 
-- **Heroku Integration** - Designed for Heroku log drain integration
-- **Real-time Streaming** - Forwards logs to Loki as they're generated
-- **Label Enrichment** - Automatically labels logs with app, environment, and dyno information
-- **Secure Transport** - HTTPS connection with basic authentication
-- **Low Resource Usage** - Lightweight Promtail agent with minimal overhead
-- **Auto-scaling** - Scales with your Heroku dynos
+- **Heroku Integration** -- Designed for Heroku log drain integration
+- **Real-time Streaming** -- Forwards logs to Loki as they are generated
+- **Label Enrichment** -- Automatically labels logs with app, environment, and dyno information
+- **Secure Transport** -- HTTPS connection with basic authentication
+- **Low Resource Usage** -- Lightweight Promtail agent with minimal overhead
+- **Heroku Log Drain** -- Receives logs from all dynos via Heroku's drain system
 
 ## Architecture
 
@@ -77,64 +77,16 @@ TMI supports two Promtail deployment methods:
 
 | Method | Use Case | Repository |
 |--------|----------|------------|
-| **Heroku Deployment** | Production Heroku deployments | `/Users/efitz/Projects/tmi-promtail` |
-| **Local Docker Container** | Development and testing | Built-in TMI project |
+| **Heroku Deployment** | Production Heroku deployments | [github.com/ericfitz/tmi-promtail](https://github.com/ericfitz/tmi-promtail) |
+| **Local Docker Container** | Development and testing | See Promtail Container Setup (not currently integrated into TMI project) |
 
 ## Local Docker Container (Development)
 
 <!-- Migrated from: docs/developer/setup/promtail-container.md on 2025-01-24 -->
 
-For local development, TMI includes a containerized Promtail instance that collects logs from the TMI server.
+> **Note**: The local Docker container setup described in the [migrated documentation](TMI-Promtail-Container-Setup) (Dockerfile.promtail, promtail/ directory, and Make targets) is not currently present in the TMI project repository. The documentation below is preserved for reference but may need to be re-implemented if local Promtail log collection is needed. Given Promtail's EOL status, consider using Grafana Alloy for new local logging setups.
 
-### Quick Start
-
-```bash
-# 1. Create config from template
-cp promtail/config.yaml.template promtail/config.yaml
-
-# 2. Edit config.yaml and add your Loki URL
-# Example: https://1234:glc_xxxxx@logs-prod-036.grafana.net/api/prom/push
-
-# 3. Build and start Promtail
-make build-promtail
-make start-promtail
-```
-
-### Container Architecture
-
-- **Fetcher Stage**: `cgr.dev/chainguard/wolfi-base:latest` - Downloads Promtail binary
-- **Runtime Stage**: `busybox:1.37-glibc` - Minimal runtime with POSIX shell
-- **Security**: Runs as non-root user (65534:65534), read-only log mounts
-
-### Environment Variables
-
-| Variable | Required | Description | Example |
-|----------|----------|-------------|---------|
-| `LOKI_URL` | **Yes** | Loki push endpoint | `https://1234:key@logs.grafana.net/api/prom/push` |
-| `LOKI_USERNAME` | No | Basic auth username | `1234567` |
-| `LOKI_PASSWORD` | No | Basic auth password | `glc_xxxxx` |
-
-### Make Commands
-
-| Command | Description |
-|---------|-------------|
-| `make build-promtail` | Build Promtail container image |
-| `make start-promtail` | Start Promtail with log collection |
-| `make stop-promtail` | Stop Promtail container |
-| `make clean-promtail` | Remove Promtail container |
-
-### Volume Mounts
-
-| Host Path | Container Path | Purpose |
-|-----------|---------------|---------|
-| `./logs/` | `/logs/` | Development logs (tmi.log, server.log) |
-| `/var/log/tmi/` | `/var/log/tmi/` | Production logs |
-
-### Security Notes
-
-- `promtail/config.yaml` contains credentials and is **not tracked by git**
-- `promtail/config.yaml.template` is safe to commit (no secrets)
-- Configuration is generated at container startup from environment variables
+For local development, the original design called for a containerized Promtail instance that collects logs from the TMI server. See the Promtail Container Setup page for the full container configuration reference.
 
 ---
 
@@ -157,7 +109,7 @@ For production deployments on Heroku, use the dedicated tmi-promtail repository.
 1. Log in to [Grafana Cloud](https://grafana.com/)
 2. Navigate to **Connections** > **Data Sources**
 3. Find your Loki data source
-4. Note the URL (e.g., `https://logs-prod-us-central1.grafana.net/loki/api/v1/push`)
+4. Note the URL (e.g., `https://logs-prod-NNN.grafana.net/loki/api/v1/push`)
 5. Create a new API key:
    - Go to **Security** > **API Keys**
    - Click **Add API key**
@@ -183,7 +135,7 @@ If you're running your own Loki instance:
 
 ```bash
 cd ~/Projects
-git clone <repository-url> tmi-promtail
+git clone git@github.com:ericfitz/tmi-promtail.git
 cd tmi-promtail
 ```
 
@@ -202,7 +154,7 @@ heroku buildpacks:add --index 2 https://github.com/heroku/heroku-buildpack-shell
 
 ```bash
 # Set Loki credentials
-heroku config:set LOKI_URL="https://logs-prod-us-central1.grafana.net/loki/api/v1/push"
+heroku config:set LOKI_URL="https://logs-prod-NNN.grafana.net/loki/api/v1/push"
 heroku config:set LOKI_USERNAME="123456"  # Your Grafana instance ID
 heroku config:set LOKI_PASSWORD="your-api-key-here"
 
@@ -583,25 +535,7 @@ heroku ps:type web=standard-1x --app your-promtail-app
 
 ### Local Docker Container Troubleshooting
 
-**Container Fails to Start:**
-```bash
-# Check for LOKI_URL
-docker logs promtail
-
-# Expected error if LOKI_URL not set:
-# ERROR: LOKI_URL environment variable is required
-```
-
-**Solution**: Ensure `promtail/config.yaml` exists or set `LOKI_URL` environment variable.
-
-**No Logs Being Shipped:**
-```bash
-# Check if files are being tailed
-docker logs promtail 2>&1 | grep "Adding target"
-
-# Should see:
-# level=info msg="Adding target" key="/logs/tmi.log:..."
-```
+> **Note**: The local Docker container setup is not currently integrated into the TMI project. See the Promtail Container Setup page for the original container documentation.
 
 ## Performance Considerations
 
@@ -609,7 +543,7 @@ docker logs promtail 2>&1 | grep "Adding target"
 
 Promtail is lightweight but dyno size depends on log volume:
 
-- **Hobby/Free**: Suitable for low-volume testing
+- **Basic**: Suitable for low-volume testing
 - **Standard-1X**: Good for production with moderate logs
 - **Standard-2X**: High-volume production deployments
 
@@ -624,7 +558,7 @@ heroku ps:type web=standard-2x --app your-promtail-app
 ### Cost Optimization
 
 - Promtail itself is open source and free
-- Heroku dyno costs apply (starting at $7/month for Standard-1X)
+- Heroku dyno costs apply (starting at $5/month for Basic, $25/month for Standard-1X)
 - Grafana Cloud has free tier (50GB logs/month)
 - Self-hosted Loki has no licensing costs
 
@@ -724,8 +658,8 @@ Alternatively, use Grafana Cloud's native Heroku integration:
 1. Install Grafana Cloud app from Heroku marketplace
 2. Configure directly without Promtail middleman
 
-Pros: Simpler setup, no Promtail management
-Cons: Less control over log processing and enrichment
+- **Pros:** Simpler setup, no Promtail management
+- **Cons:** Less control over log processing and enrichment
 
 ## Best Practices
 
@@ -753,12 +687,12 @@ Cons: Less control over log processing and enrichment
 4. **Set sensible retention** (balance cost vs. history)
 5. **Archive old logs** to S3 if needed
 
-## Related Resources
+## Related Pages
 
-- [Monitoring and Health](Monitoring-and-Health) - TMI monitoring guide
-- [Debugging Guide](Debugging-Guide) - Debugging techniques
-- [Performance Troubleshooting](Performance-Troubleshooting) - Performance issues
-- [Database Operations](Database-Operations) - Database monitoring
+- [[Monitoring-and-Health]] -- TMI monitoring guide
+- [[Debugging-Guide]] -- Debugging techniques
+- [[Performance-Troubleshooting]] -- Performance issues
+- [[Database-Operations]] -- Database monitoring
 
 ## External Documentation
 
@@ -776,9 +710,9 @@ For issues:
 2. Verify drain configuration: `heroku drains --app your-tmi-server-app`
 3. Test Loki connectivity with curl
 4. Review Grafana Cloud status page
-5. See [Getting Help](Getting-Help) for support channels
+5. See [[Getting-Help]] for support channels
 
 ---
 
-**Promtail Version**: 3.5.5 (auto-detected from GitHub API for local container)
-**License**: Apache License 2.0
+**Promtail Version:** 3.5.5 (EOL -- reached end of life on March 2, 2026)
+**License:** Apache License 2.0

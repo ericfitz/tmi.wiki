@@ -86,20 +86,23 @@ acme_directory = "staging"
 certmgr_image_url = "us-ashburn-1.ocir.io/<namespace>/certmgr:latest"
 ```
 
-### 2. Build and Push Function Image
+### 2. Build and Deploy Function Image
+
+The Makefile targets wrap the [Fn Project CLI](https://fnproject.io/) (`fn`). The `FN_APP` environment variable must be set to your OCI Function Application name.
 
 ```bash
-# Build the certificate manager function
+# Build the certificate manager function (runs `fn build`)
 make fn-build-certmgr
 
-# Push to OCI Container Registry
-make fn-deploy-certmgr
+# Deploy to OCI Functions (runs `fn deploy --app $FN_APP`)
+FN_APP=tmi-certmgr make fn-deploy-certmgr
 ```
 
 ### 3. Deploy Infrastructure
 
 ```bash
-cd terraform/environments/oci-free-tier
+# Use oci-private or oci-public depending on your deployment
+cd terraform/environments/oci-private
 terraform init
 terraform plan
 terraform apply
@@ -111,8 +114,8 @@ terraform apply
 # Invoke the function manually
 make fn-invoke-certmgr
 
-# Or use OCI CLI directly
-terraform output certificate_invoke_command
+# Or use the OCI CLI command shown in Terraform outputs
+terraform output -module=certificates invoke_command
 ```
 
 ### 5. Switch to Production
@@ -129,6 +132,8 @@ Then `terraform apply` to update.
 
 ### Terraform Variables
 
+#### Environment-level variables (e.g. `oci-private/variables.tf`)
+
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
 | `enable_certificate_automation` | bool | `false` | Enable the certificates module |
@@ -136,8 +141,25 @@ Then `terraform apply` to update.
 | `dns_zone_id` | string | (required) | OCID of the OCI DNS zone |
 | `acme_contact_email` | string | (required) | Email for Let's Encrypt notifications |
 | `acme_directory` | string | `staging` | ACME directory: `staging` or `production` |
-| `certificate_renewal_days` | number | `30` | Days before expiry to trigger renewal |
+| `certificate_renewal_days` | number | `30` | Days before expiry to trigger renewal (7-60) |
 | `certmgr_image_url` | string | (required) | Container image URL for the function |
+
+#### Module-level variables (additional inputs accepted by the certificates module)
+
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `compartment_id` | string | (required) | OCI compartment OCID |
+| `tenancy_ocid` | string | (required) | OCI tenancy OCID (for dynamic group creation) |
+| `name_prefix` | string | `tmi` | Prefix for resource names |
+| `subnet_id` | string | (required) | Subnet OCID for the Function Application |
+| `load_balancer_id` | string | (required) | OCID of the OCI Load Balancer |
+| `vault_id` | string | (required) | OCID of the OCI Vault |
+| `vault_key_id` | string | (required) | OCID of the Vault encryption key |
+| `function_memory_mb` | number | `256` | Function memory in MB (128, 256, 512, or 1024) |
+| `function_timeout_seconds` | number | `300` | Function timeout in seconds (30-300) |
+| `create_dynamic_group` | bool | `true` | Create dynamic group and IAM policies |
+| `existing_dynamic_group_name` | string | `null` | Existing dynamic group name (if `create_dynamic_group` is false) |
+| `tags` | map(string) | `{}` | Freeform tags for all resources |
 
 ### Function Environment Variables
 
@@ -155,23 +177,27 @@ These are automatically configured by Terraform:
 | `CERTMGR_COMPARTMENT_ID` | Compartment OCID |
 | `CERTMGR_NAME_PREFIX` | Prefix for resource names |
 | `CERTMGR_ACME_DIRECTORY` | Full ACME directory URL |
+| `CERTMGR_DRY_RUN` | Set to `true` to skip actual operations (testing only) |
 
 ## Certificate Lifecycle
 
 ### Initial Issuance
 
-1. Function starts and loads configuration
+1. Function starts and loads configuration (4-minute internal timeout)
 2. Checks for existing certificate in Vault
-3. If no certificate or expired:
-   - Generates ACME account key (stored in Vault)
+3. If no certificate or expiring within `certificate_renewal_days`:
+   - Gets or generates ACME account key (ECDSA P-256, stored in Vault)
    - Registers account with Let's Encrypt
-   - Requests certificate authorization
-   - Creates DNS TXT record for challenge
-   - Waits for DNS propagation
-   - Notifies Let's Encrypt to verify
-   - Receives and stores certificate in Vault
-   - Updates Load Balancer with certificate
-   - Cleans up DNS TXT record
+   - Requests certificate authorization (DNS-01 challenge)
+   - Creates `_acme-challenge.<domain>` TXT record in OCI DNS (TTL 60s)
+   - Waits 60 seconds for DNS propagation
+   - Accepts the challenge and waits for authorization
+   - Generates a new ECDSA P-256 certificate key and CSR
+   - Finalizes the order and receives the certificate chain
+   - Stores certificate and private key in Vault
+   - Creates (or replaces) certificate on the Load Balancer
+   - Updates the HTTPS listener to reference the new certificate
+   - Cleans up the DNS TXT record (deferred, runs even on failure)
 
 ### Renewal Check
 
@@ -232,12 +258,14 @@ jobs:
 
 ## Makefile Targets
 
+All targets except `fn-build-certmgr` require the `FN_APP` environment variable to be set to the OCI Function Application name. All targets require the Fn Project CLI (`fn`) to be installed.
+
 | Target | Description |
 |--------|-------------|
-| `fn-build-certmgr` | Build the certificate manager function |
-| `fn-deploy-certmgr` | Deploy function to OCI Functions |
-| `fn-invoke-certmgr` | Manually invoke the function |
-| `fn-logs-certmgr` | View function logs |
+| `fn-build-certmgr` | Build the certificate manager function (`fn build`) |
+| `fn-deploy-certmgr` | Build and deploy function to OCI Functions (`fn deploy --app $FN_APP`) |
+| `fn-invoke-certmgr` | Manually invoke the function (`fn invoke $FN_APP certmgr`) |
+| `fn-logs-certmgr` | View function logs (`fn logs $FN_APP certmgr`) |
 
 ## Secrets Storage
 
@@ -299,15 +327,16 @@ If rate limited:
 
 ### Function Timeout
 
-The function has a 5-minute timeout. Typical execution:
-- DNS propagation: 1-3 minutes
-- ACME challenge: ~30 seconds
-- Total: 2-4 minutes
+The function has a 5-minute (300 second) timeout, which is the OCI Functions maximum. The code enforces a 4-minute internal context deadline to allow for cleanup. Typical execution:
+- DNS propagation wait: 60 seconds (hardcoded)
+- ACME challenge verification: ~30 seconds
+- Load Balancer work requests: ~30 seconds
+- Total: ~2-3 minutes
 
 If timing out:
-1. Increase `function_timeout_seconds` (max 300)
+1. The default `function_timeout_seconds` is already 300 (the OCI maximum). Verify it has not been reduced.
 2. Check DNS zone TTL settings
-3. Review function logs for delays
+3. Review function logs for delays in ACME or Load Balancer work requests
 
 ## Staging vs Production
 
@@ -355,9 +384,23 @@ The created policies grant only necessary permissions:
 - Private key never leaves OCI (Vault → Load Balancer)
 - Certificate chain stored for transparency
 
-## Related Documentation
+## TMI Server Direct TLS
 
-- [Terraform Deployment](Terraform-Deployment)
-- [Security Operations](Security-Operations)
-- [OCI Container Deployment](OCI-Container-Deployment)
-- [Monitoring and Health](Monitoring-and-Health)
+The certificate automation described above deploys certificates to the **OCI Load Balancer**, which terminates TLS before forwarding traffic to the TMI application. The TMI server itself also supports direct TLS termination, configured via these environment variables:
+
+| Variable | Description |
+|----------|-------------|
+| `TMI_SERVER_TLS_ENABLED` | Set to `true` to enable TLS on the server |
+| `TMI_SERVER_TLS_CERT_FILE` | Path to PEM-encoded certificate file |
+| `TMI_SERVER_TLS_KEY_FILE` | Path to PEM-encoded private key file |
+| `TMI_SERVER_TLS_SUBJECT_NAME` | Expected TLS subject name |
+| `TMI_SERVER_HTTP_TO_HTTPS_REDIRECT` | Set to `true` to redirect HTTP to HTTPS |
+
+When using OCI Load Balancer TLS termination (the recommended approach for OCI deployments), these server-level TLS settings are not required. The Load Balancer handles HTTPS and forwards plain HTTP to the TMI container.
+
+## Related Pages
+
+- [[Terraform-Deployment]]
+- [[Security-Operations]]
+- [[OCI-Container-Deployment]]
+- [[Monitoring-and-Health]]

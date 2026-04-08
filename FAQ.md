@@ -12,7 +12,7 @@ Visit [https://www.tmi.dev](https://www.tmi.dev) to access the hosted instance. 
 
 ### What are the system requirements?
 For development:
-- Go 1.24+
+- Go 1.26+
 - Docker Desktop
 - Make
 
@@ -24,9 +24,9 @@ See [[Using-TMI-for-Threat-Modeling]] and [[Creating-Your-First-Threat-Model]] f
 ## Configuration & Setup
 
 ### How do I change the server port?
-Set the `SERVER_PORT` environment variable:
+Set the `TMI_SERVER_PORT` environment variable:
 ```bash
-export SERVER_PORT=9090
+export TMI_SERVER_PORT=9090
 ./bin/tmiserver
 ```
 
@@ -41,9 +41,9 @@ See [[Configuration-Reference]] for all configuration options.
 ### How do I enable HTTPS/TLS?
 Set TLS configuration variables:
 ```bash
-TLS_ENABLED=true
-TLS_CERT_FILE=/path/to/cert.pem
-TLS_KEY_FILE=/path/to/key.pem
+TMI_SERVER_TLS_ENABLED=true
+TMI_SERVER_TLS_CERT_FILE=/path/to/cert.pem
+TMI_SERVER_TLS_KEY_FILE=/path/to/key.pem
 ```
 
 See [[Configuration-Reference]] for complete TLS setup.
@@ -54,32 +54,35 @@ Each OAuth provider requires:
 2. Client secret (keep secure!)
 3. Callback URL configured on the provider
 
-Supported providers:
+Supported OAuth/OIDC providers:
 - GitHub
 - Google
-- Microsoft (Azure AD)
-- SAML
-- Custom providers
+- Microsoft (Entra ID)
+- Any generic OIDC-compliant provider
+
+TMI also supports SAML identity providers (configured separately).
 
 See [[Setting-Up-Authentication]] for provider-specific setup instructions.
 
 ### How do I change the JWT secret?
-Set the `JWT_SECRET` environment variable:
+Set the `TMI_JWT_SECRET` environment variable:
 ```bash
-export JWT_SECRET="your-long-random-secret-256-bits"
+export TMI_JWT_SECRET="your-long-random-secret-256-bits"
 ```
 
 **Important**: Change this from the default "secret" in production!
 
 ### How do I configure the database?
-Set PostgreSQL and Redis connection parameters:
+TMI supports five databases: PostgreSQL, Oracle, MySQL, SQL Server, and SQLite. Set the database and Redis connection URLs:
 ```bash
-DB_HOST=db.example.com
-DB_PORT=5432
-DB_USERNAME=postgres
-DB_PASSWORD=secret
-REDIS_HOST=cache.example.com
-REDIS_PORT=6379
+TMI_DATABASE_URL=postgres://postgres:secret@db.example.com:5432/tmi?sslmode=require
+TMI_REDIS_URL=redis://cache.example.com:6379/0
+```
+
+Alternatively, Redis can be configured with individual fields:
+```bash
+TMI_REDIS_HOST=cache.example.com
+TMI_REDIS_PORT=6379
 ```
 
 See [[Database-Setup]] and [[Configuration-Reference]] for details.
@@ -103,15 +106,15 @@ Key steps:
 6. Deploy [[Deploying-TMI-Web-Application]]
 7. Configure [[Monitoring-and-Health]]
 
-### What's the difference between development and production configuration?
+### What is the difference between development and production configuration?
 Development uses relaxed defaults for easier setup:
-- JWT_SECRET: "secret"
-- TLS_ENABLED: false
-- LOG_LEVEL: info
+- TMI_JWT_SECRET: "secret"
+- TMI_SERVER_TLS_ENABLED: false
+- TMI_LOG_LEVEL: info
 
 Production requires:
-- Strong JWT_SECRET
-- TLS_ENABLED: true
+- Strong TMI_JWT_SECRET
+- TMI_SERVER_TLS_ENABLED: true
 - More restrictive logging and access controls
 - Database backups and monitoring
 
@@ -146,15 +149,15 @@ Use authorization roles:
 
 See [[Collaborative-Threat-Modeling]] for step-by-step instructions.
 
-### What's the difference between Reader, Writer, and Owner?
+### What is the difference between Reader, Writer, and Owner?
 - **Reader** - View-only access
 - **Writer** - Can view and edit; cannot delete or change access
 - **Owner** - Full permissions including delete and access control
 
 See [[Glossary]] and [Authorization Reference](https://github.com/ericfitz/tmi/blob/master/docs/reference/architecture/AUTHORIZATION.md).
 
-### What's the "everyone" group?
-A pseudo-group granting access to all authenticated users. Useful for organization-wide documents:
+### What is the "everyone" group?
+A pseudo-group that grants access to all authenticated users. Useful for organization-wide documents:
 
 ```json
 {

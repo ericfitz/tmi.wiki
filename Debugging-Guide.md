@@ -18,34 +18,34 @@ TMI supports multiple log levels to control verbosity:
 
 ```bash
 # Via environment variable
-export LOG_LEVEL=debug
+export TMI_LOG_LEVEL=debug
 ./bin/tmiserver
 
-# Via configuration file
-echo "log_level: debug" >> config-development.yml
+# Via configuration file (under the logging: section in config-development.yml)
+# logging:
+#   level: debug
 
 # Via Docker
-docker run -e LOG_LEVEL=debug tmi-server
+docker run -e TMI_LOG_LEVEL=debug tmi-server
 ```
 
 ### Log Output Formats
 
-**Text format** (human-readable, development):
+TMI uses Go's `slog` package for structured logging. The output format is controlled by the `TMI_LOG_IS_DEV` setting:
+
+**Text format** (human-readable, development mode):
 ```bash
-export LOG_FORMAT=text
+export TMI_LOG_IS_DEV=true
 ```
 
 Example output:
 ```
-2025-01-15T10:30:00Z INFO  Server starting on :8080
-2025-01-15T10:30:01Z DEBUG Connected to PostgreSQL host=localhost port=5432
-2025-01-15T10:30:01Z DEBUG Connected to Redis host=localhost port=6379
+time=2025-01-15T10:30:00Z level=INFO msg="Server starting on :8080"
+time=2025-01-15T10:30:01Z level=DEBUG msg="Connected to PostgreSQL" host=localhost port=5432
+time=2025-01-15T10:30:01Z level=DEBUG msg="Connected to Redis" host=localhost port=6379
 ```
 
-**JSON format** (structured, production):
-```bash
-export LOG_FORMAT=json
-```
+**JSON format** (structured, production; this is the default when `TMI_LOG_IS_DEV` is false or unset):
 
 Example output:
 ```json
@@ -55,53 +55,71 @@ Example output:
 
 ### Component-Specific Logging
 
-Enable debug logging for specific components:
+Enable detailed logging for specific subsystems using the `TMI_LOG_*` environment variables:
 
 ```bash
-# Authentication debugging
-export LOG_LEVEL=debug
-export AUTH_DEBUG=true
+# Set log level to debug for verbose output
+export TMI_LOG_LEVEL=debug
 
-# Database query logging
-export DB_LOG_QUERIES=true
+# Log API request details
+export TMI_LOG_API_REQUESTS=true
 
-# WebSocket debugging
-export WS_DEBUG=true
+# Log API response details
+export TMI_LOG_API_RESPONSES=true
 
-# Webhook debugging
-export WEBHOOK_DEBUG=true
+# WebSocket message logging
+export TMI_LOG_WEBSOCKET_MESSAGES=true
+
+# Redact auth tokens in log output (recommended for shared environments)
+export TMI_LOG_REDACT_AUTH_TOKENS=true
+
+# Suppress logs for unauthenticated requests (e.g., health probes)
+export TMI_LOG_SUPPRESS_UNAUTH_LOGS=true
 ```
 
 ### Log File Configuration
 
-**Specify log file location**:
-```bash
-# Write logs to file
-export LOG_FILE=/var/log/tmi/server.log
-./bin/tmiserver
+TMI writes log files to a configurable directory. The log file is always named `tmi.log` within that directory. The default directory is `logs/` (relative to the working directory).
 
-# Or in configuration
-log:
-  level: debug
-  format: json
-  file: /var/log/tmi/server.log
+**Specify log directory**:
+```bash
+# Set the log directory via environment variable
+export TMI_LOG_DIR=/var/log/tmi
+./bin/tmiserver
+# Logs will be written to /var/log/tmi/tmi.log
+
+# Also send logs to console (stdout) in addition to the file
+export TMI_LOG_ALSO_LOG_TO_CONSOLE=true
 ```
 
-**Log rotation** (use logrotate):
+**Configuration file** (in `config-development.yml` or similar):
+```yaml
+logging:
+  level: debug
+  is_dev: true
+  log_dir: /var/log/tmi
+  also_log_to_console: true
+```
+
+**Built-in log rotation** (via lumberjack; no external logrotate needed):
 ```bash
-# /etc/logrotate.d/tmi
-/var/log/tmi/*.log {
-    daily
-    rotate 7
-    compress
-    delaycompress
-    notifempty
-    create 0644 tmi tmi
-    sharedscripts
-    postrotate
-        systemctl reload tmi
-    endscript
-}
+# Maximum size of a single log file before rotation (in MB, default varies)
+export TMI_LOG_MAX_SIZE_MB=100
+
+# Maximum number of old log files to retain
+export TMI_LOG_MAX_BACKUPS=10
+
+# Maximum number of days to retain old log files
+export TMI_LOG_MAX_AGE_DAYS=30
+```
+
+Or in configuration:
+```yaml
+logging:
+  log_dir: /var/log/tmi
+  max_size_mb: 100
+  max_backups: 10
+  max_age_days: 30
 ```
 
 ## Web Application Debug Logging
@@ -279,22 +297,26 @@ This configuration shows only debug logs related to collaboration, filtering out
 
 ### Reading TMI Logs
 
-TMI uses structured logging with consistent fields:
+TMI uses Go's `slog` package for structured JSON logging with consistent fields:
 
 **Key fields**:
 - `time` - Timestamp (RFC3339 format)
 - `level` - Log level (DEBUG, INFO, WARN, ERROR)
 - `msg` - Human-readable message
-- `component` - Component name (server, auth, database, websocket)
-- `user_id` - User identifier (when applicable)
-- `request_id` - Request trace ID
-- `duration` - Request/operation duration (milliseconds)
+- `request_id` - Request trace ID (added by context logger middleware)
+- `client_ip` - Client IP address (added by context logger middleware)
+- `user_id` - User identifier (added by context logger middleware when authenticated)
+- `method` - HTTP method (on request completion logs)
+- `path` - Request path (on request completion logs)
+- `status_code` - HTTP response status code (on request completion logs)
+- `duration` - Request/operation duration (Go duration format, e.g., `"1.234ms"`)
+- `source` - Source file and line number (development mode only)
 
 **Example log entries**:
 ```json
-{"time":"2025-01-15T10:30:00Z","level":"INFO","component":"server","msg":"HTTP request","method":"GET","path":"/api/v1/threat-models","status":200,"duration":45,"user_id":"abc-123"}
-{"time":"2025-01-15T10:30:01Z","level":"ERROR","component":"database","msg":"Query failed","query":"SELECT * FROM threat_models","error":"connection refused"}
-{"time":"2025-01-15T10:30:02Z","level":"DEBUG","component":"websocket","msg":"Client connected","client_id":"xyz-789"}
+{"time":"2025-01-15T10:30:00Z","level":"INFO","msg":"Request completed successfully","method":"GET","path":"/api/v1/threat-models","status_code":200,"duration":"45.2ms","request_id":"abc-123","user_id":"user@example.com"}
+{"time":"2025-01-15T10:30:01Z","level":"ERROR","msg":"Query failed","error":"connection refused","request_id":"def-456"}
+{"time":"2025-01-15T10:30:02Z","level":"DEBUG","msg":"Client connected","user_id":"xyz-789"}
 ```
 
 ### Filtering and Searching Logs
@@ -311,16 +333,16 @@ grep 'ERROR' logs/tmi.log
 grep '"level":"ERROR"' logs/tmi.log | grep "$(date -u +%Y-%m-%dT%H)"
 ```
 
-**Search by component**:
+**Search by message content**:
 ```bash
-# Database logs
-grep '"component":"database"' logs/tmi.log
+# Database-related logs
+grep -i '"msg":".*database\|.*postgres\|.*redis' logs/tmi.log
 
-# Authentication logs
-grep '"component":"auth"' logs/tmi.log
+# Authentication-related logs
+grep -i '"msg":".*auth\|.*token\|.*login\|.*OAuth' logs/tmi.log
 
-# WebSocket logs
-grep '"component":"websocket"' logs/tmi.log
+# WebSocket-related logs
+grep -i '"msg":".*[Ww]eb[Ss]ocket\|.*WS ' logs/tmi.log
 ```
 
 **Search by user**:
@@ -340,8 +362,8 @@ grep '"request_id":"req-xyz-789"' logs/tmi.log
 # All GET requests
 grep '"method":"GET"' logs/tmi.log
 
-# Slow requests (>1000ms)
-grep '"duration":[0-9][0-9][0-9][0-9]' logs/tmi.log
+# Slow requests (duration is a Go duration string like "45.2ms" or "1.5s")
+grep '"duration":"[0-9]*\.[0-9]*s"' logs/tmi.log  # Requests taking seconds
 ```
 
 ### Log Analysis Tools
@@ -354,11 +376,11 @@ cat logs/tmi.log | jq .
 # Extract error messages
 cat logs/tmi.log | jq 'select(.level=="ERROR") | .msg'
 
-# Count errors by component
-cat logs/tmi.log | jq 'select(.level=="ERROR") | .component' | sort | uniq -c
+# Count errors by message
+cat logs/tmi.log | jq 'select(.level=="ERROR") | .msg' | sort | uniq -c
 
-# Find slowest requests
-cat logs/tmi.log | jq 'select(.duration > 1000) | {path, duration}' | sort -k2 -n
+# Find requests with durations in seconds (slow requests)
+cat logs/tmi.log | jq 'select(.duration != null and (.duration | test("[0-9]+\\.?[0-9]*s$"))) | {path, duration}'
 ```
 
 **grep patterns**:
@@ -372,8 +394,8 @@ grep -i "database error\|connection refused\|query failed" logs/tmi.log
 # WebSocket issues
 grep -i "websocket.*error\|connection.*closed\|upgrade failed" logs/tmi.log
 
-# Performance issues
-grep '"duration":[5-9][0-9][0-9][0-9]' logs/tmi.log  # >5 seconds
+# Performance issues (requests taking multiple seconds)
+grep '"duration":"[5-9][0-9]*\.[0-9]*s\|[0-9][0-9]\+\.[0-9]*s' logs/tmi.log
 ```
 
 **Common patterns**:
@@ -384,8 +406,8 @@ grep '"method":"' logs/tmi.log | jq -r '.path' | sort | uniq -c | sort -rn | hea
 # Error rate per hour
 grep '"level":"ERROR"' logs/tmi.log | jq -r '.time' | cut -d: -f1-2 | uniq -c
 
-# Average request duration by endpoint
-grep '"duration":' logs/tmi.log | jq '{path, duration}' | jq -s 'group_by(.path) | map({path: .[0].path, avg: (map(.duration) | add / length)})'
+# List request durations by endpoint (duration is a Go duration string, not numeric)
+grep '"duration":' logs/tmi.log | jq '{path, duration}' | jq -s 'group_by(.path) | map({path: .[0].path, count: length, durations: map(.duration)})'
 ```
 
 ## Browser Developer Tools
@@ -412,9 +434,9 @@ grep '"duration":' logs/tmi.log | jq '{path, duration}' | jq -s 'group_by(.path)
    - WebSocket handshake
 
 3. **Application Tab**:
-   - Local storage (JWT tokens)
-   - Session storage
-   - Cookies
+   - Cookies (HttpOnly session cookies; tokens are not in localStorage)
+   - Local storage (OAuth state parameters)
+   - Session storage (PKCE verifier)
    - Cache status
 
 ### Debugging API Calls
@@ -433,18 +455,20 @@ grep '"duration":' logs/tmi.log | jq '{path, duration}' | jq -s 'group_by(.path)
 **Common issues**:
 
 **401 Unauthorized**:
+
+TMI uses HttpOnly cookies for session management, so tokens are not accessible to JavaScript through `localStorage` or `sessionStorage`. To debug 401 errors:
+
 ```javascript
-// Check Authorization header
-// Network Tab > Request Headers
-Authorization: Bearer eyJhbGciOiJIUzI1...
+// Check the Network tab for the failing request:
+// 1. Look at Request Headers for the Cookie header
+// 2. Check Response Headers for Set-Cookie directives
+// 3. In the Application tab > Cookies, verify cookie presence and expiration
 
-// Check token in console
-console.log(localStorage.getItem('tmi_token'));
-
-// Decode JWT to check expiration
-const token = localStorage.getItem('tmi_token');
-const payload = JSON.parse(atob(token.split('.')[1]));
-console.log('Token expires:', new Date(payload.exp * 1000));
+// Check if a session is active by calling the userinfo endpoint
+fetch('/oauth2/userinfo', { credentials: 'include' })
+  .then(r => { console.log('Status:', r.status); return r.json(); })
+  .then(data => console.log('User info:', data))
+  .catch(e => console.error('Not authenticated:', e));
 ```
 
 **CORS errors**:
@@ -466,8 +490,8 @@ curl -H "Origin: https://app.example.com" \
 
 **Network errors**:
 ```javascript
-// Check for network connectivity
-fetch('https://api.example.com/health')
+// Check for network connectivity (the root endpoint / returns health and version info)
+fetch('https://api.example.com/')
   .then(r => console.log('Server reachable:', r.status))
   .catch(e => console.error('Network error:', e));
 ```
@@ -548,20 +572,23 @@ console.trace('Function call stack');
 
 **psql command line**:
 ```bash
-# Connect to database
-psql -h localhost -U postgres -d tmi
+# Connect to database (default user is 'tmi' per docker-compose.prod.yml)
+psql -h localhost -U tmi -d tmi
+
+# Or use the TMI_DATABASE_URL directly
+psql "$TMI_DATABASE_URL"
 
 # Or use environment variables
 export PGHOST=localhost
-export PGUSER=postgres
+export PGUSER=tmi
 export PGDATABASE=tmi
 psql
 ```
 
 **From Docker**:
 ```bash
-# Connect to PostgreSQL container
-docker exec -it tmi-postgres psql -U postgres -d tmi
+# Connect to PostgreSQL container (production container name from docker-compose.prod.yml)
+docker exec -it tmi-postgres-prod psql -U tmi -d tmi
 ```
 
 ### Useful Diagnostic Queries
@@ -739,8 +766,8 @@ redis-cli -h localhost -p 6379
 # Connect with password
 redis-cli -a yourpassword
 
-# From Docker
-docker exec -it tmi-redis redis-cli
+# From Docker (production container name from docker-compose.prod.yml)
+docker exec -it tmi-redis-prod redis-cli
 ```
 
 ### Useful Redis Commands
@@ -824,19 +851,26 @@ redis-cli --sample
 
 1. **Check logs**:
    ```bash
-   grep '"component":"auth"' logs/tmi.log | tail -20
+   grep -i '"msg":".*auth\|.*token\|.*OAuth' logs/tmi.log | tail -20
    ```
 
 2. **Verify OAuth configuration**:
    ```bash
-   curl http://localhost:8080/auth/github/login
+   # List available OAuth providers
+   curl http://localhost:8080/oauth2/providers
+
+   # Initiate OAuth authorization for a specific provider (e.g., github)
+   curl -v http://localhost:8080/oauth2/authorize?idp=github
    ```
 
-3. **Check JWT token**:
+3. **Check session status**:
    ```javascript
-   // In browser console
-   const token = localStorage.getItem('tmi_token');
-   console.log(JSON.parse(atob(token.split('.')[1])));
+   // In browser console: tokens are in HttpOnly cookies, not accessible to JS
+   // Instead, verify session by calling the userinfo endpoint
+   fetch('/oauth2/userinfo', { credentials: 'include' })
+     .then(r => r.json())
+     .then(data => console.log('Session:', data))
+     .catch(e => console.error('No active session:', e));
    ```
 
 4. **Test API with token**:
@@ -849,7 +883,7 @@ redis-cli --sample
 
 1. **Check server logs**:
    ```bash
-   grep '"component":"websocket"' logs/tmi.log
+   grep -i '"msg":".*[Ww]eb[Ss]ocket' logs/tmi.log
    ```
 
 2. **Verify Redis connectivity**:
@@ -874,7 +908,7 @@ redis-cli --sample
 
 1. **Check server logs for slow requests**:
    ```bash
-   grep '"duration":[5-9][0-9][0-9]' logs/tmi.log
+   grep '"duration":"[0-9]*\.[0-9]*s"' logs/tmi.log
    ```
 
 2. **Profile application**:
@@ -906,7 +940,7 @@ redis-cli --sample
    redis-cli SLOWLOG GET 10
    ```
 
-## Related Documentation
+## Related Pages
 
 - [[Common-Issues]] - Solutions to frequent problems
 - [[Getting-Help]] - Support resources

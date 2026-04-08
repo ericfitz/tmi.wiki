@@ -1,103 +1,116 @@
 # Setting Up Authentication
 
-This guide covers configuring OAuth authentication for TMI with Google, GitHub, and Microsoft identity providers.
+This guide walks you through configuring OAuth authentication for TMI with Google, GitHub, and Microsoft identity providers. For an overview of how authentication works in TMI (including OAuth flows, client credentials, and JWT tokens), see [[Authentication]]. For general architecture context, see [[Architecture-and-Design]].
 
 ## Overview
 
-TMI uses OAuth 2.0 for authentication with support for:
-- **Google OAuth** - Google accounts and Google Workspace
-- **GitHub OAuth** - GitHub personal and organization accounts
-- **Microsoft OAuth** - Microsoft accounts (personal, work, school)
+TMI uses OAuth 2.0 for authentication. You can enable one or more of the following providers:
 
-The authentication flow:
-1. User clicks login button in web app
-2. Web app redirects to OAuth provider
-3. User authenticates with provider
-4. Provider redirects back to web app with authorization code
-5. Web app sends code to TMI server
-6. TMI server exchanges code for user info
-7. TMI server issues JWT tokens
-8. Web app uses JWT for API requests
+- **Google OAuth** -- Google accounts and Google Workspace
+- **GitHub OAuth** -- GitHub personal and organization accounts
+- **Microsoft OAuth** -- Microsoft accounts (personal, work, and school)
+
+### Authentication Flow
+
+TMI implements the OAuth 2.0 Authorization Code flow with PKCE (Proof Key for Code Exchange). Here is the step-by-step sequence:
+
+1. The user clicks the login button in the web app.
+2. The web app generates a PKCE code verifier and code challenge.
+3. The web app redirects to the TMI server at `/oauth2/authorize`, passing `code_challenge`, `code_challenge_method=S256`, `client_callback`, and `idp` parameters.
+4. The TMI server stores the PKCE challenge and redirects to the OAuth provider.
+5. The user authenticates with the provider.
+6. The provider redirects back to the TMI server at `/oauth2/callback` with an authorization code.
+7. The TMI server binds the PKCE challenge to the authorization code and redirects back to the web app's `client_callback` with the code and state.
+8. The web app exchanges the authorization code and `code_verifier` at the TMI server's `/oauth2/token` endpoint.
+9. The TMI server validates the PKCE challenge, exchanges the code with the OAuth provider for user info, and issues JWT tokens.
+10. The web app uses the JWT for subsequent API requests.
 
 ## Architecture
 
-### OAuth Flow Diagram
-```
+### OAuth Flow Diagram (PKCE)
+
+```text
 [User Browser]
      ↓ (1) Click login
 [TMI Web App]
-     ↓ (2) Redirect to provider
-[OAuth Provider (Google/GitHub/Microsoft)]
-     ↓ (3) User authenticates
-[OAuth Provider]
-     ↓ (4) Redirect with auth code
-[TMI Web App]
-     ↓ (5) Send auth code
+     ↓ (2) Generate PKCE code_verifier + code_challenge
+     ↓ (3) Redirect to /oauth2/authorize?idp=...&code_challenge=...&client_callback=...
 [TMI Server]
-     ↓ (6) Exchange code for user info
+     ↓ (4) Store PKCE challenge, redirect to OAuth provider
+[OAuth Provider (Google/GitHub/Microsoft)]
+     ↓ (5) User authenticates
 [OAuth Provider]
-     ↓ (7) Return JWT tokens
+     ↓ (6) Redirect with auth code to /oauth2/callback
+[TMI Server]
+     ↓ (7) Bind PKCE challenge to auth code, redirect to client_callback
 [TMI Web App]
-     ↓ (8) Use JWT for API calls
+     ↓ (8) POST /oauth2/token with code + code_verifier + grant_type=authorization_code
+[TMI Server]
+     ↓ (9) Validate PKCE, exchange code with provider, return JWT tokens
+[TMI Web App]
+     ↓ (10) Use JWT for API calls
 [TMI Server]
 ```
 
 ### Components
-- **Web Application**: Initiates OAuth flow, handles callback
-- **TMI Server**: Exchanges authorization codes, issues JWT tokens
-- **OAuth Provider**: Authenticates users, provides user information
+
+| Component | Role |
+| --------- | ---- |
+| **Web Application** | Initiates the OAuth flow with PKCE and exchanges the authorization code for tokens |
+| **TMI Server** | Manages PKCE challenges, handles OAuth callbacks, exchanges codes with providers, and issues JWT tokens |
+| **OAuth Provider** | Authenticates users and provides user information |
+| **Redis** | Stores PKCE challenges, OAuth state, refresh tokens, and the token blacklist |
+
+For more detail on Redis usage, see [[Database-Setup]].
 
 ## Prerequisites
 
-Before setting up authentication:
-- [ ] TMI server deployed and accessible
-- [ ] TMI web application deployed (for production redirect URIs)
-- [ ] Domain names configured (for production)
-- [ ] SSL/TLS certificates (HTTPS required for OAuth in production)
+Before you set up authentication, confirm the following are in place:
+
+- [ ] TMI server deployed and accessible (see [[Deploying-TMI-Server]])
+- [ ] TMI web application deployed, for production redirect URIs (see [[Deploying-TMI-Web-Application]])
+- [ ] Domain names configured for production
+- [ ] SSL/TLS certificates installed (HTTPS is required for OAuth in production; see [[Certificate-Automation]])
 
 ## Google OAuth Setup
 
 ### Create OAuth Application
 
-1. **Go to Google Cloud Console**:
-   - Navigate to [console.cloud.google.com](https://console.cloud.google.com/)
-   - Create a new project or select existing project
+1. **Go to Google Cloud Console**
+   - Navigate to [console.cloud.google.com](https://console.cloud.google.com/).
+   - Create a new project or select an existing project.
 
-2. **Enable APIs**:
-   - Go to "APIs & Services" → "Library"
-   - Search for "Google+ API" and enable it
+2. **Create OAuth Credentials**
+   - Go to "APIs & Services" > "Credentials".
+   - Click "Create Credentials" > "OAuth client ID".
+   - Choose "Web application".
 
-3. **Create OAuth Credentials**:
-   - Go to "APIs & Services" → "Credentials"
-   - Click "Create Credentials" → "OAuth client ID"
-   - Choose "Web application"
+3. **Configure the OAuth Consent Screen** (if not already done)
+   - User Type: External (or Internal for Google Workspace).
+   - App name: TMI Threat Modeling.
+   - User support email: your-email@example.com.
+   - Developer contact: your-email@example.com.
+   - Scopes: `openid`, `profile`, `email`.
 
-4. **Configure OAuth Consent Screen** (if not done):
-   - User Type: External (or Internal for Google Workspace)
-   - App name: TMI Threat Modeling
-   - User support email: your-email@example.com
-   - Developer contact: your-email@example.com
-   - Scopes: `openid`, `profile`, `email`
-
-5. **Configure Application**:
-   - Name: TMI Production
+4. **Configure the Application**
+   - Name: TMI Production.
    - Authorized JavaScript origins:
      - `https://tmi.example.com` (your web app domain)
      - `http://localhost:4200` (for development)
-
    - Authorized redirect URIs:
      - `https://tmi.example.com/oauth2/callback` (production)
      - `http://localhost:4200/oauth2/callback` (development)
 
-6. **Get Credentials**:
-   - Copy Client ID and Client Secret
-   - Save for configuration
+5. **Get Credentials**
+   - Copy the Client ID and Client Secret.
+   - Save them for configuration.
 
 ### Google OAuth Configuration
 
-#### For TMI Server
+#### TMI Server
 
 **Environment Variables**:
+
 ```bash
 OAUTH_PROVIDERS_GOOGLE_ENABLED=true
 OAUTH_PROVIDERS_GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
@@ -105,6 +118,7 @@ OAUTH_PROVIDERS_GOOGLE_CLIENT_SECRET=your-google-client-secret
 ```
 
 **Configuration File** (`config-production.yml`):
+
 ```yaml
 auth:
   oauth:
@@ -127,9 +141,10 @@ auth:
         scopes: ["openid", "profile", "email"]
 ```
 
-#### For TMI Web Application
+#### TMI Web Application
 
-Configure in `src/environments/environment.prod.ts`:
+Configure the API URL in `src/environments/environment.prod.ts`:
+
 ```typescript
 export const environment = {
   production: true,
@@ -156,25 +171,26 @@ curl https://api.tmi.example.com/oauth2/providers
 
 ### Create OAuth Application
 
-1. **Go to GitHub Settings**:
-   - Navigate to [github.com/settings/developers](https://github.com/settings/developers)
-   - Click "OAuth Apps" → "New OAuth App"
+1. **Go to GitHub Settings**
+   - Navigate to [github.com/settings/developers](https://github.com/settings/developers).
+   - Click "OAuth Apps" > "New OAuth App".
 
-2. **Configure Application**:
+2. **Configure the Application**
    - Application name: TMI Threat Modeling
    - Homepage URL: `https://tmi.example.com`
    - Application description: Collaborative threat modeling platform
    - Authorization callback URL: `https://tmi.example.com/oauth2/callback`
 
-3. **Get Credentials**:
-   - Copy Client ID
-   - Generate and copy Client Secret
+3. **Get Credentials**
+   - Copy the Client ID.
+   - Generate and copy the Client Secret.
 
 ### GitHub OAuth Configuration
 
-#### For TMI Server
+#### TMI Server
 
 **Environment Variables**:
+
 ```bash
 OAUTH_PROVIDERS_GITHUB_ENABLED=true
 OAUTH_PROVIDERS_GITHUB_CLIENT_ID=your-github-client-id
@@ -182,6 +198,7 @@ OAUTH_PROVIDERS_GITHUB_CLIENT_SECRET=your-github-client-secret
 ```
 
 **Configuration File** (`config-production.yml`):
+
 ```yaml
 auth:
   oauth:
@@ -223,52 +240,52 @@ curl https://api.tmi.example.com/oauth2/providers | jq '.providers[] | select(.i
 
 ## Microsoft OAuth Setup
 
-Microsoft OAuth is more complex due to different account types. Choose the appropriate configuration based on your needs.
+Microsoft OAuth is more complex than Google or GitHub because Microsoft supports different account types, each with its own endpoint. Choose the configuration that matches your needs.
 
 ### Create OAuth Application
 
-1. **Go to Azure Portal**:
-   - Navigate to [portal.azure.com](https://portal.azure.com/)
-   - Go to "Azure Active Directory" → "App registrations"
-   - Click "New registration"
+1. **Go to the Azure Portal**
+   - Navigate to [portal.azure.com](https://portal.azure.com/).
+   - Go to "Azure Active Directory" > "App registrations".
+   - Click "New registration".
 
-2. **Configure Application**:
+2. **Configure the Application**
    - Name: TMI Threat Modeling
-   - Supported account types: Choose based on requirements:
-     - **Personal Microsoft accounts only**: For consumer accounts
-     - **Accounts in any organizational directory**: For work/school accounts
-     - **Both personal and work/school accounts**: For all Microsoft accounts
+   - Supported account types -- choose based on your requirements:
+     - **Personal Microsoft accounts only** -- for consumer accounts
+     - **Accounts in any organizational directory** -- for work/school accounts
+     - **Both personal and work/school accounts** -- for all Microsoft accounts
 
-3. **Set Redirect URI**:
+3. **Set the Redirect URI**
    - Platform: Web
    - Redirect URI: `https://tmi.example.com/oauth2/callback`
 
-4. **Configure API Permissions**:
-   - Add permissions:
-     - Microsoft Graph → Delegated permissions
+4. **Configure API Permissions**
+   - Add the following permissions under Microsoft Graph > Delegated permissions:
      - `User.Read`
      - `openid`
      - `profile`
      - `email`
-   - Grant admin consent (if required by your organization)
+   - Grant admin consent if required by your organization.
 
-5. **Create Client Secret**:
-   - Go to "Certificates & secrets"
-   - Click "New client secret"
-   - Description: TMI Server
-   - Expires: Choose expiration (recommended: 24 months)
-   - Copy the secret value (shown only once!)
+5. **Create a Client Secret**
+   - Go to "Certificates & secrets".
+   - Click "New client secret".
+   - Description: TMI Server.
+   - Expires: choose an expiration period (recommended: 24 months).
+   - Copy the secret value immediately -- it is shown only once.
 
-6. **Get Application ID**:
-   - Copy the Application (client) ID from Overview page
+6. **Get the Application ID**
+   - Copy the Application (client) ID from the Overview page.
 
 ### Microsoft OAuth Configuration
 
-Microsoft has different endpoints based on account types. Choose the appropriate configuration:
+Microsoft uses different endpoints depending on the account types you support. Choose the configuration that matches your Azure AD app registration.
 
 #### Option 1: Personal Microsoft Accounts Only
 
 **Environment Variables**:
+
 ```bash
 OAUTH_PROVIDERS_MICROSOFT_ENABLED=true
 OAUTH_PROVIDERS_MICROSOFT_CLIENT_ID=your-microsoft-client-id
@@ -276,6 +293,7 @@ OAUTH_PROVIDERS_MICROSOFT_CLIENT_SECRET=your-microsoft-client-secret
 ```
 
 **Configuration File** (`config-production.yml`):
+
 ```yaml
 auth:
   oauth:
@@ -306,6 +324,7 @@ auth:
 #### Option 2: All Microsoft Accounts (Personal + Work/School)
 
 Use `/common/` endpoint:
+
 ```yaml
 authorization_url: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
 token_url: "https://login.microsoftonline.com/common/oauth2/v2.0/token"
@@ -315,6 +334,7 @@ issuer: "https://login.microsoftonline.com/common/v2.0"
 #### Option 3: Work/School Accounts Only
 
 Use `/organizations/` endpoint:
+
 ```yaml
 authorization_url: "https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize"
 token_url: "https://login.microsoftonline.com/organizations/oauth2/v2.0/token"
@@ -324,13 +344,14 @@ issuer: "https://login.microsoftonline.com/organizations/v2.0"
 #### Option 4: Specific Azure AD Tenant
 
 Use tenant-specific endpoint:
+
 ```yaml
 authorization_url: "https://login.microsoftonline.com/{tenant-id}/oauth2/v2.0/authorize"
 token_url: "https://login.microsoftonline.com/{tenant-id}/oauth2/v2.0/token"
 issuer: "https://login.microsoftonline.com/{tenant-id}/v2.0"
 ```
 
-**Important**: The endpoint type MUST match your Azure AD app's "Supported account types" setting.
+> **Important**: The endpoint you choose **must** match the "Supported account types" setting in your Azure AD app registration. A mismatch causes authentication failures.
 
 ### Testing Microsoft OAuth
 
@@ -344,13 +365,14 @@ curl -X POST https://api.tmi.example.com/oauth2/token?idp=microsoft \
   -d '{"code":"test"}'
 ```
 
-## Development vs Production
+## Development vs. Production
 
 ### Development Configuration
 
-For local development:
+For local development, use the following settings. See [[Getting-Started-with-Development]] for full development environment setup.
 
-**TMI Server** - `config-development.yml`:
+**TMI Server** (`config-development.yml`):
+
 ```yaml
 auth:
   oauth:
@@ -364,13 +386,17 @@ auth:
 ```
 
 **Authorized Redirect URIs** (in OAuth provider dashboards):
+
 - Google: `http://localhost:4200/oauth2/callback`
 - GitHub: `http://localhost:4200/oauth2/callback`
 - Microsoft: `http://localhost:4200/oauth2/callback`
 
 ### Production Configuration
 
-**TMI Server** - `config-production.yml`:
+For production deployments, always use environment variables for secrets. See [[Configuration-Reference]] for the complete list of settings.
+
+**TMI Server** (`config-production.yml`):
+
 ```yaml
 auth:
   oauth:
@@ -384,23 +410,27 @@ auth:
 ```
 
 **Authorized Redirect URIs** (in OAuth provider dashboards):
+
 - All providers: `https://tmi.example.com/oauth2/callback`
 
 ## JWT Configuration
 
-### Generate Secure JWT Secret
+### Generate a Secure JWT Secret
+
+Use either of these commands to generate a cryptographically random secret:
 
 ```bash
-# Generate 32-character random secret
+# Option 1: OpenSSL
 openssl rand -base64 32
 
-# Or use this command
+# Option 2: Python
 python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
 ### Configure JWT Settings
 
 **Environment Variables**:
+
 ```bash
 JWT_SECRET=your-very-secure-random-secret-minimum-32-characters
 JWT_EXPIRATION_SECONDS=3600  # 1 hour
@@ -408,6 +438,7 @@ JWT_SIGNING_METHOD=HS256
 ```
 
 **Configuration File**:
+
 ```yaml
 auth:
   jwt:
@@ -420,7 +451,8 @@ auth:
 
 TMI issues two types of tokens:
 
-**Access Token** (short-lived, 1 hour):
+**Access Token** (short-lived, default 1 hour):
+
 ```json
 {
   "sub": "user-unique-id",
@@ -433,50 +465,59 @@ TMI issues two types of tokens:
 }
 ```
 
-**Refresh Token** (long-lived, 30 days):
-- Stored in database
-- Used to obtain new access tokens
-- Can be revoked
+**Refresh Token** (long-lived, default 30 days):
+
+- Stored in the database.
+- Used to obtain new access tokens without re-authenticating.
+- Can be revoked individually.
+
+For more on token security practices, see [[Security-Best-Practices]].
 
 ## Testing Authentication
 
 ### Manual Testing Flow
 
-1. **Check available providers**:
-```bash
-curl https://api.tmi.example.com/oauth2/providers
-```
+1. **Check available providers**
 
-2. **Start OAuth flow** (in browser):
-```
-https://accounts.google.com/o/oauth2/auth?
-  client_id=YOUR_CLIENT_ID&
-  redirect_uri=https://tmi.example.com/oauth2/callback&
-  response_type=code&
-  scope=openid%20profile%20email&
-  state=random-state-value
-```
+   ```bash
+   curl https://api.tmi.example.com/oauth2/providers
+   ```
 
-3. **Exchange authorization code** (from web app):
-```bash
-curl -X POST https://api.tmi.example.com/oauth2/token?idp=google \
-  -H "Content-Type: application/json" \
-  -d '{
-    "code": "authorization-code-from-callback",
-    "state": "random-state-value",
-    "redirect_uri": "https://tmi.example.com/oauth2/callback"
-  }'
-```
+2. **Start the OAuth flow** (open in a browser)
 
-4. **Verify token**:
-```bash
-curl https://api.tmi.example.com/oauth2/me \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
-```
+   ```text
+   https://accounts.google.com/o/oauth2/auth?
+     client_id=YOUR_CLIENT_ID&
+     redirect_uri=https://tmi.example.com/oauth2/callback&
+     response_type=code&
+     scope=openid%20profile%20email&
+     state=random-state-value
+   ```
+
+3. **Exchange the authorization code** (from the web app)
+
+   ```bash
+   curl -X POST https://api.tmi.example.com/oauth2/token?idp=google \
+     -H "Content-Type: application/json" \
+     -d '{
+       "code": "authorization-code-from-callback",
+       "state": "random-state-value",
+       "redirect_uri": "https://tmi.example.com/oauth2/callback"
+     }'
+   ```
+
+4. **Verify the token**
+
+   ```bash
+   curl https://api.tmi.example.com/oauth2/me \
+     -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+   ```
+
+For more details on the API endpoints used above, see [[REST-API-Reference]].
 
 ### Automated Testing
 
-Create a test script (`test-auth.sh`):
+You can create a test script (`test-auth.sh`) to validate all providers at once:
 
 ```bash
 #!/bin/bash
@@ -499,43 +540,49 @@ curl -s ${API_URL}/version | jq .
 
 ## Troubleshooting
 
+For additional troubleshooting guidance, see [[Common-Issues]] and [[Debugging-Guide]].
+
 ### Common Issues
 
 #### 1. "Provider not found" Error
 
-**Problem**: TMI server can't find OAuth provider configuration.
+**Problem**: The TMI server cannot find the OAuth provider configuration.
 
 **Solutions**:
-- Verify provider is enabled in configuration
-- Check environment variables are set
-- Restart TMI server after configuration changes
-- Check logs for configuration loading errors
+
+- Verify that the provider is enabled in your configuration file.
+- Check that the required environment variables are set.
+- Restart the TMI server after making configuration changes.
+- Check the server logs for configuration loading errors.
 
 #### 2. "Invalid redirect URI" Error
 
-**Problem**: OAuth provider rejects redirect URI.
+**Problem**: The OAuth provider rejects the redirect URI.
 
 **Solutions**:
-- Verify redirect URI in OAuth provider dashboard matches exactly
-- Check for trailing slash differences (`/callback` vs `/callback/`)
-- Ensure protocol matches (http vs https)
-- Confirm domain matches exactly (including www if present)
+
+- Verify the redirect URI in the OAuth provider dashboard matches the configured URI exactly.
+- Check for trailing slash differences (`/callback` vs. `/callback/`).
+- Ensure the protocol matches (`http` vs. `https`).
+- Confirm the domain matches exactly, including `www` if present.
 
 #### 3. "Failed to exchange code" Error
 
-**Problem**: TMI server cannot exchange authorization code for tokens.
+**Problem**: The TMI server cannot exchange the authorization code for tokens.
 
 **Solutions**:
-- Verify client secret is correct
-- Check callback URL configuration
-- Ensure authorization code hasn't expired (use immediately)
-- Verify OAuth provider credentials are active
+
+- Verify the client secret is correct.
+- Check the callback URL configuration.
+- Ensure the authorization code has not expired (use it immediately after receiving it).
+- Verify the OAuth provider credentials are still active.
 
 #### 4. Microsoft "userAudience configuration" Error
 
 **Problem**: Endpoint type doesn't match Azure AD app configuration.
 
-**Solution**: Match endpoint to app's "Supported account types":
+**Solution**: Match the endpoint to your app's "Supported account types" setting:
+
 - Personal only → `/consumers/`
 - Work/school only → `/organizations/`
 - Both → `/common/`
@@ -546,10 +593,11 @@ curl -s ${API_URL}/version | jq .
 **Problem**: State parameter doesn't match.
 
 **Solutions**:
-- Verify web app properly stores and retrieves state
-- Check for session storage issues
-- Ensure state is generated randomly and securely
-- Verify no URL encoding issues with state parameter
+
+- Verify the web app properly stores and retrieves the state parameter.
+- Check for session storage issues.
+- Ensure the state value is generated randomly and securely.
+- Verify there are no URL encoding issues with the state parameter.
 
 ### Debug Mode
 
@@ -563,6 +611,7 @@ logging:
 ```
 
 Check logs for:
+
 ```bash
 # TMI server logs
 journalctl -u tmi -f | grep -i oauth
@@ -577,6 +626,7 @@ journalctl -u tmi -f | grep -i oauth
 ### Testing Individual Providers
 
 **Google**:
+
 ```bash
 # Test Google userinfo endpoint manually
 curl https://www.googleapis.com/oauth2/v3/userinfo \
@@ -584,6 +634,7 @@ curl https://www.googleapis.com/oauth2/v3/userinfo \
 ```
 
 **GitHub**:
+
 ```bash
 # Test GitHub user endpoint
 curl https://api.github.com/user \
@@ -595,6 +646,7 @@ curl https://api.github.com/user/emails \
 ```
 
 **Microsoft**:
+
 ```bash
 # Test Microsoft Graph endpoint
 curl https://graph.microsoft.com/v1.0/me \
@@ -610,6 +662,7 @@ TMI supports SAML 2.0 authentication for enterprise Single Sign-On (SSO) with id
 ### Overview
 
 SAML 2.0 support enables:
+
 - **Enterprise SSO**: Integration with corporate identity providers
 - **Group-Based Authorization**: Access control based on IdP group memberships
 - **Provider Isolation**: Groups scoped to specific IdPs prevent cross-provider access
@@ -648,7 +701,7 @@ oauth:
 ### SAML Configuration Options
 
 | Option | Description |
-|--------|-------------|
+| ------ | ----------- |
 | `entity_id` | Service Provider entity ID (unique identifier) |
 | `acs_url` | Assertion Consumer Service URL (receives SAML responses) |
 | `slo_url` | Single Logout URL (optional) |
@@ -667,11 +720,13 @@ oauth:
 TMI provides default attribute mappings for common IdPs:
 
 **Standard Claims (Microsoft/Azure AD)**:
+
 - Email: `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress`
 - Name: `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name`
 - Groups: `http://schemas.microsoft.com/ws/2008/06/identity/claims/groups`
 
 **Okta-Specific**:
+
 - Email: `email`
 - Name: `name`
 - Groups: `memberOf`
@@ -681,7 +736,7 @@ TMI provides default attribute mappings for common IdPs:
 TMI exposes these SAML endpoints:
 
 | Endpoint | Description |
-|----------|-------------|
+| -------- | ----------- |
 | `/saml/{provider}/metadata` | SP metadata for IdP configuration |
 | `/saml/{provider}/login` | Initiate SAML authentication |
 | `/saml/acs` | Assertion Consumer Service (receives SAML responses) |
@@ -715,6 +770,7 @@ GET /oauth2/providers/saml_okta/groups
 ```
 
 Response:
+
 ```json
 {
   "idp": "saml_okta",
@@ -763,21 +819,22 @@ TMI supports dynamic OAuth provider discovery through environment variables alon
 
 OAuth providers are discovered by scanning for environment variables matching the pattern:
 
-```
+```text
 OAUTH_PROVIDERS_<PROVIDER_ID>_ENABLED=true
 ```
 
-**No hardcoded defaults** - all configuration must be explicitly provided via environment variables.
+**No hardcoded defaults** -- all configuration must be explicitly provided via environment variables.
 
 ### Environment Variable Naming Convention
 
 All OAuth provider configuration uses the pattern:
 
-```
+```text
 OAUTH_PROVIDERS_<PROVIDER_ID>_<FIELD>=<value>
 ```
 
 Where:
+
 - `<PROVIDER_ID>` is an uppercase identifier (e.g., `GOOGLE`, `GITHUB`, `MICROSOFT`)
 - Provider keys are automatically converted to lowercase (e.g., `GOOGLE` to `google`)
 - Underscores in provider IDs are converted to hyphens (e.g., `MY_PROVIDER` to `my-provider`)
@@ -787,7 +844,7 @@ Where:
 Each OAuth provider must have these fields configured:
 
 | Variable Pattern | Description | Example |
-|-----------------|-------------|---------|
+| --------------- | ----------- | ------- |
 | `_ENABLED` | Must be `true` to activate provider | `true` |
 | `_CLIENT_ID` | OAuth client ID from provider | `abc123.apps.googleusercontent.com` |
 | `_CLIENT_SECRET` | OAuth client secret from provider | `GOCSPX-xyz789...` |
@@ -799,7 +856,7 @@ Each OAuth provider must have these fields configured:
 ### Optional Fields
 
 | Variable Pattern | Description | Example |
-|-----------------|-------------|---------|
+| --------------- | ----------- | ------- |
 | `_ID` | Provider ID (defaults to lowercase provider key) | `google` |
 | `_NAME` | Display name | `Google` |
 | `_ICON` | Icon URL or identifier | `https://example.com/google-icon.png` |
@@ -813,7 +870,7 @@ Each OAuth provider must have these fields configured:
 Some providers (like GitHub) require multiple userinfo endpoints:
 
 | Variable Pattern | Description |
-|-----------------|-------------|
+| --------------- | ----------- |
 | `_USERINFO_URL` | Primary endpoint |
 | `_USERINFO_SECONDARY_URL` | Second endpoint (optional) |
 | `_USERINFO_ADDITIONAL_URL` | Third endpoint (optional) |
@@ -822,7 +879,7 @@ Some providers (like GitHub) require multiple userinfo endpoints:
 
 Customize claim extraction using these patterns:
 
-```
+```text
 OAUTH_PROVIDERS_<PROVIDER_ID>_USERINFO_CLAIMS_<CLAIM_NAME>=<json_path>
 OAUTH_PROVIDERS_<PROVIDER_ID>_USERINFO_SECONDARY_CLAIMS_<CLAIM_NAME>=<json_path>
 OAUTH_PROVIDERS_<PROVIDER_ID>_USERINFO_ADDITIONAL_CLAIMS_<CLAIM_NAME>=<json_path>
@@ -853,7 +910,7 @@ OAUTH_PROVIDERS_GITHUB_USERINFO_SECONDARY_CLAIMS_EMAIL_VERIFIED_CLAIM=[0].verifi
 
 Add custom parameters to authorization requests:
 
-```
+```text
 OAUTH_PROVIDERS_<PROVIDER_ID>_ADDITIONAL_PARAMS_<PARAM_NAME>=<value>
 ```
 
@@ -952,13 +1009,13 @@ heroku config:set OAUTH_PROVIDERS_GOOGLE_CLIENT_ID=your-client-id --app your-app
 
 Check loaded providers in application logs:
 
-```
+```text
 OAuth providers loaded providers_count=3 enabled_providers=[google github microsoft]
 ```
 
 Each provider should log:
 
-```
+```text
 Loaded OAuth provider configuration provider_key=google name=Google
 ```
 
@@ -972,7 +1029,7 @@ Loaded OAuth provider configuration provider_key=google name=Google
 
 #### OIDC issuer mismatch error
 
-```
+```text
 failed to create OIDC provider: oidc: issuer URL provided to client (...) did not match the issuer URL returned by provider (...)
 ```
 
@@ -991,12 +1048,13 @@ failed to create OIDC provider: oidc: issuer URL provided to client (...) did no
 Create separate OAuth applications for each environment:
 
 | Environment | Google App | GitHub App | Microsoft App |
-|-------------|-----------|------------|---------------|
+| ----------- | --------- | ---------- | ------------- |
 | Development | TMI Dev | tmi-dev | TMI Development |
 | Staging | TMI Staging | tmi-staging | TMI Staging |
 | Production | TMI Production | tmi-prod | TMI Production |
 
 Benefits:
+
 - Separate credentials per environment
 - Different redirect URIs
 - Independent monitoring

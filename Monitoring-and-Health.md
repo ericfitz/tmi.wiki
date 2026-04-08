@@ -2,7 +2,7 @@
 
 <!-- Migrated from: docs/operator/monitoring/README.md on 2025-01-24 -->
 
-This guide covers monitoring, health checks, metrics collection, log aggregation, and alerting for TMI operations.
+This guide covers health checks, metrics collection, log aggregation, alerting, and performance and security monitoring for TMI deployments.
 
 ## Overview
 
@@ -20,27 +20,34 @@ Effective monitoring is critical for maintaining TMI's availability, performance
 ### Server Health
 
 ```bash
-# Basic health check (root endpoint returns API info with health status)
+# Basic health check (the root endpoint returns API info with health status)
 curl https://tmi.example.com/
 
 # Expected response structure:
 {
   "status": {
-    "code": "OK",           # "OK" or "DEGRADED"
+    "code": "ok",              # "ok", "degraded", or "error"
     "time": "2025-01-24T..."
   },
   "service": {
     "name": "TMI",
-    "build": "0.272.2-abc123"
+    "build": "1.3.2-abc1234"   # format: version[-prerelease][+commit]
   },
   "api": {
-    "version": "1.0.0",
-    "specification": "https://github.com/ericfitz/tmi/..."
+    "version": "1.4.0",        # from OpenAPI spec, follows semver
+    "specification": "https://github.com/ericfitz/tmi/blob/main/api-schema/tmi-openapi.json"
+  },
+  "operator": {                # optional, present only if configured
+    "name": "Acme Corp",
+    "contact": "ops@acme.com"
   }
 }
 
-# When status is DEGRADED, health details are included:
-# "health": { "database": {...}, "redis": {...} }
+# When status is "degraded", the response includes health details:
+# "health": {
+#   "database": { "status": "healthy"|"unhealthy"|"unknown", "latency_ms": 3, "message": "..." },
+#   "redis":    { "status": "healthy"|"unhealthy"|"unknown", "latency_ms": 1, "message": "..." }
+# }
 
 # Check OAuth providers
 curl https://tmi.example.com/oauth2/providers
@@ -82,27 +89,31 @@ redis-cli -h redis-host -a password info stats | grep keyspace_hits
 
 ## Monitoring Architecture
 
-### TMI Observability Stack
+### Observability Stack
 
 ```
 [TMI Application] --> [Metrics Collection] --> [Time Series DB]
-                 --> [Log Aggregation]   --> [Log Storage]
-                 --> [Health Checks]     --> [Alerting System]
+                 --> [Log Aggregation]     --> [Log Storage]
+                 --> [Health Checks]       --> [Alerting System]
 ```
 
 ### Key Components
 
-- **Metrics Collection**: Application and system metrics (Prometheus recommended)
-- **Log Aggregation**: Centralized logging (Promtail/Loki native, ELK Stack alternative)
-- **Health Monitoring**: Service availability and performance
-- **Alerting System**: Proactive issue notification
-- **Dashboards**: Visualization (Grafana)
+| Component | Purpose | Recommended Tool |
+|-----------|---------|------------------|
+| **Metrics Collection** | Application and system metrics | Prometheus |
+| **Log Aggregation** | Centralized logging | Grafana Alloy/Loki (recommended), ELK Stack (alternative) |
+| **Health Monitoring** | Service availability and performance | Built-in health endpoint |
+| **Alerting** | Proactive issue notification | Prometheus AlertManager |
+| **Dashboards** | Visualization | Grafana |
+
+> **Note**: Promtail reached End-of-Life on March 2, 2026. Use [Grafana Alloy](https://grafana.com/docs/alloy/latest/) for new deployments. See [[TMI-Promtail-Logger]] for the legacy Promtail setup reference.
 
 ## Metrics Collection
 
 ### Application Metrics
 
-TMI tracks performance metrics internally via `api/performance_monitor.go`.
+TMI tracks performance metrics internally through `api/performance_monitor.go`.
 
 #### HTTP Metrics
 
@@ -110,9 +121,9 @@ Key metrics to track:
 
 - Request rates (requests per second)
 - Response times (P50, P95, P99 percentiles)
-- Error rates (4xx, 5xx responses)
-- Request size and response size
-- Concurrent requests
+- Error rates (4xx and 5xx responses)
+- Request and response sizes
+- Concurrent request count
 
 #### WebSocket Metrics
 
@@ -120,15 +131,17 @@ Track real-time collaboration health:
 
 - Active WebSocket connections
 - Connection establishment rate
-- Message throughput (messages/second)
+- Message throughput (messages per second)
 - Connection duration
 - WebSocket errors and disconnections
+
+For details on the WebSocket protocol, see [[WebSocket-API-Reference]].
 
 #### Business Metrics
 
 Monitor feature usage:
 
-- User activity (daily/monthly active users)
+- User activity (daily and monthly active users)
 - Threat model creation rate
 - Diagram creation and editing activity
 - Collaboration session counts
@@ -142,7 +155,7 @@ Monitor feature usage:
 -- Active connections
 SELECT count(*) FROM pg_stat_activity;
 
--- Long-running queries
+-- Long-running queries (over 5 minutes)
 SELECT
   pid,
   now() - query_start AS duration,
@@ -178,6 +191,8 @@ FROM pg_database
 ORDER BY pg_database_size(pg_database.datname) DESC;
 ```
 
+For more on database administration, see [[Database-Operations]].
+
 #### Redis Monitoring
 
 ```bash
@@ -200,59 +215,69 @@ redis-cli -h redis-host -a password client list
 
 ### System Metrics
 
-Monitor infrastructure resources:
+Monitor the following infrastructure resources:
 
-- **CPU Utilization**: Overall and per-core usage
-- **Memory Usage**: Application memory, available memory, swap usage
-- **Disk I/O**: Read/write operations, disk latency
-- **Network**: Bandwidth utilization, connection counts
-- **File Descriptors**: Open file descriptor count
+| Metric | What to Watch |
+|--------|--------------|
+| **CPU Utilization** | Overall and per-core usage |
+| **Memory Usage** | Application memory, available memory, swap usage |
+| **Disk I/O** | Read/write operations, disk latency |
+| **Network** | Bandwidth utilization, connection counts |
+| **File Descriptors** | Open file descriptor count |
 
 ## Log Aggregation
 
 ### Structured Logging
 
-TMI uses structured JSON logging via the `internal/slogging` package.
+TMI uses structured JSON logging through the `internal/slogging` package.
 
 #### Log Configuration
 
 ```yaml
-# Configuration options verified in source code (internal/config/config.go)
+# Configuration options from internal/config/config.go (LoggingConfig struct)
 logging:
-  level: "info"                    # debug, info, warn, error
-  log_dir: "logs"                  # Default: "logs" (dev), "/var/log/tmi" (prod)
-  max_age_days: 7                  # Log retention (default: 7)
-  max_size_mb: 100                 # Max file size (default: 100)
-  max_backups: 10                  # Number of rotated files (default: 10)
-  also_log_to_console: true        # Dual logging (default: true)
-  log_api_requests: false          # Request logging
-  log_websocket_messages: false    # WebSocket message logging
-  redact_auth_tokens: true         # Security redaction
+  level: "info"                          # debug, info, warn, error
+  is_dev: true                           # Development mode flag (default: true)
+  is_test: false                         # Test mode flag (default: false)
+  log_dir: "logs"                        # Default: "logs"
+  max_age_days: 7                        # Log retention (default: 7)
+  max_size_mb: 100                       # Max file size (default: 100)
+  max_backups: 10                        # Number of rotated files (default: 10)
+  also_log_to_console: true              # Dual logging (default: true)
+  log_api_requests: false                # Request logging
+  log_api_responses: false               # Response logging
+  log_websocket_messages: false          # WebSocket message logging
+  redact_auth_tokens: false              # Security redaction of auth tokens
+  suppress_unauthenticated_logs: true    # Suppress logs for unauthenticated requests (default: true)
 ```
+
+For the complete set of configuration options, see [[Configuration-Reference]].
 
 #### Log Categories
 
-1. **Application Logs**: Business logic events
-2. **Access Logs**: HTTP request/response
-3. **Security Logs**: Authentication and authorization events
-4. **Error Logs**: Exceptions and error conditions
-5. **Performance Logs**: Request timing and resource usage
+| Category | Description |
+|----------|-------------|
+| **Application Logs** | Business logic events |
+| **Access Logs** | HTTP request and response records |
+| **Security Logs** | Authentication and authorization events |
+| **Error Logs** | Exceptions and error conditions |
+| **Performance Logs** | Request timing and resource usage |
 
-### Promtail Log Collection
+### Promtail Log Collection (Legacy)
 
-TMI includes a containerized Promtail setup for shipping logs to Grafana Cloud or Loki.
+TMI documentation includes a containerized Promtail setup for shipping logs to Grafana Cloud or Loki.
+
+> **Important**: Promtail reached End-of-Life on March 2, 2026. [Grafana Alloy](https://grafana.com/docs/alloy/latest/) is the recommended replacement for new deployments. The Promtail container setup documentation is retained for reference at `docs/migrated/developer/setup/promtail-container.md`. See also [[TMI-Promtail-Logger]].
 
 #### Starting Promtail
 
+The Promtail Make targets (`build-promtail`, `start-promtail`) are no longer included in the project Makefile. To run Promtail manually with Docker:
+
 ```bash
-# Build Promtail container
-make build-promtail
-
-# Start Promtail with auto-detected config
-make start-promtail
-
-# Or with explicit credentials
-LOKI_URL="https://user:pass@logs.grafana.net/api/prom/push" make start-promtail
+# Build and run the Promtail container manually
+# (see docs/migrated/developer/setup/promtail-container.md)
+# Or run with explicit credentials:
+LOKI_URL="https://user:pass@logs.grafana.net/api/prom/push" docker run ...
 
 # Check Promtail status
 docker logs promtail
@@ -265,12 +290,12 @@ Promtail monitors these log locations:
 - **Development**: `./logs/tmi.log`, `./logs/server.log`
 - **Production**: `/var/log/tmi/tmi.log`
 
-Configuration template at: `promtail/config.yaml.template`
+Configuration details are documented in `docs/migrated/developer/setup/promtail-container.md`.
 
 #### Verifying Log Collection
 
 ```bash
-# Check Promtail is collecting logs
+# Confirm Promtail is collecting logs
 docker logs promtail 2>&1 | grep "Adding target"
 
 # Expected output:
@@ -283,7 +308,7 @@ docker logs promtail 2>&1 | grep -i error
 
 ### ELK Stack Integration
 
-Alternative log aggregation using Elasticsearch, Logstash, Kibana.
+You can use Elasticsearch, Logstash, and Kibana as an alternative log aggregation stack.
 
 #### Logstash Configuration
 
@@ -298,7 +323,6 @@ input {
 }
 
 filter {
-  # Add processing if needed
   if [level] == "error" {
     mutate {
       add_tag => ["error"]
@@ -325,7 +349,7 @@ level: "error"
 # Authentication failures
 level: "error" AND message: "authentication"
 
-# Slow requests
+# Slow requests (over 2 seconds)
 duration_ms: >2000
 
 # Specific user activity
@@ -344,34 +368,38 @@ message: "websocket"
 The root endpoint (`/`) provides comprehensive health information:
 
 ```bash
-# Root endpoint returns API info with health status
+# The root endpoint returns API info with health status
 curl https://tmi.example.com/
 
 # Response structure:
 {
   "status": {
-    "code": "OK",           # "OK" when healthy, "DEGRADED" when issues detected
+    "code": "ok",              # "ok" when healthy, "degraded" when issues detected, "error" on critical failure
     "time": "2025-01-24T12:00:00Z"
   },
   "service": {
     "name": "TMI",
-    "build": "0.272.2-abc123"
+    "build": "1.3.2-abc1234"   # format: version[-prerelease][+commit]
   },
   "api": {
-    "version": "1.0.0",
-    "specification": "https://github.com/ericfitz/tmi/blob/main/docs/reference/apis/tmi-openapi.json"
+    "version": "1.4.0",        # from OpenAPI spec, follows semver
+    "specification": "https://github.com/ericfitz/tmi/blob/main/api-schema/tmi-openapi.json"
+  },
+  "operator": {                # optional, present only if configured by operator
+    "name": "...",
+    "contact": "..."
   }
 }
 
-# When DEGRADED, health details are included:
+# When "degraded", health details are included:
 # "health": {
-#   "database": { "status": "OK" | "UNHEALTHY", "message": "..." },
-#   "redis": { "status": "OK" | "UNHEALTHY", "message": "..." }
+#   "database": { "status": "healthy"|"unhealthy"|"unknown", "latency_ms": 3, "message": "..." },
+#   "redis":    { "status": "healthy"|"unhealthy"|"unknown", "latency_ms": 1, "message": "..." }
 # }
 
 # OAuth provider check
 curl https://tmi.example.com/oauth2/providers
-# Response lists enabled providers
+# Response lists the enabled providers
 ```
 
 #### Automated Health Monitoring
@@ -388,11 +416,11 @@ LOG_FILE="/var/log/tmi/health-check.log"
 RESPONSE=$(curl -s "$HEALTH_URL")
 STATUS=$(echo "$RESPONSE" | jq -r '.status.code')
 
-if [ "$STATUS" = "OK" ]; then
-    echo "$(date): TMI server is healthy" >> $LOG_FILE
+if [ "$STATUS" = "ok" ]; then
+    echo "$(date): TMI server is healthy" >> "$LOG_FILE"
     exit 0
 else
-    echo "$(date): TMI server status: $STATUS" >> $LOG_FILE
+    echo "$(date): TMI server status: $STATUS" >> "$LOG_FILE"
     # Send alert
     curl -X POST https://alerts.example.com/webhook \
       -d '{"service": "tmi", "status": "'"$STATUS"'"}'
@@ -400,7 +428,7 @@ else
 fi
 ```
 
-Schedule with cron:
+Schedule the script with cron:
 
 ```bash
 # Check every 5 minutes
@@ -409,7 +437,7 @@ Schedule with cron:
 
 ### Kubernetes Probes
 
-If running on Kubernetes, configure liveness and readiness probes:
+If you are running TMI on Kubernetes, configure liveness and readiness probes:
 
 ```yaml
 livenessProbe:
@@ -429,37 +457,43 @@ readinessProbe:
   failureThreshold: 2
 ```
 
+For container deployment details, see [[OCI-Container-Deployment]].
+
 ## Alerting Configuration
 
 ### Alert Categories
 
 #### Critical Alerts (Immediate Response)
 
-- **Service Down**: TMI server unavailable
-- **Database Failure**: PostgreSQL connection failures
-- **Authentication Outage**: OAuth provider failures
-- **High Error Rate**: >5% error rate sustained for 5+ minutes
-- **Resource Exhaustion**: >90% CPU/memory usage
+| Alert | Trigger Condition |
+|-------|-------------------|
+| **Service Down** | TMI server unavailable |
+| **Database Failure** | PostgreSQL connection failures |
+| **Authentication Outage** | OAuth provider failures |
+| **High Error Rate** | >5% error rate sustained for 5+ minutes |
+| **Resource Exhaustion** | >90% CPU or memory usage |
 
 #### Warning Alerts (Monitored Response)
 
-- **Performance Degradation**: Response times >2x baseline
-- **Cache Issues**: Redis connection problems or high miss rate
-- **Storage Issues**: Disk usage >80%
-- **Backup Failures**: Database backup failures
-- **Integration Issues**: Client integration problems
+| Alert | Trigger Condition |
+|-------|-------------------|
+| **Performance Degradation** | Response times >2x baseline |
+| **Cache Issues** | Redis connection problems or high miss rate |
+| **Storage Issues** | Disk usage >80% |
+| **Backup Failures** | Database backup failures |
+| **Integration Issues** | Client integration problems |
 
 #### Info Alerts (Awareness Only)
 
-- **Capacity Planning**: Resource usage trends
-- **Performance Trends**: Gradual performance changes
-- **Usage Patterns**: User activity changes
-- **Security Events**: Unusual authentication patterns
-- **Maintenance Reminders**: Certificate renewal, updates
+- Capacity planning: resource usage trends
+- Performance trends: gradual performance changes
+- Usage patterns: user activity changes
+- Security events: unusual authentication patterns
+- Maintenance reminders: certificate renewal, updates
 
 ### Alert Examples
 
-#### Service Unavailable Alert
+#### Service Unavailable
 
 ```yaml
 # Prometheus AlertManager example
@@ -473,7 +507,7 @@ readinessProbe:
     description: "TMI server has been down for more than 2 minutes"
 ```
 
-#### High Error Rate Alert
+#### High Error Rate
 
 ```yaml
 - alert: HighErrorRate
@@ -486,7 +520,7 @@ readinessProbe:
     description: "Error rate is {{ $value | humanizePercentage }}"
 ```
 
-#### Database Connection Alert
+#### Database Connection Failure
 
 ```yaml
 - alert: DatabaseConnectionFailure
@@ -501,12 +535,14 @@ readinessProbe:
 
 ### Notification Channels
 
-Configure multiple notification channels:
+Configure multiple notification channels for comprehensive coverage:
 
-- **Email**: For critical alerts
-- **Slack/Teams**: For team notifications
-- **PagerDuty/OpsGenie**: For on-call escalation
-- **Webhooks**: For custom integrations
+| Channel | Use Case |
+|---------|----------|
+| **Email** | Critical alerts |
+| **Slack / Teams** | Team notifications |
+| **PagerDuty / OpsGenie** | On-call escalation |
+| **Webhooks** | Custom integrations (see [[Webhook-Integration]]) |
 
 ## Performance Monitoring
 
@@ -514,12 +550,14 @@ Configure multiple notification channels:
 
 #### Response Time Monitoring
 
-Track response time percentiles:
+Track response time percentiles against the following targets:
 
-- **P50 (Median)**: Target <100ms
-- **P95**: Target <500ms
-- **P99**: Target <1000ms
-- **P99.9**: Track for outliers
+| Percentile | Target |
+|------------|--------|
+| **P50** (Median) | <100ms |
+| **P95** | <500ms |
+| **P99** | <1000ms |
+| **P99.9** | Track for outlier detection |
 
 #### Throughput Monitoring
 
@@ -529,15 +567,17 @@ Monitor requests per second:
 - Peak throughput capacity
 - Sustained throughput over time
 
+For additional performance tuning guidance, see [[Performance-and-Scaling]].
+
 #### Resource Usage
 
 Track application resource consumption:
 
 ```bash
-# For systemd service
+# For a systemd service
 systemctl status tmi
 
-# For containerized deployment
+# For a containerized deployment
 docker stats tmi-server
 
 # For Kubernetes
@@ -549,17 +589,17 @@ kubectl top pod -n tmi
 #### Query Performance Analysis
 
 ```sql
--- Enable pg_stat_statements extension
+-- Enable the pg_stat_statements extension
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
 
--- Find slow queries
+-- Find slow queries (over 100ms average)
 SELECT
   query,
   mean_time,
   calls,
   total_time
 FROM pg_stat_statements
-WHERE mean_time > 100  -- queries slower than 100ms
+WHERE mean_time > 100
 ORDER BY mean_time DESC
 LIMIT 20;
 
@@ -588,7 +628,7 @@ SELECT
 FROM pg_stat_activity
 GROUP BY state;
 
--- Long-running transactions
+-- Long-running transactions (over 1 minute)
 SELECT
   pid,
   now() - xact_start AS duration,
@@ -628,7 +668,7 @@ redis-cli -h redis-host -a password slowlog get 10
 
 ### Authentication Events
 
-Monitor authentication and authorization:
+Monitor authentication and authorization activity:
 
 ```bash
 # View authentication logs
@@ -637,20 +677,24 @@ tail -f /var/log/tmi/tmi.log | grep -E "authentication|authorization"
 # Count failed login attempts
 grep "authentication failed" /var/log/tmi/tmi.log | wc -l
 
-# Identify suspicious activity
+# Identify suspicious activity (group failures by source)
 grep "authentication failed" /var/log/tmi/tmi.log | \
   awk '{print $NF}' | sort | uniq -c | sort -rn
 ```
 
+For complete security monitoring procedures, see [[Security-Operations]].
+
 ### Security Alerts
 
-Set up alerts for security events:
+Set up alerts for the following security events:
 
-- Failed authentication attempts (>5 in 5 minutes)
+- Failed authentication attempts (more than 5 in 5 minutes)
 - Unauthorized access attempts
 - Suspicious API usage patterns
 - Certificate expiration warnings
 - Unusual data access patterns
+
+See also [[Security-Best-Practices]] for hardening recommendations.
 
 ## Dashboards
 
@@ -658,10 +702,10 @@ Set up alerts for security events:
 
 #### System Overview Dashboard
 
-Panels to include:
+Include the following panels:
 
 - Service uptime percentage
-- Request rate (requests/second)
+- Request rate (requests per second)
 - Response time percentiles
 - Error rate percentage
 - Active users
@@ -671,7 +715,7 @@ Panels to include:
 
 #### Database Dashboard
 
-Panels to include:
+Include the following panels:
 
 - Connection count over time
 - Query performance metrics
@@ -682,11 +726,11 @@ Panels to include:
 
 #### Application Dashboard
 
-Panels to include:
+Include the following panels:
 
 - HTTP request rate by endpoint
 - WebSocket connection count
-- User activity (threat models, diagrams created)
+- User activity (threat models and diagrams created)
 - API error rates by endpoint
 - OAuth authentication success rate
 
@@ -694,37 +738,39 @@ Panels to include:
 
 ### Metrics Not Appearing
 
-**Symptom**: Metrics not showing in monitoring system
+**Symptom**: Metrics are not showing in your monitoring system.
 
 **Note**: TMI does not expose a `/metrics` endpoint natively. You need to configure external metrics collection.
 
-**Check**:
+**Steps to check**:
+
 ```bash
-# Verify TMI root endpoint is responding
+# Verify that the TMI root endpoint is responding
 curl http://localhost:8080/
 
-# Check Prometheus scrape configuration
-# Check Prometheus targets
+# Check Prometheus scrape configuration and targets
 curl http://prometheus:9090/api/v1/targets
 ```
 
 ### Log Collection Failing
 
-**Symptom**: Logs not appearing in log aggregation system
+**Symptom**: Logs are not appearing in your log aggregation system.
 
 **For Promtail**:
+
 ```bash
-# Check Promtail container status
+# Check the Promtail container status
 docker logs promtail
 
-# Verify log files exist and are readable
+# Verify that log files exist and are readable
 ls -la /var/log/tmi/
 
-# Check Promtail configuration
+# Check the Promtail configuration
 docker exec promtail cat /tmp/promtail-config.yaml
 ```
 
 **For ELK**:
+
 ```bash
 # Check Logstash status
 systemctl status logstash
@@ -732,13 +778,14 @@ systemctl status logstash
 # Test Elasticsearch connectivity
 curl http://elasticsearch:9200/_cluster/health
 
-# Check Logstash pipeline
+# Check the Logstash pipeline
 curl -XGET 'localhost:9600/_node/stats/pipelines?pretty'
 ```
 
 ### Alerts Not Firing
 
-**Check alert configuration**:
+**Steps to check**:
+
 ```bash
 # Verify AlertManager configuration
 curl http://alertmanager:9093/api/v2/status
@@ -746,8 +793,7 @@ curl http://alertmanager:9093/api/v2/status
 # Check alert rules
 curl http://prometheus:9090/api/v1/rules
 
-# Test notification channels
-# Send test alert through webhook/email
+# Test notification channels by sending a test alert through your webhook or email
 ```
 
 ## Best Practices
@@ -758,40 +804,44 @@ curl http://prometheus:9090/api/v1/rules
 - [ ] Metrics collection enabled
 - [ ] Log aggregation configured
 - [ ] Critical alerts defined and tested
-- [ ] Dashboards created and shared
+- [ ] Dashboards created and shared with the team
 - [ ] Alert notification channels tested
 - [ ] Runbooks created for common issues
 - [ ] On-call rotation established
-- [ ] Regular review of monitoring data
+- [ ] Regular review of monitoring data scheduled
 - [ ] Capacity planning based on trends
 
 ### Retention Policies
 
-Configure appropriate retention:
+Configure appropriate retention periods:
 
-- **Metrics**: 30-90 days (high-resolution), 1 year (aggregated)
-- **Logs**: 30-90 days (compliance dependent)
-- **Alerts**: 90 days of alert history
-- **Dashboards**: Version controlled in git
+| Data Type | Retention |
+|-----------|-----------|
+| **Metrics** | 30-90 days (high-resolution), 1 year (aggregated) |
+| **Logs** | 30-90 days (compliance dependent) |
+| **Alerts** | 90 days of alert history |
+| **Dashboards** | Version-controlled in Git |
 
 ### Security Considerations
 
 - Protect monitoring endpoints with authentication
-- Encrypt metrics and log transmission
-- Sanitize logs to remove sensitive data
+- Encrypt metrics and log data in transit
+- Sanitize logs to remove sensitive data (see the `redact_auth_tokens` configuration option)
 - Restrict access to monitoring dashboards
 - Audit monitoring system access
 
 ## Related Documentation
 
-- [Database Operations](Database-Operations) - Database management and monitoring
-- [Security Operations](Security-Operations) - Security monitoring and auditing
-- [Performance and Scaling](Performance-and-Scaling) - Performance tuning guidance
-- [Post-Deployment](Post-Deployment) - Initial deployment verification
+- [[Database-Operations]] -- Database management and monitoring
+- [[Security-Operations]] -- Security monitoring and auditing
+- [[Performance-and-Scaling]] -- Performance tuning guidance
+- [[Post-Deployment]] -- Initial deployment verification
+- [[Common-Issues]] -- Troubleshooting common problems
+- [[Debugging-Guide]] -- Diagnostic procedures
 
 ## Additional Resources
 
-- [Promtail Container Setup](https://github.com/ericfitz/tmi/blob/main/docs/developer/setup/promtail-container.md) - Detailed Promtail configuration
+- [Promtail Container Setup](https://github.com/ericfitz/tmi/blob/main/docs/migrated/developer/setup/promtail-container.md) -- Detailed Promtail configuration (note: Promtail is EOL; use Grafana Alloy for new deployments)
 - [Prometheus Documentation](https://prometheus.io/docs/)
 - [Grafana Documentation](https://grafana.com/docs/)
 - [PostgreSQL Monitoring](https://www.postgresql.org/docs/current/monitoring.html)

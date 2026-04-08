@@ -4,8 +4,8 @@ This guide covers verification, testing, and next steps after deploying TMI.
 
 ## Overview
 
-After deploying all TMI components, you should:
-1. Verify all services are running
+After deploying all TMI components, complete the following steps:
+1. Verify that all services are running
 2. Perform smoke tests
 3. Test critical user flows
 4. Set up monitoring and alerts
@@ -41,15 +41,27 @@ curl -I https://tmi.example.com/main.js
 #### API Server
 
 ```bash
-# Health check
-curl https://api.tmi.example.com/version
+# Health check (root endpoint serves as health/info endpoint)
+curl https://api.tmi.example.com/
 
-# Expected response:
+# Expected response (JSON when called without Accept: text/html):
 {
-  "version": "1.0.0",
-  "build": "2025-11-12",
-  "go_version": "1.24"
+  "status": {
+    "code": "ok",
+    "time": "2025-11-12T00:00:00Z"
+  },
+  "service": {
+    "name": "TMI",
+    "build": "1.3.2-abc1234 (production)"
+  },
+  "api": {
+    "specification": "https://github.com/ericfitz/tmi/blob/main/api-schema/tmi-openapi.json",
+    "version": "1.3.2"
+  }
 }
+# Note: status.code is "ok", "degraded", or "error".
+# When "degraded", a "health" object with database/redis details is included.
+# An optional "operator" object (name, contact) may also appear if configured.
 
 # Check OAuth providers
 curl https://api.tmi.example.com/oauth2/providers
@@ -89,7 +101,7 @@ redis-cli -h redis-host -a password DBSIZE
 
 ## Smoke Tests
 
-Perform basic functionality tests to ensure system works.
+Perform basic functionality tests to verify the system works correctly.
 
 ### Test 1: User Registration via OAuth
 
@@ -103,7 +115,7 @@ Perform basic functionality tests to ensure system works.
    - User name/email should display
    - No console errors
 
-**Expected Result**: User successfully logs in and sees authenticated view.
+**Expected result**: User successfully logs in and sees the authenticated view.
 
 ### Test 2: Create Threat Model
 
@@ -120,7 +132,7 @@ After logging in:
    - Can navigate to threat model detail page
    - No errors in console
 
-**Expected Result**: Threat model is created and accessible.
+**Expected result**: Threat model is created and accessible.
 
 ### Test 3: Create Data Flow Diagram
 
@@ -139,7 +151,7 @@ From threat model detail page:
    - Can reopen diagram
    - Shapes are persisted
 
-**Expected Result**: Diagram is created and editable.
+**Expected result**: Diagram is created and editable.
 
 ### Test 4: Real-Time Collaboration
 
@@ -154,7 +166,7 @@ Test WebSocket functionality (requires two browsers/users):
 1. Open same diagram
 2. Verify shape appears in real-time
 
-**Expected Result**: Changes appear instantly for both users.
+**Expected result**: Changes appear instantly for both users.
 
 ### Test 5: Create Threat
 
@@ -172,7 +184,7 @@ From threat model page:
    - Can view threat details
    - Can edit threat
 
-**Expected Result**: Threat is created and manageable.
+**Expected result**: Threat is created and manageable.
 
 ## Integration Tests
 
@@ -218,6 +230,11 @@ curl https://api.tmi.example.com/threat_models \
 ```bash
 # Verify server can connect to database
 # Check server logs for successful connection
+
+# Docker deployment:
+docker logs tmi-api-prod 2>&1 | grep -i database
+
+# Or systemd deployment:
 journalctl -u tmi -n 100 | grep -i database
 
 # Should show successful connection and migration status
@@ -240,8 +257,8 @@ redis-cli -h redis-host -a password --scan --pattern "cache:*"
 Use `ab` (Apache Bench) or similar:
 
 ```bash
-# Test version endpoint
-ab -n 1000 -c 10 https://api.tmi.example.com/version
+# Test root/health endpoint
+ab -n 1000 -c 10 https://api.tmi.example.com/
 
 # Expected:
 # - All requests succeed (200 OK)
@@ -351,8 +368,8 @@ if ! curl -f -s -o /dev/null https://tmi.example.com; then
     ERRORS=$((ERRORS + 1))
 fi
 
-# Check API
-if ! curl -f -s -o /dev/null https://api.tmi.example.com/version; then
+# Check API (root endpoint is the health/info endpoint)
+if ! curl -f -s -o /dev/null https://api.tmi.example.com/; then
     echo "API failed"
     ERRORS=$((ERRORS + 1))
 fi
@@ -392,8 +409,15 @@ Set up log collection:
 
 ```bash
 # Check logs are being generated
-sudo tail -f /var/log/nginx/access.log
+
+# Docker deployment:
+docker logs -f tmi-api-prod
+
+# Or systemd deployment:
 sudo journalctl -u tmi -f
+
+# Web server:
+sudo tail -f /var/log/nginx/access.log
 
 # Consider setting up centralized logging:
 # - ELK Stack (Elasticsearch, Logstash, Kibana)
@@ -489,10 +513,11 @@ Create `/opt/tmi/DEPLOYMENT_INFO.md`:
 - Cache: Redis 7 on cache.example.com (internal)
 
 ## Configuration
-- Config Files: /etc/tmi/config-production.yml
+- Config File: config-production.yml (mounted at /etc/tmi/ in Docker)
+- Environment Variables: TMI_ prefix (e.g., TMI_DATABASE_URL, TMI_REDIS_URL, TMI_JWT_SECRET)
 - Environment: Production
 - OAuth Providers: Google, GitHub
-- JWT Expiration: 1 hour
+- JWT Expiration: Configurable via TMI_JWT_EXPIRATION_SECONDS
 
 ## Backups
 - Database: Daily at 2 AM to /backup/postgresql/
@@ -501,7 +526,7 @@ Create `/opt/tmi/DEPLOYMENT_INFO.md`:
 
 ## Monitoring
 - Health Checks: Every 5 minutes via cron
-- Logs: /var/log/nginx/, journalctl -u tmi
+- Logs: docker logs tmi-api-prod, /var/log/nginx/
 - Alerts: Email to admin@example.com
 
 ## Maintenance
@@ -517,7 +542,23 @@ Create operational runbook for common tasks:
 ```markdown
 # TMI Operations Runbook
 
-## Starting Services
+## Starting Services (Docker Compose)
+
+docker compose -f docker-compose.prod.yml up -d
+
+### Or individually:
+docker start tmi-api-prod
+docker start tmi-postgres-prod
+docker start tmi-redis-prod
+
+## Stopping Services
+docker compose -f docker-compose.prod.yml down
+# Or individually (reverse order of starting):
+docker stop tmi-api-prod
+docker stop tmi-redis-prod
+docker stop tmi-postgres-prod
+
+## Starting Services (systemd, if applicable)
 
 ### Web Application (nginx)
 sudo systemctl start nginx
@@ -531,20 +572,17 @@ sudo systemctl start postgresql
 ### Redis
 sudo systemctl start redis
 
-## Stopping Services
-(Reverse order of starting)
-
 ## Restarting After Configuration Change
-1. Edit config: /etc/tmi/config-production.yml
-2. Validate: ./tmiserver --config=/etc/tmi/config-production.yml --validate
-3. Restart: sudo systemctl restart tmi
-4. Verify: curl https://api.tmi.example.com/version
+1. Edit config: config-production.yml (or update TMI_ environment variables)
+2. Restart: docker restart tmi-api-prod (or sudo systemctl restart tmi)
+3. Verify: curl https://api.tmi.example.com/
 
 ## Viewing Logs
+- API (Docker): docker logs -f tmi-api-prod
+- API (systemd): sudo journalctl -u tmi -f
 - Web: sudo tail -f /var/log/nginx/access.log
-- API: sudo journalctl -u tmi -f
-- Database: sudo tail -f /var/log/postgresql/postgresql-15-main.log
-- Redis: sudo tail -f /var/log/redis/redis-server.log
+- Database: docker logs -f tmi-postgres-prod
+- Redis: docker logs -f tmi-redis-prod
 
 ## Common Issues
 See Troubleshooting section below.
@@ -554,7 +592,7 @@ See Troubleshooting section below.
 
 If deploying for a team, consider:
 
-1. **User Documentation**: Link to [TMI Wiki](Home)
+1. **User Documentation**: Link to the [[Home|TMI Wiki]]
 2. **Training Session**: Walk through creating first threat model
 3. **Demo Video**: Record tutorial for async learning
 4. **Support Channel**: Set up Slack/Teams channel for questions
@@ -618,7 +656,7 @@ After successful deployment:
 - Verify OAuth provider credentials
 - Check OAuth callback URLs match
 - Review TMI server logs for token exchange errors
-- Verify JWT secret is set correctly
+- Verify TMI_JWT_SECRET is set correctly
 - Check OAuth provider status pages
 
 ### WebSocket Disconnections
@@ -638,13 +676,23 @@ If deployment has critical issues:
 
 ### Rollback Steps
 
-1. **Stop new TMI server**:
+1. **Stop the current TMI server**:
    ```bash
+   # Docker deployment:
+   docker stop tmi-api-prod
+
+   # Or systemd deployment:
    sudo systemctl stop tmi
    ```
 
 2. **Restore previous version**:
    ```bash
+   # Docker deployment - roll back to previous image tag:
+   docker compose -f docker-compose.prod.yml down
+   # Edit docker-compose.prod.yml to use previous VERSION, then:
+   docker compose -f docker-compose.prod.yml up -d
+
+   # Or systemd deployment:
    sudo cp /opt/tmi/tmiserver.backup /opt/tmi/tmiserver
    sudo cp /etc/tmi/config-production.yml.backup /etc/tmi/config-production.yml
    ```
@@ -654,14 +702,14 @@ If deployment has critical issues:
    psql -h postgres-host -U tmi_user -d tmi < /backup/pre_deployment_backup.sql
    ```
 
-4. **Start previous version**:
+4. **Start previous version** (systemd only; Docker restarts via compose above):
    ```bash
    sudo systemctl start tmi
    ```
 
 5. **Verify rollback**:
    ```bash
-   curl https://api.tmi.example.com/version
+   curl https://api.tmi.example.com/
    ```
 
 6. **Notify users** of temporary issues and rollback
@@ -687,10 +735,10 @@ Your deployment is successful when:
 
 If you encounter issues:
 
-1. **Check Documentation**:
-   - [FAQ](FAQ)
-   - [Common Issues](Common-Issues)
-   - [Troubleshooting Guide](Debugging-Guide)
+1. **Check documentation**:
+   - [[FAQ]]
+   - [[Common-Issues]]
+   - [[Debugging-Guide|Troubleshooting Guide]]
 
 2. **Review Logs**:
    - Application logs
@@ -706,9 +754,9 @@ If you encounter issues:
    - Contact maintainers for enterprise support
    - Consider hiring DevOps consultant for complex deployments
 
-## Congratulations!
+## Congratulations
 
-You've successfully deployed TMI! Your team can now:
+You have successfully deployed TMI. Your team can now:
 - Create threat models collaboratively
 - Build data flow diagrams in real-time
 - Document threats systematically
@@ -717,9 +765,9 @@ You've successfully deployed TMI! Your team can now:
 
 ## Related Pages
 
-- [Planning Your Deployment](Planning-Your-Deployment)
-- [Component Integration](Component-Integration)
-- [Security Best Practices](Security-Best-Practices)
-- [Monitoring and Health](Monitoring-and-Health)
-- [Common Issues](Common-Issues)
-- [Performance and Scaling](Performance-and-Scaling)
+- [[Planning-Your-Deployment]] -- Pre-deployment planning and decision matrix
+- [[Component-Integration]] -- Connecting TMI components
+- [[Security-Best-Practices]] -- Security guidelines
+- [[Monitoring-and-Health]] -- Ongoing monitoring procedures
+- [[Common-Issues]] -- Frequently encountered problems
+- [[Performance-and-Scaling]] -- Performance tuning and scaling strategies

@@ -23,12 +23,13 @@ TMI's DFD editor uses X6 with the following architecture:
 
 | Plugin | Purpose | Configuration |
 |--------|---------|---------------|
-| `@antv/x6-plugin-snapline` | Visual alignment guides when moving nodes | Red snaplines, sharp mode |
-| `@antv/x6-plugin-transform` | Node resizing capabilities | Resizing enabled, no rotation |
+| `@antv/x6-plugin-snapline` | Visual alignment guides when moving nodes | Red snaplines (`dfd-snapline-red`), sharp mode |
+| `@antv/x6-plugin-transform` | Node resizing capabilities | Resizing enabled, no rotation, no restrict |
 | `@antv/x6-plugin-export` | SVG/PNG export functionality | Standard configuration |
-| `@antv/x6-plugin-clipboard` | Cut/copy/paste operations | In-memory clipboard |
-| `@antv/x6-plugin-selection` | Multi-select with rubberband | Custom selection styling |
-| `@antv/x6-plugin-history` | Undo/redo functionality | Custom history management |
+| `@antv/x6-plugin-clipboard` | Cut/copy/paste operations | In-memory clipboard (`useLocalStorage: false`) |
+| `@antv/x6-plugin-selection` | Multi-select with rubberband | Custom styling, no selection boxes, Shift for multi-select |
+
+> **Note**: `@antv/x6-plugin-history` is listed as a dependency but is **not used** in the source code. TMI implements custom undo/redo via `AppOperationStateManager`.
 
 ### Custom Shapes
 
@@ -36,21 +37,34 @@ TMI defines custom shapes for DFD elements in `infra-x6-shape-definitions.ts`:
 
 | Shape Name | Base Class | Visual |
 |------------|------------|--------|
-| `process` | `Shape.Ellipse` | Oval/ellipse |
-| `store` | `Shape.Rect` | Rectangle with top/bottom borders only |
+| `process` | `Shape.Rect` | Rounded rectangle (rx/ry=10) |
+| `store` | `Shape.Rect` | Cylinder/drum with custom SVG path and ellipse top |
 | `actor` | `Shape.Rect` | Standard rectangle |
-| `security-boundary` | `Shape.Rect` | Dashed border rectangle |
-| `text-box` | `Shape.Rect` | Transparent background |
+| `security-boundary` | `Shape.Rect` | Dashed border rounded rectangle (rx/ry=10) |
+| `text-box` | `Shape.Rect` | Transparent background, no stroke |
+| `flow` | `Shape.Edge` | Edge with classic arrowhead target marker (size 8); `createEdge` overrides to `'block'` |
 
 ### Key Implementation Files
 
 | File | Purpose |
 |------|---------|
-| `infra-x6-graph.adapter.ts` | Main graph adapter with configuration |
-| `infra-x6-shape-definitions.ts` | Custom shape definitions |
-| `infra-x6-event-handlers.adapter.ts` | Centralized event management |
-| `infra-x6-selection.adapter.ts` | Selection handling |
-| `styling-constants.ts` | Centralized styling values |
+| `infra-x6-graph.adapter.ts` | Main graph adapter with configuration and plugin setup |
+| `infra-x6-shape-definitions.ts` | Custom shape definitions (process, store, actor, security-boundary, flow, text-box) |
+| `infra-x6-event-handlers.adapter.ts` | Domain event coordination via RxJS Subjects |
+| `infra-x6-event-logger.adapter.ts` | X6 event logging and diagnostics |
+| `infra-x6-selection.adapter.ts` | Selection and transform plugin initialization, visual effects |
+| `infra-x6-keyboard.adapter.ts` | Shift key handling for snap-to-grid toggle, cursor changes, and undo/redo shortcuts |
+| `infra-x6-embedding.adapter.ts` | Node embedding (parent-child nesting) |
+| `infra-x6-z-order.adapter.ts` | Z-order management for layering |
+| `infra-x6-label-editor.adapter.ts` | In-place label editing |
+| `infra-x6-tooltip.adapter.ts` | Tooltip system for graph elements |
+| `infra-x6-core-operations.service.ts` | Low-level X6 cell add/remove operations |
+| `styling-constants.ts` | Centralized styling values (`DFD_STYLING` and `DFD_STYLING_HELPERS`) |
+| `infra-node-configuration.service.ts` | Node type attributes and port configuration |
+| `infra-port-state.service.ts` | Port visibility management (show on hover, hide unconnected) |
+| `infra-visual-effects.service.ts` | Creation highlights, invalid embedding feedback, and animation effects |
+| `infra-dfd-validation.service.ts` | Connection validation rules and magnet validation |
+| `infra-edge-query.service.ts` | Edge querying and relationship lookups |
 
 ## Core Library API (`@antv/x6`)
 
@@ -85,18 +99,18 @@ const graph = new Graph({
 #### TMI Configuration Example
 
 ```typescript
-// From infra-x6-graph.adapter.ts
+// From infra-x6-graph.adapter.ts (uses DFD_STYLING constants)
 this._graph = new Graph({
   container,
   width: container.clientWidth,
   height: container.clientHeight,
   grid: {
-    size: 10,
-    visible: true,
+    size: DFD_STYLING.GRID.SIZE,           // 10
+    visible: DFD_STYLING.GRID.VISIBLE,     // true
     type: 'dot',
     args: [
-      { color: '#666666', thickness: 1 },
-      { color: '#888888', thickness: 1, factor: 4 },
+      { color: DFD_STYLING.GRID.PRIMARY_COLOR, thickness: 1 },   // '#666666'
+      { color: DFD_STYLING.GRID.SECONDARY_COLOR, thickness: 1, factor: 4 }, // '#888888'
     ],
   },
   panning: {
@@ -107,9 +121,15 @@ this._graph = new Graph({
   mousewheel: {
     enabled: true,
     modifiers: ['shift'],
-    factor: 1.1,
-    maxScale: 3.0,
+    factor: DFD_STYLING.VIEWPORT.ZOOM_FACTOR,      // 1.1
+    maxScale: DFD_STYLING.VIEWPORT.MAX_MANUAL_ZOOM, // 3.0
     minScale: 0.2,
+  },
+  highlighting: {
+    default: DFD_STYLING_HELPERS.getDefaultHighlighter(),
+    embedding: DFD_STYLING_HELPERS.getEmbeddingHighlighter(),
+    magnetAvailable: DFD_STYLING_HELPERS.getMagnetAvailableHighlighter(),
+    magnetAdsorbed: DFD_STYLING_HELPERS.getMagnetAdsorbedHighlighter(),
   },
   interacting: {
     nodeMovable: true,
@@ -124,7 +144,10 @@ this._graph = new Graph({
   embedding: {
     enabled: true,
     findParent: 'bbox',
-    validate: ({ child, parent }) => boolean,
+    validate: ({ child, parent }) => {
+      // Delegates to InfraEmbeddingService for business rules
+      return this._embeddingService.validateEmbedding(parent, child).isValid;
+    },
   },
   connecting: {
     allowNode: false,
@@ -132,10 +155,20 @@ this._graph = new Graph({
     allowBlank: false,
     allowLoop: true,
     allowMulti: true,
+    allowEdge: false,
     snap: { radius: 20 },
     highlight: true,
-    validateConnection: (options) => boolean,
-    createEdge: () => Edge,
+    validateMagnet: ({ magnet }) => boolean,
+    validateConnection: ({ sourceView, targetView, sourceMagnet, targetMagnet }) => boolean,
+    createEdge: () => {
+      return this._graph.createEdge({
+        shape: 'flow',               // CANONICAL_EDGE_SHAPE
+        connector: 'smooth',         // DFD_STYLING.EDGES.CONNECTOR
+        router: 'normal',            // DFD_STYLING.EDGES.ROUTER
+        attrs: { line: { stroke, strokeWidth, targetMarker: 'block' } },
+        labels: [{ position: 0.5, attrs: { text: { text: 'Flow', ... } } }],
+      });
+    },
   },
 });
 ```
@@ -218,35 +251,46 @@ graph.off(eventName?: string, handler?: Function): this
 - `cell:mouseenter`, `cell:mouseleave`
 
 **Node Events:**
-- `node:added`, `node:removed`, `node:moved`, `node:resized`
+- `node:added`, `node:removed`, `node:changed`, `node:move`, `node:moved`, `node:resize`, `node:resized`
 - `node:change:position`, `node:change:size`, `node:change:parent`
-- `node:embedding`, `node:embedded`
+- `node:embedding`, `node:embedded`, `node:unembedded`
+- `node:mouseenter`, `node:mouseleave`, `node:mousedown`, `node:mouseup`
+- `node:click`, `node:dblclick`, `node:contextmenu`
+- `node:port:mouseenter`, `node:port:mouseleave`
 
 **Edge Events:**
-- `edge:added`, `edge:removed`, `edge:connected`, `edge:disconnected`
+- `edge:added`, `edge:removed`, `edge:changed`, `edge:connecting`, `edge:connected`, `edge:disconnected`
 - `edge:change:source`, `edge:change:target`, `edge:change:vertices`
+- `edge:click`, `edge:dblclick`, `edge:contextmenu`, `edge:mouseup`
 
 **Selection Events:**
 - `selection:changed`
 
 **Graph Events:**
 - `blank:click`, `blank:dblclick`, `blank:contextmenu`
+- `blank:mousedown`, `blank:mouseup`
+- `graph:cleared`, `graph:error`
 - `scale`, `translate`, `resize`
+- `render:start`, `render:done`
+- `batch:start`, `batch:stop`
 
 #### TMI Event Handling Example
 
 ```typescript
 // From infra-x6-event-handlers.adapter.ts
+// Uses RxJS Subjects to bridge X6 events to Angular observables
 graph.on('node:added', ({ node }) => {
-  this.logger.info('Node added', { nodeId: node.id });
+  this.logger.info('Node added to graph', { nodeId: node.id, shape: node.shape });
   this.emitEvent('nodeAdded', { node });
 });
 
 graph.on('selection:changed', ({ added, removed }) => {
-  this.emitEvent('selectionChanged', {
-    selected: added,
-    deselected: removed
+  this.logger.info('Selection changed - event handler', {
+    addedCount: added.length,
+    removedCount: removed.length,
+    totalSelected: graph.getSelectedCells().length,
   });
+  this.emitEvent('selectionChanged', { selected: added, deselected: removed });
 });
 ```
 
@@ -342,7 +386,10 @@ Graph.registerNode('custom-rect', CustomRectClass, true);
 
 ### Port Configuration
 
+Ports are configured in `infra-node-configuration.service.ts`. Text-box shapes have no ports; all other node types share the same port layout:
+
 ```typescript
+// From infra-node-configuration.service.ts
 const ports = {
   groups: {
     top: {
@@ -351,12 +398,17 @@ const ports = {
         circle: {
           r: 5,
           magnet: 'active',
+          'port-group': 'top',
           stroke: '#000',
+          strokeWidth: 2,
           fill: '#fff',
+          style: {
+            visibility: 'hidden',  // Ports are hidden by default, shown on hover
+          },
         },
       },
     },
-    // ... other groups: right, bottom, left
+    // right, bottom, left groups follow same pattern with matching 'port-group' values
   },
   items: [
     { group: 'top', id: 'top' },
@@ -398,10 +450,11 @@ const edge = graph.addEdge({
 ```typescript
 import { Snapline } from '@antv/x6-plugin-snapline';
 
+// TMI uses 'dfd-snapline-red' CSS class for red-colored snaplines
 graph.use(new Snapline({
   enabled: true,
   sharp: true,
-  className: 'custom-snapline',
+  className: 'dfd-snapline-red',
 }));
 ```
 
@@ -410,12 +463,17 @@ graph.use(new Snapline({
 ```typescript
 import { Transform } from '@antv/x6-plugin-transform';
 
+// TMI configures Transform in both infra-x6-graph.adapter.ts and
+// infra-x6-selection.adapter.ts (selection adapter is authoritative)
 graph.use(new Transform({
   resizing: {
     enabled: true,
     minWidth: 40,
     minHeight: 30,
+    maxWidth: Number.MAX_SAFE_INTEGER,
+    maxHeight: Number.MAX_SAFE_INTEGER,
     orthogonal: false,
+    restrict: false,
     preserveAspectRatio: false,
   },
   rotating: false,
@@ -427,36 +485,38 @@ graph.use(new Transform({
 ```typescript
 import { Selection } from '@antv/x6-plugin-selection';
 
+// From infra-x6-selection.adapter.ts
 graph.use(new Selection({
   enabled: true,
   multiple: true,
   rubberband: true,
+  modifiers: null,                       // Allow rubberband without modifiers
   movable: true,
-  showNodeSelectionBox: true,
+  multipleSelectionModifiers: ['shift'],  // Shift for multi-selection
+  showNodeSelectionBox: false,
+  showEdgeSelectionBox: false,
+  pointerEvents: 'none',
+  strict: false,                         // Partial overlap enables edge selection in rubberband
 }));
 ```
 
-### History Plugin
+### History Management
 
-```typescript
-import { History } from '@antv/x6-plugin-history';
-
-graph.use(new History({
-  enabled: true,
-  beforeAddCommand: (event, args) => boolean,  // Filter commands
-}));
-```
+> **Note**: Although `@antv/x6-plugin-history` is listed as a dependency in `package.json`, TMI does **not** import or use the X6 History plugin. Instead, TMI implements its own custom undo/redo history system via `AppOperationStateManager` and types defined in `history.types.ts`. This custom system provides operation-aware atomic batching, visual effect exclusion from history, and coordination with WebSocket-based collaborative editing.
 
 ### Clipboard Plugin
 
 ```typescript
 import { Clipboard } from '@antv/x6-plugin-clipboard';
 
+// From infra-x6-graph.adapter.ts
 graph.use(new Clipboard({
   enabled: true,
-  useLocalStorage: false,
+  useLocalStorage: false,  // Use in-memory clipboard only
 }));
 ```
+
+> **Note**: TMI's copy/paste logic is handled by `InfraX6SelectionAdapter` and `SelectionService`, which manage cell cloning, position calculation, and paste operations at a higher level than X6's built-in clipboard.
 
 ## Node Tools
 
@@ -591,11 +651,11 @@ const localPoint = graph.clientToLocal(clientX, clientY);
 const clientPoint = graph.localToClient(localX, localY);
 ```
 
-## Related Documentation
+## Related Pages
 
-- [Working with Data Flow Diagrams](Working-with-Data-Flow-Diagrams) - User guide for DFD features
-- [Architecture and Design](Architecture-and-Design) - System architecture overview
-- [Getting Started with Development](Getting-Started-with-Development) - Development setup
+- [[Working-with-Data-Flow-Diagrams]] - User guide for DFD features
+- [[Architecture-and-Design]] - System architecture overview
+- [[Getting-Started-with-Development]] - Development setup
 
 ## External References
 

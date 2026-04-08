@@ -4,27 +4,29 @@ This guide covers setting up PostgreSQL and Redis for TMI deployment.
 
 ## Overview
 
-TMI requires two systems for data storage:
-- **Primary Database**: PostgreSQL (default) or Oracle Autonomous Database (ADB)
-- **Redis**: Session storage, caching, and real-time collaboration coordination
+TMI requires two data storage systems:
 
-The primary database stores threat models, users, and persistent data. TMI supports both PostgreSQL and Oracle ADB as backend databases, allowing deployment flexibility based on your infrastructure.
+- **Primary database** -- PostgreSQL (default), Oracle Autonomous Database (ADB), MySQL (experimental), SQL Server (experimental), or SQLite (experimental)
+- **Redis** -- Session storage, caching, webhook delivery records, and real-time collaboration coordination
+
+The primary database stores threat models, users, and all persistent data. TMI supports multiple database backends through GORM, giving you deployment flexibility based on your infrastructure. The database type is automatically detected from the `TMI_DATABASE_URL` scheme.
 
 ## Database Selection
 
-| Feature | PostgreSQL | Oracle ADB |
-|---------|------------|------------|
-| **Best For** | Most deployments | Enterprise Oracle environments |
-| **Setup Complexity** | Simple | Moderate (requires wallet, Instant Client) |
-| **Real-time Notifications** | Native LISTEN/NOTIFY | Polling-based |
-| **Local Development** | Docker container | OCI cloud or on-premises |
-| **Environment Variable** | `DATABASE_TYPE=postgres` | `DATABASE_TYPE=oracle` |
+| Feature                     | PostgreSQL           | Oracle ADB                                 | MySQL            | SQL Server             | SQLite              |
+| --------------------------- | -------------------- | ------------------------------------------ | ---------------- | ---------------------- | ------------------- |
+| **Best for**                | Most deployments     | Enterprise Oracle environments             | MySQL shops      | Microsoft environments | Development/testing |
+| **Setup complexity**        | Simple               | Moderate (requires wallet, Instant Client) | Simple           | Simple                 | None (file-based)   |
+| **Real-time notifications** | Native LISTEN/NOTIFY | Polling-based                              | N/A              | N/A                    | N/A                 |
+| **Local development**       | Docker container     | OCI cloud or on-premises                   | Docker container | Docker container       | Local file          |
+| **URL scheme**              | `postgres://`        | `oracle://`                                | `mysql://`       | `sqlserver://`         | `sqlite:///`        |
+| **Build tag required**      | No                   | `oracle`                                   | `mysql`          | `sqlserver`            | No                  |
 
-See [Oracle ADB Configuration](#oracle-autonomous-database-setup) below for Oracle-specific setup instructions.
+See [Oracle ADB Configuration](#oracle-autonomous-database-setup) for Oracle-specific setup instructions.
 
 ## Architecture
 
-```
+```text
 [TMI Server]
       ↓
 [Connection Pool]
@@ -160,7 +162,7 @@ random_page_cost = 1.1
 
 Edit `/etc/postgresql/15/main/pg_hba.conf`:
 
-```
+```text
 # TYPE  DATABASE        USER            ADDRESS                 METHOD
 
 # Allow local connections
@@ -180,6 +182,7 @@ hostssl tmi             tmi_user        0.0.0.0/0               md5
 ```
 
 Restart PostgreSQL:
+
 ```bash
 sudo systemctl restart postgresql
 ```
@@ -201,6 +204,7 @@ sudo chmod 600 /var/lib/postgresql/15/main/server.key
 ```
 
 Edit `postgresql.conf`:
+
 ```ini
 ssl = on
 ssl_cert_file = 'server.crt'
@@ -209,83 +213,110 @@ ssl_key_file = 'server.key'
 
 ### Database Migrations
 
-TMI includes automated database migrations.
+TMI uses **GORM AutoMigrate** for schema management. There are no SQL migration files. Instead, the schema is defined entirely through GORM model structs in `api/models/models.go` and related files. GORM AutoMigrate creates tables, adds missing columns, and creates indexes and constraints to match the model definitions.
 
-#### Run Migrations
+#### Running Migrations
 
-From TMI server directory:
+Run the following commands from the TMI server directory:
 
 ```bash
-# Run all pending migrations
-cd cmd/migrate && go run main.go up
+# Run AutoMigrate with default config (config-development.yml)
+go run ./cmd/migrate
 
-# Or use environment file
-go run cmd/migrate/main.go --env=.env.production
+# Specify a different config file
+go run ./cmd/migrate --config config-production.yml
 
-# Check migration status
-go run cmd/migrate/main.go --status
+# Run AutoMigrate and seed required data (default behavior)
+go run ./cmd/migrate --seed
+
+# Skip data seeding
+go run ./cmd/migrate --seed=false
+
+# Validate schema only (PostgreSQL), without running migrations
+go run ./cmd/migrate --validate
+
+# Enable verbose logging
+go run ./cmd/migrate --verbose
 ```
 
-#### Migration Files
+#### Schema Source of Truth
 
-Migrations are in `auth/migrations/`:
+The following GORM model files define the schema:
 
-| Migration | Description |
-|-----------|-------------|
-| `000001_initial_schema.up.sql` | Base tables |
-| `000002_add_indexes.up.sql` | Performance indexes |
-| `000003_add_constraints.up.sql` | Foreign keys |
-| `000004_add_refresh_tokens.up.sql` | OAuth refresh tokens |
-| `000005_add_user_providers.up.sql` | Multi-provider auth |
-| `000006_update_schema.up.sql` | Schema refinements |
-| `000007_add_missing_indexes.up.sql` | Additional indexes |
-| `000008_add_additional_constraints.up.sql` | CHECK constraints |
+| File                                     | Contents                                                    |
+| ---------------------------------------- | ----------------------------------------------------------- |
+| `api/models/models.go`                   | Core models (users, threat models, diagrams, threats, etc.) |
+| `api/models/team_project_models.go`      | Teams and projects                                          |
+| `api/models/team_project_note_models.go` | Team and project notes                                      |
+| `api/models/survey_models.go`            | Surveys and triage                                          |
+| `api/models/audit.go`                    | Audit trail and version snapshots                           |
+| `api/models/system_setting.go`           | System settings                                             |
+| `api/models/types.go`                    | Custom GORM types (JSON, boolean, string array)             |
 
-#### Verify Schema
+The `models.AllModels()` function returns the full, ordered list of models for migration.
+
+#### Verifying the Schema
 
 ```bash
-# Use make target (recommended)
+# Use the make target (recommended)
 make check-database
 
-# Or run migrate with --validate flag
-cd cmd/migrate && go run main.go --config ../../config-development.yml --validate
+# Or run migrate with the --validate flag
+go run ./cmd/migrate --config config-development.yml --validate
 
 # Expected output:
-# ✓ Database connection successful
-# ✓ All tables exist
-# ✓ All columns validated
-# ✓ All indexes present
-# ✓ All constraints verified
+# ✅ Database schema validation PASSED!
+#    All models have been migrated successfully.
 ```
+
+> **Note:** Schema validation (`--validate`) is only supported for PostgreSQL.
 
 ### TMI Server Configuration
 
-Configure PostgreSQL connection in TMI server:
+TMI uses a single `DATABASE_URL` to configure the primary database connection, following the [12-factor app](https://12factor.net/) pattern. The database type is automatically detected from the URL scheme.
 
-**Environment Variables**:
+**Environment variables**:
+
 ```bash
-POSTGRES_HOST=localhost
-POSTGRES_PORT=5432
-POSTGRES_USER=tmi_user
-POSTGRES_PASSWORD=secure_password
-POSTGRES_DATABASE=tmi
-POSTGRES_SSL_MODE=require  # or disable for local dev
+# Primary database connection (REQUIRED) -- database type is auto-detected from the URL scheme
+TMI_DATABASE_URL=postgres://tmi_user:secure_password@localhost:5432/tmi?sslmode=require
+
+# Connection pool tuning (optional)
+TMI_DB_MAX_OPEN_CONNS=10       # Maximum open connections (default: 10)
+TMI_DB_MAX_IDLE_CONNS=2        # Maximum idle connections (default: 2)
+TMI_DB_CONN_MAX_LIFETIME=240   # Max connection lifetime in seconds (default: 240)
+TMI_DB_CONN_MAX_IDLE_TIME=30   # Max idle time in seconds (default: 30)
 ```
 
-**Configuration File** (`config-production.yml`):
+**Configuration file** (`config-production.yml`):
+
 ```yaml
 database:
-  postgres:
-    host: "postgres.example.com"
-    port: "5432"
-    user: "tmi_user"
-    password: "${POSTGRES_PASSWORD}"
-    database: "tmi"
-    sslmode: "require"
-    max_connections: 25
-    max_idle_connections: 5
-    connection_lifetime: "5m"
+  # DATABASE_URL (12-factor app pattern) - REQUIRED
+  # Set via env var TMI_DATABASE_URL (never store passwords in config files)
+  # Examples:
+  #   postgres://user:pass@host:5432/db?sslmode=require
+  #   mysql://user:pass@host:3306/db
+  #   oracle://user:pass@host:1521/service_name
+  #   sqlserver://user:pass@host:1433?database=db
+  #   sqlite:///path/to/file.db
+  url: "" # Set via TMI_DATABASE_URL environment variable
+
+  # Connection pool settings (optional -- values shown are examples, not defaults)
+  connection_pool:
+    max_open_conns: 25 # Default: 10
+    max_idle_conns: 25 # Default: 2
+    conn_max_lifetime: 300 # seconds (default: 240)
+    conn_max_idle_time: 300 # seconds (default: 30)
 ```
+
+**PostgreSQL URL format:**
+
+```text
+postgres://user:password@host:port/database?sslmode=require
+```
+
+Supported `sslmode` values: `disable`, `prefer`, `require`. The default is `disable` if not specified.
 
 ### Connection Testing
 
@@ -293,8 +324,8 @@ database:
 # Test connection from command line
 psql -h localhost -U tmi_user -d tmi -c "SELECT version();"
 
-# Test from TMI server
-curl http://localhost:8080/version
+# Test from TMI server (the root endpoint returns API info including health status)
+curl http://localhost:8080/
 # Server will log database connection status
 ```
 
@@ -395,6 +426,7 @@ tcp-keepalive 300
 ```
 
 Restart Redis:
+
 ```bash
 sudo systemctl restart redis
 ```
@@ -404,12 +436,14 @@ sudo systemctl restart redis
 #### Enable TLS (Production)
 
 Generate certificates:
+
 ```bash
 openssl req -x509 -nodes -newkey rsa:4096 \
   -keyout redis.key -out redis.crt -days 365
 ```
 
 Configure in `redis.conf`:
+
 ```ini
 tls-port 6380
 port 0  # Disable non-TLS
@@ -426,30 +460,36 @@ sudo ufw allow from 10.0.0.0/24 to any port 6379
 sudo ufw deny 6379
 ```
 
-### TMI Server Configuration
+### TMI Server Configuration (Redis)
 
-Configure Redis connection:
+You can configure the Redis connection using either a `TMI_REDIS_URL` connection string or individual field environment variables.
 
-**Environment Variables**:
+**Environment variables**:
+
 ```bash
-REDIS_HOST=localhost
-REDIS_PORT=6379
-REDIS_PASSWORD=your_redis_password
-REDIS_DB=0
+# Option 1: Redis URL (takes precedence over individual fields)
+TMI_REDIS_URL=redis://:your_redis_password@localhost:6379/0
+
+# Option 2: Individual fields
+TMI_REDIS_HOST=localhost
+TMI_REDIS_PORT=6379
+TMI_REDIS_PASSWORD=your_redis_password
+TMI_REDIS_DB=0
 ```
 
-**Configuration File** (`config-production.yml`):
+**Configuration file** (`config-production.yml`):
+
 ```yaml
 database:
   redis:
+    # url: "redis://:password@redis.example.com:6379/0"  # URL takes precedence over individual fields
     host: "redis.example.com"
     port: "6379"
-    password: "${REDIS_PASSWORD}"
+    password: "" # Set via TMI_REDIS_PASSWORD environment variable
     db: 0
-    max_retries: 3
-    pool_size: 10
-    idle_timeout: "5m"
 ```
+
+> **Note:** When `TMI_REDIS_URL` is set, it takes precedence over the individual `TMI_REDIS_HOST`, `TMI_REDIS_PORT`, `TMI_REDIS_PASSWORD`, and `TMI_REDIS_DB` fields. If the URL cannot be parsed, TMI falls back to the individual fields.
 
 ### Connection Testing
 
@@ -468,39 +508,97 @@ redis-cli -h localhost -p 6379 -a your_redis_password
 
 ## Database Schema
 
-### PostgreSQL Tables
+### Database Tables
 
-TMI creates these tables:
+TMI creates the following tables via GORM AutoMigrate. No `schema_migrations` tracking table is used.
 
-| Table | Purpose |
-|-------|---------|
-| `users` | User accounts and profiles |
-| `user_providers` | OAuth provider associations |
-| `threat_models` | Threat model metadata |
-| `threats` | Individual threats |
-| `diagrams` | Data flow diagrams |
-| `diagram_cells` | Diagram elements |
-| `documents` | Reference documents |
-| `sources` | Source code repositories |
-| `metadata` | Key-value metadata |
-| `threat_model_access` | Access control (RBAC) |
-| `schema_migrations` | Migration tracking |
+| Table                         | Purpose                          |
+| ----------------------------- | -------------------------------- |
+| **Core Infrastructure**       |                                  |
+| `users`                       | User accounts and profiles       |
+| `refresh_tokens`              | OAuth refresh tokens             |
+| `client_credentials`          | API client credentials           |
+| `groups`                      | User groups                      |
+| `group_members`               | Group membership                 |
+| **Teams and Projects**        |                                  |
+| `teams`                       | Team definitions                 |
+| `team_members`                | Team membership                  |
+| `team_responsible_parties`    | Team responsible parties         |
+| `team_relationships`          | Team-to-team relationships       |
+| `team_notes`                  | Notes on teams                   |
+| `projects`                    | Project definitions              |
+| `project_responsible_parties` | Project responsible parties      |
+| `project_relationships`       | Project relationships            |
+| `project_notes`               | Notes on projects                |
+| **Threat Modeling**           |                                  |
+| `threat_models`               | Threat model metadata            |
+| `diagrams`                    | Data flow diagrams               |
+| `assets`                      | Assets under threat              |
+| `threats`                     | Individual threats               |
+| `threat_model_access`         | Access control (RBAC)            |
+| `documents`                   | Reference documents              |
+| `notes`                       | Threat model notes               |
+| `repositories`                | Source code repositories         |
+| `metadata`                    | Key-value metadata               |
+| **Collaboration**             |                                  |
+| `collaboration_sessions`      | Real-time collaboration sessions |
+| `session_participants`        | Session participants             |
+| **Webhooks and Addons**       |                                  |
+| `webhook_subscriptions`       | Webhook endpoint subscriptions   |
+| `webhook_quotas`              | Webhook rate quotas              |
+| `webhook_url_deny_list`       | Blocked webhook URLs             |
+| `addons`                      | Registered addons                |
+| `addon_invocation_quotas`     | Addon rate quotas                |
+| **Surveys and Triage**        |                                  |
+| `survey_templates`            | Survey template definitions      |
+| `survey_template_versions`    | Survey template versions         |
+| `survey_responses`            | Survey responses                 |
+| `survey_response_access`      | Survey response access control   |
+| `survey_answers`              | Individual survey answers        |
+| `triage_notes`                | Triage notes                     |
+| **Administration**            |                                  |
+| `user_api_quotas`             | Per-user API quotas              |
+| `user_preferences`            | User preferences                 |
+| `system_settings`             | System settings                  |
+| **Audit**                     |                                  |
+| `audit_entries`               | Audit trail                      |
+| `version_snapshots`           | Entity version history           |
 
 ### Redis Key Patterns
 
-TMI uses these Redis key patterns:
+TMI uses these Redis key patterns (defined in `auth/db/redis_keys.go` and `auth/db/redis_validator.go`):
 
-| Pattern | Purpose | TTL |
-|---------|---------|-----|
-| `session:{user_id}:{session_id}` | User sessions | 24h |
-| `auth:token:{token_id}` | JWT token cache | Token expiry |
-| `auth:refresh:{refresh_token_id}` | Refresh tokens | 30 days |
-| `cache:user:{user_id}` | User profile cache | 15m |
-| `cache:threat_model:{id}` | Threat model cache | 10m |
-| `cache:diagram:{id}` | Diagram cache | 2m |
-| `cache:auth:{threat_model_id}` | Authorization cache | 15m |
-| `rate_limit:*` | Rate limiting | 1m-1h |
-| `lock:{resource}:{id}` | Distributed locks | 30s |
+| Pattern                                                 | Purpose                              | Max TTL |
+| ------------------------------------------------------- | ------------------------------------ | ------- |
+| **Session and Auth**                                    |                                      |         |
+| `session:{user_id}:{session_id}`                        | User session data                    | 24h     |
+| `auth:token:{token_id}`                                 | JWT token cache                      | 24h     |
+| `auth:refresh:{refresh_token_id}`                       | Refresh token data                   | 30 days |
+| `auth:state:{state}`                                    | OAuth state data                     | 10m     |
+| `blacklist:token:{jti}`                                 | Revoked JWT tokens                   | 24h     |
+| **Cache**                                               |                                      |         |
+| `cache:user:{user_id}`                                  | User profile cache                   | 5m      |
+| `cache:threat_model:{model_id}`                         | Threat model cache                   | 10m     |
+| `cache:diagram:{diagram_id}`                            | Diagram data cache                   | 10m     |
+| `cache:auth:{threat_model_id}`                          | Authorization data cache             | 15m     |
+| `cache:threat:{threat_id}`                              | Individual threat cache              | 5m      |
+| `cache:document:{doc_id}`                               | Document cache                       | 5m      |
+| `cache:note:{note_id}`                                  | Note cache                           | 5m      |
+| `cache:repository:{source_id}`                          | Repository cache                     | 5m      |
+| `cache:asset:{asset_id}`                                | Asset cache                          | 5m      |
+| `cache:metadata:{entity_type}:{entity_id}`              | Metadata cache                       | 7m      |
+| `cache:cells:{diagram_id}`                              | Diagram cells cache                  | 2m      |
+| `cache:list:{entity_type}:{parent_id}:{offset}:{limit}` | Paginated list cache                 | 5m      |
+| **Rate Limiting**                                       |                                      |         |
+| `rate_limit:global:{ip}:{endpoint}`                     | Global rate limiting per IP/endpoint | 1m      |
+| `rate_limit:user:{user_id}:{action}`                    | User-specific rate limiting          | 1m      |
+| `rate_limit:api:{api_key}:{endpoint}`                   | API key rate limiting                | 1h      |
+| **Webhooks**                                            |                                      |         |
+| `webhook:delivery:*`                                    | Webhook delivery records             | 4h-7d   |
+| **Infrastructure**                                      |                                      |         |
+| `temp:export:{job_id}`                                  | Export job status                    | 1h      |
+| `temp:import:{job_id}`                                  | Import job status                    | 1h      |
+| `lock:{resource}:{id}`                                  | Distributed locks                    | 30s     |
 
 ## Backup and Recovery
 
@@ -508,7 +606,7 @@ TMI uses these Redis key patterns:
 
 #### Automated Backup Script
 
-Create `/usr/local/bin/backup-tmi-db.sh`:
+Create a file at `/usr/local/bin/backup-tmi-db.sh` with the following contents:
 
 ```bash
 #!/bin/bash
@@ -532,7 +630,8 @@ find $BACKUP_DIR -name "tmi_*.dump" -mtime +7 -delete
 echo "$(date): Backup completed - tmi_$TIMESTAMP.dump" >> /var/log/tmi-backup.log
 ```
 
-Make executable and schedule:
+Make the script executable and schedule it with cron:
+
 ```bash
 chmod +x /usr/local/bin/backup-tmi-db.sh
 
@@ -576,9 +675,10 @@ pg_restore -h localhost -U tmi_user -d tmi tmi_backup_20251112.dump
 
 ### Redis Backups
 
-#### Configure Persistence
+#### Configuring Persistence
 
-In `redis.conf`:
+Add the following to `redis.conf`:
+
 ```ini
 # RDB snapshots
 save 900 1      # After 900 sec if at least 1 key changed
@@ -623,7 +723,8 @@ sudo systemctl start redis
 
 #### Memory Settings
 
-Edit `postgresql.conf`:
+Edit `postgresql.conf` and adjust the values based on your server's available RAM:
+
 ```ini
 # Memory (adjust based on server RAM)
 shared_buffers = 256MB          # 25% of RAM
@@ -645,7 +746,7 @@ effective_io_concurrency = 200  # For SSD storage
 
 #### Connection Pooling
 
-Use PgBouncer for connection pooling:
+For high-concurrency deployments, use PgBouncer for connection pooling:
 
 ```bash
 # Install PgBouncer
@@ -665,7 +766,8 @@ max_client_conn = 100
 default_pool_size = 25
 ```
 
-Connect TMI server to PgBouncer:
+Then point the TMI server at PgBouncer instead of PostgreSQL directly:
+
 ```bash
 POSTGRES_HOST=localhost
 POSTGRES_PORT=6432  # PgBouncer port
@@ -675,7 +777,8 @@ POSTGRES_PORT=6432  # PgBouncer port
 
 #### Memory Management
 
-Configure in `redis.conf`:
+Add the following to `redis.conf`:
+
 ```ini
 # Set memory limit
 maxmemory 1gb
@@ -798,14 +901,16 @@ exit 0
 
 #### Connection Failures
 
+If TMI cannot connect to PostgreSQL, verify the following:
+
 ```bash
-# Check if PostgreSQL is running
+# Check whether PostgreSQL is running
 sudo systemctl status postgresql
 
-# Check logs
+# Check the logs for errors
 sudo tail -f /var/log/postgresql/postgresql-15-main.log
 
-# Test connection
+# Test the connection manually
 psql -h localhost -U tmi_user -d tmi -c "SELECT 1;"
 ```
 
@@ -829,14 +934,16 @@ VACUUM ANALYZE;
 
 #### Connection Failures
 
+If TMI cannot connect to Redis, verify the following:
+
 ```bash
-# Check if Redis is running
+# Check whether Redis is running
 sudo systemctl status redis
 
-# Check logs
+# Check the logs for errors
 sudo tail -f /var/log/redis/redis-server.log
 
-# Test connection
+# Test the connection manually
 redis-cli -a your_redis_password ping
 ```
 
@@ -846,19 +953,21 @@ redis-cli -a your_redis_password ping
 # Check memory usage
 redis-cli -a password info memory
 
-# Clear cache if needed (DANGEROUS in production!)
+# Clear the cache if needed (DANGEROUS in production!)
 redis-cli -a password --scan --pattern "cache:*" | xargs redis-cli -a password DEL
 ```
 
 ## Oracle Autonomous Database Setup
 
-TMI supports Oracle Autonomous Database (ADB) as an alternative to PostgreSQL. This is useful for enterprise environments with existing Oracle infrastructure.
+TMI supports Oracle Autonomous Database (ADB) as an alternative to PostgreSQL. This option is useful for enterprise environments with existing Oracle infrastructure.
 
 ### Prerequisites
 
-1. **Oracle ADB 21c or later** - Required for native JSON datatype support
-2. **Oracle Instant Client** - Required for the godror driver
-3. **Wallet credentials** - Downloaded from Oracle Cloud Console
+You need the following before you begin:
+
+1. **Oracle ADB 21c or later** -- Required for native JSON datatype support
+2. **Oracle Instant Client** -- Required for the godror driver
+3. **Wallet credentials** -- Downloaded from Oracle Cloud Console
 
 ### Installing Oracle Instant Client
 
@@ -895,12 +1004,20 @@ export LD_LIBRARY_PATH=/usr/lib/oracle/21/client64/lib:$LD_LIBRARY_PATH
 
 ### Oracle Environment Variables
 
+Oracle ADB uses the same `TMI_DATABASE_URL` pattern as other databases, with the `oracle://` scheme. The database type is auto-detected from the URL scheme.
+
 ```bash
-DATABASE_TYPE=oracle
-ORACLE_USER=your_db_user
+# Database URL with oracle:// scheme (REQUIRED)
+# For OCI ADB with wallet, use the TNS alias from tnsnames.ora
+TMI_DATABASE_URL=oracle://ADMIN@tmi_tp  # Password set via ORACLE_PASSWORD env var
+
+# Oracle password (if not included in URL)
 ORACLE_PASSWORD=your_db_password
-ORACLE_CONNECT_STRING=tmi_high  # TNS alias from tnsnames.ora
-ORACLE_WALLET_LOCATION=/opt/oracle/wallet
+
+# Wallet location for ADB mTLS connections (REQUIRED for ADB)
+TMI_ORACLE_WALLET_LOCATION=/opt/oracle/wallet
+
+# TNS_ADMIN must point to the wallet directory containing tnsnames.ora
 TNS_ADMIN=/opt/oracle/wallet
 ```
 
@@ -908,12 +1025,13 @@ TNS_ADMIN=/opt/oracle/wallet
 
 ```yaml
 database:
-  type: oracle
-  oracle:
-    user: ${ORACLE_USER}
-    password: ${ORACLE_PASSWORD}
-    connect_string: ${ORACLE_CONNECT_STRING}
-    wallet_location: ${ORACLE_WALLET_LOCATION}
+  # Oracle URL: oracle://user:password@tns_alias or oracle://user:password@host:port/service_name
+  # Password can be omitted from URL and set via ORACLE_PASSWORD env var
+  url: "oracle://ADMIN@tmi_tp" # Set via TMI_DATABASE_URL
+
+  # Oracle Wallet location for ADB mTLS connections
+  oracle_wallet_location: /opt/oracle/wallet # Set via TMI_ORACLE_WALLET_LOCATION
+
   redis:
     host: localhost
     port: "6379"
@@ -921,91 +1039,90 @@ database:
 
 ### Oracle Notification System
 
-Since Oracle doesn't support PostgreSQL's LISTEN/NOTIFY, TMI uses a polling-based notification system:
+Since Oracle does not support PostgreSQL's LISTEN/NOTIFY, TMI uses a polling-based notification system:
 
-- Notifications are written to a `notification_queue` table
-- Background process polls for new notifications (default: 1 second interval)
-- Processed notifications are cleaned up after 1 hour
+- Notifications are written to a `notification_queue` table.
+- A background process polls for new notifications at a default interval of 1 second.
+- Processed notifications are cleaned up after 1 hour.
 
 ### Oracle TNS Alias Selection
 
-| Alias | Use Case |
-|-------|----------|
-| `_high` | Highest priority, parallel queries enabled |
-| `_medium` | Standard priority |
-| `_low` | Background/batch processing |
-| `_tp` | Transaction processing (recommended for TMI) |
+| Alias     | Use Case                                     |
+| --------- | -------------------------------------------- |
+| `_high`   | Highest priority, parallel queries enabled   |
+| `_medium` | Standard priority                            |
+| `_low`    | Background/batch processing                  |
+| `_tp`     | Transaction processing (recommended for TMI) |
 
 ### Oracle Connection Pool Tuning
 
-TMI uses Go's `database/sql` connection pooling with configurable settings:
+TMI uses Go's `database/sql` connection pooling with the following configurable settings:
 
-| Setting | Environment Variable | Default | Description |
-|---------|---------------------|---------|-------------|
-| MaxOpenConns | `DB_MAX_OPEN_CONNS` | 10 | Maximum open connections to the database |
-| MaxIdleConns | `DB_MAX_IDLE_CONNS` | 2 | Maximum idle connections in the pool |
-| ConnMaxLifetime | `DB_CONN_MAX_LIFETIME` | 240 (4 min) | Maximum time in seconds a connection can be reused |
-| ConnMaxIdleTime | `DB_CONN_MAX_IDLE_TIME` | 30 | Maximum time in seconds a connection can be idle |
+| Setting         | Environment Variable        | Default     | Description                                        |
+| --------------- | --------------------------- | ----------- | -------------------------------------------------- |
+| MaxOpenConns    | `TMI_DB_MAX_OPEN_CONNS`     | 10          | Maximum open connections to the database           |
+| MaxIdleConns    | `TMI_DB_MAX_IDLE_CONNS`     | 2           | Maximum idle connections in the pool               |
+| ConnMaxLifetime | `TMI_DB_CONN_MAX_LIFETIME`  | 240 (4 min) | Maximum time in seconds a connection can be reused |
+| ConnMaxIdleTime | `TMI_DB_CONN_MAX_IDLE_TIME` | 30          | Maximum time in seconds a connection can be idle   |
 
-These defaults work well for typical workloads. For high-throughput scenarios (e.g., CATS fuzzing, load testing), you may need to increase the connection pool size.
+These defaults work well for typical workloads. For high-throughput scenarios such as CATS fuzzing or load testing, you may need to increase the connection pool size.
 
-**Option 1: Configure via environment variables**:
+**Option 1: Configure with environment variables**:
 
 ```bash
 # For higher throughput (e.g., Oracle ADB with CATS fuzzing)
-export DB_MAX_OPEN_CONNS=25
-export DB_MAX_IDLE_CONNS=10
-export DB_CONN_MAX_LIFETIME=300  # 5 minutes
-export DB_CONN_MAX_IDLE_TIME=60  # 1 minute
+export TMI_DB_MAX_OPEN_CONNS=25
+export TMI_DB_MAX_IDLE_CONNS=10
+export TMI_DB_CONN_MAX_LIFETIME=300  # 5 minutes
+export TMI_DB_CONN_MAX_IDLE_TIME=60  # 1 minute
 ```
 
-**Option 2: Configure via config file** (`config.yml`):
+**Option 2: Configure with a config file** (`config.yml`):
 
 ```yaml
 database:
-  type: oracle
-  oracle:
-    # ... Oracle connection settings ...
+  url: "oracle://ADMIN@tmi_tp" # Set via TMI_DATABASE_URL
+  oracle_wallet_location: /opt/oracle/wallet
   connection_pool:
-    max_open_conns: 25      # Increased from default 10
-    max_idle_conns: 10      # Keep more connections warm
-    conn_max_lifetime: 300  # 5 minutes (in seconds)
-    conn_max_idle_time: 60  # 1 minute (in seconds)
+    max_open_conns: 25 # Increased from default 10
+    max_idle_conns: 10 # Keep more connections warm
+    conn_max_lifetime: 300 # 5 minutes (in seconds)
+    conn_max_idle_time: 60 # 1 minute (in seconds)
 ```
 
-**Important considerations**:
+**Important considerations:**
 
-- Oracle ADB has connection limits based on your service tier
-- Each OCPU provides approximately 25-30 concurrent sessions
+- Oracle ADB has connection limits based on your service tier.
+- Each OCPU provides approximately 25--30 concurrent sessions.
 - Monitor connection usage with: `SELECT COUNT(*) FROM v$session WHERE username = 'YOUR_USER'`
-- The `_medium` and `_low` TNS aliases have lower connection limits than `_high`
+- The `_medium` and `_low` TNS aliases have lower connection limits than `_high`.
 
-**For CATS fuzzing against Oracle ADB**, consider:
+**For CATS fuzzing against Oracle ADB**, consider the following:
 
-1. Increasing `MaxOpenConns` to 20-25
-2. Using the `--maxRequestsPerMinute` CATS option (default: 3000 = 50 req/sec)
-3. Using the `_tp` TNS alias (transaction processing) for optimal performance
+1. Increase `MaxOpenConns` to 20--25.
+2. Use the `--maxRequestsPerMinute` CATS option (default: 3000, which is 50 req/sec).
+3. Use the `_tp` TNS alias (transaction processing) for optimal performance.
 
 ### Oracle Troubleshooting
 
-| Error | Solution |
-|-------|----------|
-| ORA-12154: TNS could not resolve | Verify TNS_ADMIN points to wallet directory |
-| ORA-28759: failure to open file | Check ORACLE_WALLET_LOCATION and file permissions |
-| ORA-01017: invalid username/password | Verify ORACLE_USER and ORACLE_PASSWORD |
-| Connection timeout | Check firewall allows port 1522 outbound |
+| Error                                | Solution                                          |
+| ------------------------------------ | ------------------------------------------------- |
+| ORA-12154: TNS could not resolve     | Verify TNS_ADMIN points to wallet directory       |
+| ORA-28759: failure to open file      | Check ORACLE_WALLET_LOCATION and file permissions |
+| ORA-01017: invalid username/password | Verify ORACLE_USER and ORACLE_PASSWORD            |
+| Connection timeout                   | Check firewall allows port 1522 outbound          |
 
 <!-- Migrated from: docs/operator/oracle-adb-configuration.md on 2025-01-24 -->
 
 ## Next Steps
 
-- [Component Integration](Component-Integration) - Connect server to databases
-- [Post-Deployment](Post-Deployment) - Verify database functionality
-- [Database Operations](Database-Operations) - Ongoing maintenance
+- [[Component-Integration]] -- Connect the server to databases
+- [[Post-Deployment]] -- Verify database functionality
+- [[Database-Operations]] -- Ongoing maintenance
 
 ## Related Pages
 
-- [Deploying TMI Server](Deploying-TMI-Server)
-- [Configuration Reference](Configuration-Reference)
-- [Database Schema Reference](Database-Schema-Reference)
-- [Performance and Scaling](Performance-and-Scaling)
+- [[Deploying-TMI-Server]]
+- [[Configuration-Reference]]
+- [[Database-Schema-Reference]]
+- [[Performance-and-Scaling]]

@@ -1,14 +1,14 @@
 # Working with Data Flow Diagrams
 
-Comprehensive guide to creating and editing data flow diagrams (DFDs) in TMI.
+This guide covers how to create, edit, and use data flow diagrams (DFDs) in TMI for threat modeling.
 
 ## Overview
 
-Data flow diagrams are visual representations of how data moves through your system. They help identify trust boundaries, data flows, and potential threat surfaces.
+Data flow diagrams are visual representations of how data moves through your system. They help you identify trust boundaries, data flows, and potential threat surfaces.
 
 ## Diagram Basics
 
-### What is a Data Flow Diagram?
+### What Is a Data Flow Diagram?
 
 A DFD shows:
 - **Components** that process or store data
@@ -18,19 +18,20 @@ A DFD shows:
 
 ### When to Use DFDs
 
-- Threat modeling applications and systems
-- Security architecture reviews
-- Identifying attack surfaces
-- Documenting data handling
+Use DFDs when you need to:
+- Threat model applications and systems
+- Conduct security architecture reviews
+- Identify attack surfaces
+- Document data handling
 
 ## Creating a Diagram
 
 ### Starting a New Diagram
 
-1. Open your threat model
-2. Click "New Diagram" or "Add Diagram"
-3. Give it a descriptive name
-4. Start adding components
+1. Open your threat model.
+2. Click "New Diagram" or "Add Diagram".
+3. Give the diagram a descriptive name.
+4. Start adding components.
 
 ## Component Types
 
@@ -38,7 +39,7 @@ A DFD shows:
 
 Represents a component that transforms or processes data.
 
-**Visual**: Oval/Circle
+**Visual**: Rounded rectangle
 
 **Examples**:
 - Web Server
@@ -50,7 +51,7 @@ Represents a component that transforms or processes data.
 
 Represents a system or component where data is stored.
 
-**Visual**: Parallel horizontal lines
+**Visual**: Cylinder (drum shape with elliptical top)
 
 **Examples**:
 - Database
@@ -60,9 +61,9 @@ Represents a system or component where data is stored.
 - Log Storage
 - Cloud Storage Bucket
 
-### Actor (official DFD term: "External Entity")
+### Actor (External Entity)
 
-An actor is used to represents external users or systems.
+An actor represents an external user or system. The official DFD term for this component type is "external entity."
 
 **Visual**: Rectangle/Square
 
@@ -88,7 +89,7 @@ Represents data moving between components.
 
 Represents security or trust zone boundaries.
 
-**Visual**: Dashed line or box
+**Visual**: Dashed rounded rectangle
 
 **Examples**:
 - Internet to DMZ
@@ -96,22 +97,28 @@ Represents security or trust zone boundaries.
 - Application tier to Data tier
 - Authenticated vs Unauthenticated
 
-### Text box
+### Text Box
 
-Not an official DFD component.  Used to add descriptive text anywhere on the diagram.
+A text box is not an official DFD component. You can use it to add descriptive text anywhere on the diagram.
 
 **Visual**: Transparent/invisible rectangle with visible label
 
 ## Adding and Editing Components
 
-1. **Click the "Add <component type>" button in the toolbar** - a new component of the specified type will be added to the diagram.
-2. **Place the component** - while the component is selected, drag the component to the desired location on the diagram.
-3. **Size the component** - while the component is selected, use the drag handles at the corners to change the size of the component.
-4. **Label the component** - double click the component, or right click the component and select "Edit Text" from the context menu, to edit the component's label.  ***Pro tip: if you want to move the label inside a component, create a separate text box, and embed the text box in the component. Use the text box as the component's label, and optionally delete the text in the original label in the component.***
-5. **Delete a component** - while the component is selected, either click the delete button in the toolbar, or click the red "X" delete button in the selection tool in the component, or press the delete or backspace key.
-6. **Edit metadata** - using the "manage metadata" button in the toolbar, edit the metadata for the component to add structured detail about the component.
+1. **Click the "Add [component type]" button in the toolbar.** A new component of the specified type appears on the diagram.
+2. **Place the component.** While the component is selected, drag it to the desired location on the diagram.
+3. **Size the component.** While the component is selected, use the drag handles at the corners to resize it.
+4. **Label the component.** Double-click the component, or right-click it and select "Edit Text" from the context menu, to edit the label.
 
-### Be Specific With Labels and Metadata:
+   > **Tip**: To reposition a label inside a component, create a separate text box and embed it in the component. Use the text box as the label, and optionally delete the original label text from the component.
+
+5. **Delete a component.** While the component is selected, click the delete button in the toolbar, click the red "X" delete button in the selection tool, or press the Delete or Backspace key.
+6. **Edit metadata.** Click the "Manage Metadata" button in the toolbar to add structured detail about the component.
+7. **Style the component.** Click the style panel toggle (palette icon) in the toolbar to open the style panel, where you can change colors and formatting for selected components.
+8. **Manage threats.** Click the "Manage Threats" button in the toolbar to view and manage threats linked to the selected component.
+9. **Zoom to fit.** Click the "Zoom to Fit" button in the toolbar to automatically scale and center the diagram to fit the viewport.
+
+### Be Specific with Labels and Metadata
 
 **Good labels**:
 - "Web Application Server" (example metadata: {"key":"framework", "value":"nodejs"})
@@ -125,48 +132,57 @@ Not an official DFD component.  Used to add descriptive text anywhere on the dia
 
 ## Embedding Components
 
-TMI has the ability to embed components in other components, to unambiguously represent a "contains" relationship.  For example, if you drag a component into a trust boundary, the component will be embedded into that trust boundary.  The underlying representation of the diagram will indicate that the trust boundary is the "parent" of the component, and that the component is a "child" of the trust boundary.  This allows automated analysis to easily understand the relationship between components.
+You can embed components inside other components to represent a "contains" relationship. For example, if you drag a process into a trust boundary, TMI embeds the process as a "child" of that trust boundary "parent." This parent/child relationship is stored in the underlying diagram representation, which allows automated analysis tools to understand how components relate to each other.
 
-### To Embed a Component in Another Component
+### To Embed a Component
 
-1. **Select the new "child" component.**  For example, if you want to embed a process in a security boundary, then select the process.
-2. **Drag the child component, into the component that you want to embed it into.**  In the example above, you would drag the process into the security boundary.
-3. **During the drag operation, the new "parent" component will display a bold orange boundary if it is the embedding target.  This will allow you to clearly discern which component you are embedding into.
-4. **Release the mouse button to end the drag and complete the embedding.**  TMI will adjust the properties of the underling components to reflect the new parent/child relationship, and will alter z-ordering (layering) so that the child component appears in front of the parent component, and will subtly alter the shading of the child component to be slightly darker to visually distinguish it from the parent and to show that it is embedded.
+1. **Select the child component.** For example, if you want to embed a process in a security boundary, select the process.
+2. **Drag the child component into the target parent component.** In the example above, drag the process into the security boundary.
+3. **Watch for the orange highlight.** During the drag operation, the target parent component displays a bold orange boundary to confirm it is the embedding target.
+4. **Release the mouse button to complete the embedding.** TMI adjusts the component properties to reflect the new parent/child relationship, updates z-ordering (layering) so the child appears in front of the parent, and applies a light bluish tint to the child (progressively darker at deeper nesting levels) to visually indicate embedding.
 
 ### To Un-Embed a Component
 
-1. **Select the "child" component** - the component that is embedded.
-2. **Drag the child component out of its parent.**  Ensure to drag it to an empty place on the graph, or you might accidentally embed it into a different component.
+1. **Select the embedded child component.**
+2. **Drag it out of its parent.** Make sure you drag it to an empty area on the graph to avoid accidentally embedding it into a different component.
 
-### Embedding Note
+### Embedding Restrictions
 
-**Not all components can be embedded** - you cannot embed components into text boxes, and you cannot embed flows or embed into flows.  These would not make sense.
+Not all embedding combinations are allowed:
+- You cannot embed components into text boxes.
+- Security boundaries can only be embedded into other security boundaries.
+- You cannot embed flows or embed components into flows.
+
+Text boxes can be embedded into containers such as security boundaries. See the [Embedding Rules table](#embedding-rules) in the Advanced Interactions section for the full compatibility matrix.
 
 ## Connecting Components
 
 ### Creating Data Flows
 
-1. **Hover over the source component** - the connection ports will appear on that component
-2. **Click and hold on the port that you want to connect from** - available ports on other components will appear
-3. **Without releasing the left mouse button, drag to the desired port on a destination component** - the arrow will follow the mouse
-4. **Release the mouse button to complete creation of the flow**
+1. **Hover over the source component.** Connection ports appear on the component.
+2. **Click and hold on the port you want to connect from.** Available ports on other components become visible.
+3. **Drag to the desired port on a destination component** without releasing the mouse button. The arrow follows the mouse.
+4. **Release the mouse button** to complete the flow.
 
 ### Editing Data Flows
 
-1. **Click on the data flow to select it**
-2. **To move an endpoint to a different port or component** drag either the source endpoint (a teal circle on the end of the flow without an arrowhead) or the destination endpoint (an orange circle on the end of the flow with the arrowhead) to a port on a desired component.
-3. **To re-shape or route a flow** click on any vertex (black circle) on the flow and drag it to a new location, or click on part of the flow without a vertex to create a new vertex, and drag it to a new location.  The flow will automatically adjust its path to pass through all vertices.  To delete a vertex, drag it onto another existing vertex.
+1. **Click on the data flow** to select it.
+2. **To move an endpoint to a different port or component**, drag the source endpoint (teal circle, on the end without an arrowhead) or the destination endpoint (orange circle, on the end with the arrowhead) to a port on the desired component.
+3. **To reshape or reroute a flow**, click on any vertex (orange circle) on the flow and drag it to a new location. You can also click on a section of the flow without a vertex to create a new vertex, then drag it into position. The flow automatically adjusts its path through all vertices. To delete a vertex, drag it onto another existing vertex.
 
 ### Labeling Flows
 
-You can select a flow by clicking it, and then right-click to access the context menu.  The context menu will have an item to edit the text of the flow label.  Additionally, the context menu has an item to associate the flow with a data typed asset from your threat model, if you have defined any.  Finally, flow cells themselves have metadata, and you can add metadata (key, value) pairs to add structured information to the flow.  This can make it easier for automated analysis tools to reason about your model.
+To label a flow, select it by clicking, then right-click to open the context menu. From the context menu you can:
 
-### Be Specific With Labels and Metadata:
+- **Edit the flow label text.**
+- **Associate the flow with a data-typed asset** from your threat model, if you have defined any.
+- **Add metadata** as key-value pairs to attach structured information to the flow. This makes it easier for automated analysis tools to reason about your model.
+
+### Be Specific with Flow Labels and Metadata
 
 **Good labels**:
 - "OAuth User Identity" (example metadata: {"key":"claim", "value":"sub"})
-- "Authentication Token" (example metadata: {"key":"key":"type", "value":"JWT"})
+- "Authentication Token" (example metadata: {"key":"type", "value":"JWT"})
 - "Payment Information" (example metadata: {"key":"payment-type", "value":"card", "key":"payment-data", "value":"card-number, exp-date, cvv"})
 - "Database Query" (example metadata: {"key":"language", "value":"SQL", "key":"database-type", "value":"postgresql"})
 
@@ -175,17 +191,18 @@ You can select a flow by clicking it, and then right-click to access the context
 - "Request"
 - "Info"
 
-### Two Notes On Flows
-1. **Flows in TMI are unidirectional.**  This is intentional to aid automated directed graph analysis in future TMI tools and features.  If you need a bidirectional flow, either create a separate flow in the opposite direction, or select the flow and use the "Add Inverse Connection" tool in the right-click context menu in the flow to automatically create a flow in the opposite direction from the same ports, copying labels and metadata.
-2. **Flow labels can be moved.** If you carefully click on a flow's label, you can drag it to a new position relative to the flow.
+### Notes on Flows
+
+1. **Flows are unidirectional.** TMI uses unidirectional flows to support automated directed graph analysis. If you need a bidirectional flow, you have two options: create a separate flow in the opposite direction, or select the existing flow and use the "Add Inverse Connection" tool in the right-click context menu. The inverse connection tool automatically creates a return flow from the same ports, copying labels and metadata.
+2. **Flow labels can be repositioned.** Click carefully on a flow's label, then drag it to a new position relative to the flow.
 
 ## Trust Boundaries
 
 ### Why Trust Boundaries Matter
 
-Trust boundaries are generally used to express the enforcement limits of security controls.  For example, an application might be expressed as a security boundary, because the application cannot enforce authorization policy on data outside the application; or a virtual cloud network might be expressed as a boundary, because security ACLs and groups cannot be used to limit access on data that has not entered, or that has already left, the network.
+Trust boundaries express the enforcement limits of security controls. For example, an application might be represented as a security boundary because it cannot enforce authorization policy on data outside the application. Similarly, a virtual cloud network might be represented as a boundary because its security ACLs and groups cannot limit access to data that has not entered (or has already left) the network.
 
-Security boundaries can also be used to express:
+You can also use security boundaries to express:
 - Security context changes
 - Authentication level changes
 - Data sensitivity changes
@@ -247,13 +264,10 @@ Security boundaries can also be used to express:
 ### Moving Components
 
 - **Drag** selected component
-- **Arrow keys** for precise movement
 
 ### Resizing Components
 
 - **Drag corner handles** to resize
-- Maintain aspect ratio
-- Size to fit label
 
 ### Deleting Components
 
@@ -264,9 +278,9 @@ Security boundaries can also be used to express:
 
 ### Copying Components
 
-- **Select** component
-- **Ctrl/Cmd+C** to copy
-- **Ctrl/Cmd+V** to paste
+- **Select** the component
+- **Click the copy button in the toolbar** to copy (or click cut to copy and remove the original)
+- **Click the paste button in the toolbar** to paste
 
 ## Linking Threats to Diagrams
 
@@ -278,12 +292,12 @@ Security boundaries can also be used to express:
 
 ### Creating Linked Threats
 
-1. **Create or edit a threat**
-2. **Find "Linked Components" section**
-3. **Select diagram components** affected by threat
-4. **Save**
+1. Create or edit a threat.
+2. Find the "Linked Components" section.
+3. Select the diagram components affected by the threat.
+4. Save.
 
-***Note: if you select a component or flow, and create a threat from within the diagram editor using the "create threat" button, the threat will automatically be linked to the selected component in the current diagram.***
+> **Note**: If you select a component or flow and create a threat from within the diagram editor using the "Create Threat" button, the threat is automatically linked to the selected component in the current diagram.
 
 ## Collaboration on Diagrams
 
@@ -295,35 +309,35 @@ Security boundaries can also be used to express:
 
 ### Presenter Mode
 
-Presenter mode, indicated by a podium icon, is a collaboration mode where one participant (the presenter) shares their cursor and selection with all participants.  It's designed to let the presenter point out aspects of the diagram.  While you're actively presenting, other participants will see your cursor on their graphs, and when you select or hover over components, other participants will see visual changes on their graph as if they moved their cursor to the same position.
+Presenter mode (indicated by a podium icon) is a collaboration feature where one participant shares their cursor and selection with all other participants. It is designed to let the presenter point out aspects of the diagram. While you are actively presenting, other participants see your cursor on their graph. When you select or hover over components, other participants see the same visual changes as if they moved their own cursor to that position.
 
-The host, who is the person who initiated the collaboration session, is the default presenter, but anyone can be assigned the presenter role in a session.  The current presenter always has a podium icon next to their name in the list of participants.
+The host (the person who initiated the collaboration session) is the default presenter, but anyone can be assigned the presenter role. The current presenter always has a podium icon next to their name in the participants list.
 
-If you are not the presenter, you can request to be the presenter by clicking the "Request Presenter" (raise hand) button.  The current presenter will be asked if they want to transfer presenter mode to you.
+**Requesting presenter mode**: If you are not the presenter, click the "Request Presenter" (raise hand) button. The current presenter is then asked whether to transfer presenter mode to you.
 
-If you are the host, you can also take back presenter mode at any time from the participants list.
+**Reclaiming presenter mode**: If you are the host, you can take back presenter mode at any time from the participants list.
 
-If you are the presenter, you will see the podium icon in your collaboration toolbar instead of the raise hand icon.  Clicking the podium button toggles presenter mode; when presenter mode is active the podium will be highlighted in green.  Click the podium icon again to toggle presenter mode off; your cursor location will no longer be broadcasting to participants.  As a best practice, you should only run with presenter mode on while you are actively presenting.
+**Toggling presenter mode**: If you are the presenter, a podium icon appears in your collaboration toolbar instead of the raise hand icon. Click the podium button to toggle presenter mode on (highlighted in green) or off. When presenter mode is off, your cursor location is no longer broadcast to participants. As a best practice, keep presenter mode on only while you are actively presenting.
 
 ### Collaboration Best Practices
 
 - **Review together**: Use for design sessions - you can use TMI as a virtual whiteboard
 - **Communicate**: Let others know if you're going to make a change
-- **Slow down**: Changes take a small time to go to the server, be stored, be propagated to all participants, and be drawn on participants screens
-- **One at a time**: If multiple people make changes at the same time, the server will calculate the diagram state first-in-first-out, but that means that you might be surprised at the outcome if you and another person made conflicting changes - somebody's change will be over-written
+- **Slow down**: Changes take a small amount of time to reach the server, be stored, propagate to all participants, and render on their screens
+- **One at a time**: If multiple people make changes simultaneously, the server processes them first-in-first-out. This means that conflicting changes may produce unexpected results, and one person's change may be overwritten
 
 ## Exporting Diagrams
 
 ### Export Formats
 
-Potential export options:
-- PNG image
+Available export options:
 - SVG vector
-- PDF document
+- PNG image
+- JPEG image
 
-### Embedding in Documentation
+### Using Exported Diagrams
 
-- Screenshot for presentations
+- Include screenshots in presentations
 - Link directly in threat model notes
 - Reference in external documentation
 
@@ -332,8 +346,8 @@ Potential export options:
 ### Focus on Data
 
 - Emphasize data flows over implementation details
-- Show what data moves, not how - use metadata to describe the communication channel for later analysis
-- Associate flows with a data asset, or use metadata to capture data classification & sensitivity
+- Show what data moves, not how. Use metadata to describe the communication channel for later analysis.
+- Associate flows with a data asset, or use metadata to capture data classification and sensitivity.
 
 ### Identify Assets
 
@@ -355,9 +369,9 @@ Potential export options:
 
 ## Next Steps
 
-- Learn about [Managing Threats](Managing-Threats) and linking them to diagrams
-- Explore [Collaborative Threat Modeling](Collaborative-Threat-Modeling)
-- Review [Creating Your First Threat Model](Creating-Your-First-Threat-Model)
+- Learn about [[Managing-Threats]] and linking them to diagrams
+- Explore [[Collaborative-Threat-Modeling]]
+- Review [[Creating-Your-First-Threat-Model]]
 
 ## Advanced Interactions
 
@@ -370,7 +384,7 @@ This section covers detailed interaction behaviors and visual feedback for power
 The DFD editor provides visual feedback for various interaction states:
 
 | State | Visual Effect |
-|-------|---------------|
+| ----- | ------------- |
 | **Hover** | Subtle red glow around component |
 | **Selected** | Strong red glow around component |
 | **Creating** | Blue glow that fades over 500ms (green for remote/collaborative changes) |
@@ -382,13 +396,14 @@ The DFD editor provides visual feedback for various interaction states:
 Not all embedding combinations are valid:
 
 | Scenario | Allowed? | Notes |
-|----------|----------|-------|
+| -------- | -------- | ----- |
 | Process into Security Boundary | Yes | Common pattern |
 | Security Boundary into Security Boundary | Yes | Nested boundaries |
 | Process into Process | Yes | Nested processes |
-| Any into Text Box | No | Text boxes cannot contain components |
-| Text Box into Any | No | Text boxes cannot be embedded |
+| Text Box into Security Boundary | Yes | Text boxes can be embedded into containers |
+| Any into Text Box | No | Text boxes cannot contain other components |
 | Security Boundary into Process | No | Security boundaries can only be embedded into other security boundaries |
+| Security Boundary into Actor | No | Security boundaries can only be embedded into other security boundaries |
 | Circular (A into B into A) | No | Circular embedding prevented |
 
 When an invalid embedding is attempted:
@@ -401,12 +416,12 @@ When an invalid embedding is attempted:
 Components have a z-order that determines which appears in front:
 
 | Element Type | Default Z-Index |
-|--------------|-----------------|
+| ------------ | --------------- |
 | Security Boundary (unembedded) | 1 (always behind) |
 | Regular Nodes | 10 |
-| Text Box | 20 (always in front) |
+| Edges | 10 |
+| Text Box | 20 (always in front of regular nodes) |
 | Embedded child | Parent z-index + 1 |
-| Edges | Max of source/target z-index |
 
 You can adjust z-order via right-click context menu:
 - **Move Forward/Backward**: Adjust by one layer
@@ -415,10 +430,13 @@ You can adjust z-order via right-click context menu:
 ### Keyboard Shortcuts
 
 | Shortcut | Action |
-|----------|--------|
+| -------- | ------ |
 | Delete / Backspace | Delete selected components |
 | Ctrl+Z / Cmd+Z | Undo |
 | Ctrl+Y / Cmd+Shift+Z | Redo |
+| Ctrl+S / Cmd+S | Save diagram |
+| Ctrl+A / Cmd+A | Select all |
+| Escape | Clear selection |
 | Shift + Mouse Drag | Pan the canvas |
 | Shift + Mouse Wheel | Zoom in/out |
 
@@ -427,7 +445,7 @@ You can adjust z-order via right-click context menu:
 **Zooming:**
 - Hold Shift + scroll mouse wheel
 - Zoom factor: 1.1x per scroll
-- Range: 20% to 300%
+- Range: 20% to 300% (manual zoom); automatic zoom-to-fit caps at 125%
 - Zooms centered on mouse cursor
 
 **Panning:**
@@ -436,26 +454,26 @@ You can adjust z-order via right-click context menu:
 **Grid:**
 - 10px grid spacing
 - Snap-to-grid enabled by default
-- Hold Shift while dragging to temporarily disable snap
+- Hold Shift while dragging a node to temporarily disable snap-to-grid
 
 ### Connection Ports
 
-When hovering over a component, four connection ports appear (top, right, bottom, left). When creating a new connection:
-- All available ports on all components become visible
-- Valid target ports show green highlight
-- Connections snap to nearby ports (within 20px)
+When you hover over a component, four connection ports appear (top, right, bottom, left). When you create a new connection:
+- All available ports on all components become visible.
+- Valid target ports show a green highlight. When a connection snaps to a valid target port, the highlight changes to blue.
+- Connections snap to nearby ports (within 20px).
 
 ### Edge (Data Flow) Management
 
-When an edge is selected, tools appear:
-- **Blue circle** at source end: drag to reconnect source
-- **Orange circle** at target end: drag to reconnect target
-- **Red X button**: delete edge
-- **Vertices**: Click on edge to add bend points; drag vertices to reshape; drag onto another vertex to remove
+When you select an edge, the following tools appear:
+- **Teal circle** at source end: drag to reconnect the source
+- **Orange circle** at target end: drag to reconnect the target
+- **Red X button**: delete the edge
+- **Orange vertices**: click on the edge to add bend points; drag vertices to reshape; drag a vertex onto another vertex to remove it
 
 ## Related Topics
 
-- [Understanding the User Interface](Understanding-the-User-Interface)
-- [Using Notes and Documentation](Using-Notes-and-Documentation)
-- [Architecture and Design](Architecture-and-Design)
-- [DFD Graphing Library Reference](DFD-Graphing-Library-Reference)
+- [[Understanding-the-User-Interface]]
+- [[Using-Notes-and-Documentation]]
+- [[Architecture-and-Design]]
+- [[DFD-Graphing-Library-Reference]]

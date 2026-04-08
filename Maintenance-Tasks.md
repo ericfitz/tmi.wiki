@@ -1,6 +1,6 @@
 # Maintenance Tasks
 
-This guide covers routine maintenance, updates, certificate renewal, log rotation, and scheduled maintenance tasks for TMI operations.
+This guide covers routine maintenance tasks for TMI operations, including software updates, certificate renewal, log rotation, and scheduled maintenance windows.
 
 ## Overview
 
@@ -591,17 +591,14 @@ sha256sum /opt/tmi/tmi-server.new
 mv /opt/tmi/tmi-server.new /opt/tmi/tmi-server
 chmod +x /opt/tmi/tmi-server
 
-# 6. Run migrations
-cd /opt/tmi && ./bin/migrate up
-
-# 7. Start service
+# 6. Start service (GORM AutoMigrate runs automatically on startup)
 systemctl start tmi
 
-# 8. Verify
+# 7. Verify
 sleep 5
-curl http://localhost:8080/version
+curl http://localhost:8080/
 
-# 9. Check logs
+# 8. Check logs
 journalctl -u tmi -n 50
 ```
 
@@ -609,14 +606,14 @@ journalctl -u tmi -n 50
 
 ```bash
 # Pull latest images
-docker-compose pull
+docker compose pull
 
 # Recreate containers with new images
-docker-compose up -d
+docker compose up -d
 
 # Verify
-docker-compose ps
-docker-compose logs tmi-server
+docker compose ps
+docker compose logs tmi-api
 ```
 
 ### Database Updates
@@ -681,7 +678,7 @@ echo "Certificate expires in $cert_days days" >> $REPORT_FILE
 
 # Recent errors
 echo -e "\n## Recent Errors (last 24h)" >> $REPORT_FILE
-grep -i error /var/log/tmi/tmi.log | tail -20 >> $REPORT_FILE
+grep -i error /var/log/tmi/tmi.log 2>/dev/null | tail -20 >> $REPORT_FILE
 
 # Email report
 cat $REPORT_FILE | mail -s "TMI Weekly Health Report" ops@example.com
@@ -832,10 +829,10 @@ Completion Date: _______________
 
 ## Related Documentation
 
-- [Monitoring and Health](Monitoring-and-Health) - Ongoing monitoring procedures
-- [Database Operations](Database-Operations) - Database maintenance details
-- [Security Operations](Security-Operations) - Security maintenance tasks
-- [Performance and Scaling](Performance-and-Scaling) - Performance optimization
+- [[Monitoring-and-Health]] -- Ongoing monitoring procedures
+- [[Database-Operations]] -- Database maintenance details
+- [[Security-Operations]] -- Security maintenance tasks
+- [[Performance-and-Scaling]] -- Performance optimization
 
 ## Additional Resources
 

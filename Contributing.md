@@ -18,9 +18,9 @@ Thank you for your interest in contributing to TMI (Threat Modeling Improved)! T
 ### Before You Begin
 
 1. **Read the documentation**
-   - [Getting Started with Development](Getting-Started-with-Development.md)
-   - [Architecture and Design](Architecture-and-Design.md)
-   - [Testing Guide](Testing.md)
+   - [[Getting-Started-with-Development]]
+   - [[Architecture-and-Design]]
+   - [[Testing]]
 
 2. **Set up your development environment**
    ```bash
@@ -33,6 +33,17 @@ Thank you for your interest in contributing to TMI (Threat Modeling Improved)! T
 
    # Start development environment
    make start-dev
+   ```
+
+   For the web app:
+   ```bash
+   git clone https://github.com/YOUR_USERNAME/tmi-ux.git
+   cd tmi-ux
+
+   git remote add upstream https://github.com/ericfitz/tmi-ux.git
+
+   pnpm install
+   pnpm run dev
    ```
 
 3. **Find something to work on**
@@ -59,8 +70,8 @@ We welcome various types of contributions:
 ```bash
 # Update your fork
 git fetch upstream
-git checkout master
-git merge upstream/master
+git checkout main
+git merge upstream/main
 
 # Create feature branch
 git checkout -b feature/your-feature-name
@@ -92,7 +103,7 @@ make test-integration
 make build-server
 ```
 
-#### For Web App Changes (Angular)
+#### For Web App Changes (Angular 21 / Vitest / Playwright)
 
 ```bash
 cd tmi-ux
@@ -100,16 +111,19 @@ cd tmi-ux
 # Make your changes
 vim src/app/your-component.ts
 
-# Run linter
+# Run linter (ESLint with auto-fix)
 pnpm run lint
 
-# Fix linting issues
+# Run all linters (ESLint + Stylelint for SCSS)
 pnpm run lint:all
 
-# Run unit tests
+# Run unit tests (Vitest)
 pnpm run test
 
-# Run E2E tests
+# Run unit tests in watch mode
+pnpm run test:watch
+
+# Run E2E tests (Playwright)
 pnpm run test:e2e
 ```
 
@@ -143,34 +157,38 @@ git commit -m "test(integration): add authorization tests"
 
 <!-- Migrated from: docs/developer/setup/automatic-versioning.md on 2025-01-24 -->
 
-TMI uses automatic semantic versioning based on conventional commit types. Every commit triggers a post-commit hook that updates the version automatically.
+TMI uses automatic semantic versioning based on conventional commit types. Commits to the `main` branch trigger a post-commit hook that updates the version automatically.
 
-**Version Format**: `MAJOR.MINOR.PATCH`
-- **MAJOR**: Fixed at `0` during initial development
-- **MINOR**: Incremented on `feat:` commits
+**Version Format**: `MAJOR.MINOR.PATCH` (optionally with a prerelease suffix, e.g. `1.4.0-rc.0`)
+- **MAJOR**: Incremented for breaking changes
+- **MINOR**: Incremented on `feat:` commits (server only; in tmi-ux, minor bumps occur only when a release branch merges into `main`)
 - **PATCH**: Incremented on all other commits (`fix:`, `refactor:`, `docs:`, etc.)
 
 **How It Works**:
 
-When you commit, the post-commit hook automatically:
-1. Reads the commit message and parses the conventional commit type
-2. Updates version: `feat:` increments MINOR (resets PATCH), others increment PATCH
-3. Updates `.version` file and `api/version.go`
-4. Amends the commit with version changes
+The post-commit hook runs only on the `main` branch. When you commit to `main`, it automatically:
+1. Checks whether production-relevant files were modified (Go source in `api/`, `auth/`, `cmd/server/`, `internal/`, or files in `static/`)
+2. Reads the commit message and parses the conventional commit type
+3. Updates version: `feat:` increments MINOR (resets PATCH), others increment PATCH
+4. Updates `.version` file and `api/version.go`
+5. Amends the commit with version changes
 
-**Example Progression**:
+On feature branches (e.g. `dev/*`, `feature/*`, `fix/*`), the hook is a no-op.
+
+**Example Progression** (server, on `main` branch):
 ```bash
-# Starting at 0.9.0
-git commit -m "fix(api): correct JWT validation"     # → 0.9.1 (patch++)
-git commit -m "refactor(auth): simplify login flow"  # → 0.9.2 (patch++)
-git commit -m "feat(api): add user deletion endpoint" # → 0.10.0 (minor++, patch=0)
-git commit -m "docs: update API documentation"       # → 0.10.1 (patch++)
-git commit -m "feat(websocket): add heartbeat"       # → 0.11.0 (minor++, patch=0)
+# Starting at 1.4.0
+git commit -m "fix(api): correct JWT validation"     # → 1.4.1 (patch++)
+git commit -m "refactor(auth): simplify login flow"  # → 1.4.2 (patch++)
+git commit -m "feat(api): add user deletion endpoint" # → 1.5.0 (minor++, patch=0)
+git commit -m "docs: update API documentation"       # → 1.5.1 (patch++)
+git commit -m "feat(websocket): add heartbeat"       # → 1.6.0 (minor++, patch=0)
 ```
 
 **Version Storage**:
-- `.version` - JSON file tracking current version state (tracked in git)
+- `.version` - JSON file tracking current version state including major, minor, patch, and optional prerelease fields (tracked in git)
 - `api/version.go` - Go variables set at build time via `-ldflags`
+- `package.json` (tmi-ux) - The `version` field is updated by the tmi-ux post-commit hook
 
 **Checking Version**:
 ```bash
@@ -179,7 +197,7 @@ cat .version
 
 # Query running server
 curl http://localhost:8080/ | jq '.service.build'
-# Output: "0.272.2-abc1234"
+# Output: "1.4.0-abc1234"
 ```
 
 **Troubleshooting**:
@@ -255,14 +273,15 @@ func CreateThreatModel(data ThreatModel) error {
 
 **Logging**:
 ```go
-// Use structured logging
-log.WithFields(log.Fields{
-    "threat_model_id": tmID,
-    "user_id": userID,
-}).Info("Created threat model")
+// Use structured logging via slogging
+logger := slogging.Get()
+logger.Info("Created threat model",
+    slog.String("threat_model_id", tmID),
+    slog.String("user_id", userID),
+)
 
 // Not this
-log.Info("Created threat model " + tmID + " for user " + userID)
+logger.Info("Created threat model " + tmID + " for user " + userID)
 ```
 
 ### TypeScript/Angular Standards
@@ -328,12 +347,14 @@ export class ThreatModelComponent implements OnInit {
 }
 ```
 
-**Component Structure**:
+**Component Structure** (Angular 21 standalone components):
 ```typescript
 @Component({
   selector: 'app-threat-model',
   templateUrl: './threat-model.component.html',
-  styleUrls: ['./threat-model.component.scss']
+  styleUrl: './threat-model.component.scss',
+  standalone: true,
+  imports: [CommonModule, TranslocoModule]
 })
 export class ThreatModelComponent implements OnInit {
   // 1. Public properties
@@ -342,7 +363,7 @@ export class ThreatModelComponent implements OnInit {
   // 2. Private properties
   private destroy$ = new Subject<void>();
 
-  // 3. Constructor
+  // 3. Constructor (or use inject() for signal-based DI)
   constructor(
     private apiService: ApiService,
     private logger: LoggerService
@@ -389,7 +410,7 @@ type ThreatModel struct {
 // and persists to the database.
 //
 // Returns the created threat model or an error.
-func CreateThreatModel(c echo.Context) error {
+func CreateThreatModel(c *gin.Context) {
     // Implementation
 }
 ```
@@ -484,7 +505,7 @@ The TMI documentation is organized by audience and purpose across multiple repos
 #### Quick Navigation for New Developers
 
 1. Start with `CLAUDE.md` in the repository root for AI assistant guidance and project overview
-2. Read the [Architecture Guide](Architecture-and-Design.md)
+2. Read the [[Architecture-and-Design]] guide
 3. Review Service Provisioning Standards (`docs/reference/architecture/service-provisioning.md`)
 4. Check Environment Configuration (`docs/developer/setup/environment-configuration.md`)
 
@@ -544,15 +565,15 @@ pm.test("Status code is 201", function () {
 
 #### 4. E2E Tests (if applicable)
 
-For UI changes:
+For UI changes (using Playwright):
 
 ```typescript
-describe('Threat Model Page', () => {
-  it('should create new threat model', () => {
-    cy.visit('/threat-models');
-    cy.get('[data-cy=create-button]').click();
-    // Test the flow
-  });
+import { test, expect } from '@playwright/test';
+
+test('should create new threat model', async ({ page }) => {
+  await page.goto('/threat-models');
+  await page.getByTestId('create-button').click();
+  // Test the flow
 });
 ```
 
@@ -565,15 +586,17 @@ describe('Threat Model Page', () => {
 ### Running Tests
 
 ```bash
-# Server
-make test-unit
-make test-integration
-make test-api
+# Server (Go)
+make test-unit            # Go unit tests
+make test-integration     # Integration tests with PostgreSQL
+make test-api             # Postman/Newman API tests
 
-# Web App
+# Web App (Angular / Vitest / Playwright)
 cd tmi-ux
-pnpm run test
-pnpm run test:e2e
+pnpm run test             # Unit tests (Vitest)
+pnpm run test:coverage    # Unit tests with coverage report
+pnpm run test:e2e         # E2E tests (Playwright)
+pnpm run test:e2e:ui      # E2E tests with Playwright UI
 ```
 
 ## Pull Request Process
@@ -626,10 +649,10 @@ Ensure your PR:
   pnpm run build
   ```
 
-- ✅ **Has no merge conflicts**
+- Has no merge conflicts
   ```bash
   git fetch upstream
-  git merge upstream/master
+  git merge upstream/main
   # Resolve any conflicts
   ```
 
@@ -845,7 +868,7 @@ When working with TMI authentication:
 
 - **CLAUDE.md**: Project-specific instructions in the repository root
 - **OpenAPI Spec**: `docs/reference/apis/tmi-openapi.json` for API structure
-- **Architecture Docs**: [Architecture and Design](Architecture-and-Design.md) for system understanding
+- **Architecture Docs**: [[Architecture-and-Design]] for system understanding
 
 ### AI Development Best Practices
 
@@ -866,8 +889,8 @@ When working with TMI authentication:
 
 Need help contributing?
 
-- Read [Getting Started with Development](Getting-Started-with-Development.md)
-- Check [FAQ](FAQ.md)
+- Read [[Getting-Started-with-Development]]
+- Check [[FAQ]]
 - Ask in GitHub Discussions
 - Review existing PRs for examples
 
@@ -876,23 +899,27 @@ Need help contributing?
 ### Common Commands
 
 ```bash
-# Server Development
-make start-dev          # Start dev environment
+# Server Development (Go 1.26.x)
+make start-dev          # Start dev environment (DB + Redis + server)
 make test-unit          # Run unit tests
-make test-integration   # Run integration tests
-make lint               # Run linter
+make test-integration   # Run integration tests (PostgreSQL)
+make test-api           # Run Postman/Newman API tests
+make lint               # Run golangci-lint
 make build-server       # Build binary
+make status             # Check status of all services
 
-# Web App Development
+# Web App Development (Angular 21.x / Vitest 4.x / Playwright)
 cd tmi-ux
-pnpm run dev            # Start dev server
-pnpm run test           # Run unit tests
-pnpm run test:e2e       # Run E2E tests
-pnpm run lint:all       # Run all linters
+pnpm run dev            # Start dev server (ng serve --open)
+pnpm run test           # Run unit tests (Vitest)
+pnpm run test:coverage  # Run unit tests with coverage
+pnpm run test:e2e       # Run E2E tests (Playwright)
+pnpm run lint:all       # Run all linters (ESLint + Stylelint)
+pnpm run format         # Format code (Prettier)
 pnpm run build          # Build for production
 
-# Git Workflow
-git checkout -b feature/name  # Create branch
+# Git Workflow (default branch is 'main')
+git checkout -b feature/name  # Create branch from main
 git add .                     # Stage changes
 git commit -m "msg"           # Commit
 git push origin feature/name  # Push
@@ -912,9 +939,9 @@ git push origin feature/name  # Push
 
 Ready to contribute?
 
-1. [Set up your development environment](Getting-Started-with-Development.md)
-2. [Understand the architecture](Architecture-and-Design.md)
-3. [Review the testing guide](Testing.md)
+1. Set up your development environment: [[Getting-Started-with-Development]]
+2. Understand the architecture: [[Architecture-and-Design]]
+3. Review the testing guide: [[Testing]]
 4. [Find an issue to work on](https://github.com/ericfitz/tmi/issues)
 5. Create your first PR!
 

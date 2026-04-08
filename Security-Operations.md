@@ -4,7 +4,7 @@ This guide covers container security, TLS management, secrets management, securi
 
 ## Overview
 
-TMI security operations encompasses:
+TMI security operations encompass:
 
 - Container security scanning and vulnerability management
 - TLS/SSL certificate management
@@ -55,7 +55,7 @@ TMI uses [Chainguard](https://chainguard.dev/) container images for enhanced sec
 |-----------|------------|---------|
 | TMI Server | `cgr.dev/chainguard/static:latest` | Minimal runtime for static Go binary |
 | PostgreSQL | `cgr.dev/chainguard/postgres:latest` | Secure PostgreSQL database |
-| Redis | Chainguard-based | Secure Redis cache |
+| Redis | `cgr.dev/chainguard/redis:latest` | Secure Redis cache |
 
 **Security improvements**:
 - Chainguard images with significantly fewer CVEs than traditional bases
@@ -263,11 +263,11 @@ server:
 
 Or via environment:
 ```bash
-SERVER_TLS_ENABLED=true
-SERVER_TLS_CERT_FILE=/etc/tmi/certs/server.crt
-SERVER_TLS_KEY_FILE=/etc/tmi/certs/server.key
-SERVER_TLS_SUBJECT_NAME=tmi.example.com
-SERVER_HTTP_TO_HTTPS_REDIRECT=true
+TMI_SERVER_TLS_ENABLED=true
+TMI_SERVER_TLS_CERT_FILE=/etc/tmi/certs/server.crt
+TMI_SERVER_TLS_KEY_FILE=/etc/tmi/certs/server.key
+TMI_SERVER_TLS_SUBJECT_NAME=tmi.example.com
+TMI_SERVER_HTTP_TO_HTTPS_REDIRECT=true
 ```
 
 ### Certificate Verification
@@ -366,23 +366,27 @@ add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" alway
 
 ### Environment Variables
 
-Store secrets in environment variables, never in code.
+Store secrets in environment variables -- never in code.
+
+All TMI environment variables use the `TMI_` prefix. OAuth provider credentials are configured in the YAML config file under `auth.oauth.providers.<name>`, not via individual environment variables.
 
 **Development** (`.env.dev`):
 ```bash
-JWT_SECRET=development-secret-do-not-use-in-production
-POSTGRES_PASSWORD=dev_password
-REDIS_PASSWORD=dev_redis_pass
-OAUTH_PROVIDERS_GOOGLE_CLIENT_SECRET=your-dev-secret
+TMI_JWT_SECRET=development-secret-do-not-use-in-production
+TMI_REDIS_PASSWORD=dev_redis_pass
+TMI_BUILD_MODE=dev
+# PostgreSQL password is set via TMI_DATABASE_URL connection string
+# OAuth provider secrets are configured in config-development.yml
 ```
 
 **Production** (system environment):
 ```bash
 # Set via systemd service
-Environment=JWT_SECRET=<strong-production-secret>
-Environment=POSTGRES_PASSWORD=<db-password>
-Environment=REDIS_PASSWORD=<redis-password>
-Environment=OAUTH_PROVIDERS_GOOGLE_CLIENT_SECRET=<oauth-secret>
+Environment=TMI_JWT_SECRET=<strong-production-secret>
+Environment=TMI_DATABASE_URL=postgres://user:password@host:5432/tmi?sslmode=require
+Environment=TMI_REDIS_PASSWORD=<redis-password>
+Environment=TMI_BUILD_MODE=production
+# OAuth provider secrets should be managed via secrets provider (see below)
 ```
 
 ### Generating Strong Secrets
@@ -401,26 +405,61 @@ uuidgen
 openssl rand -hex 32
 ```
 
-### Secrets Storage Solutions
+### Built-in Secrets Provider
 
-#### HashiCorp Vault
+TMI includes a unified secrets provider abstraction (`TMI_SECRETS_PROVIDER`) that supports multiple backends. The provider is configured via the `secrets` section in the config file or via environment variables.
+
+**Supported providers:**
+
+| Provider | `TMI_SECRETS_PROVIDER` value | Status |
+|----------|------------------------------|--------|
+| Environment variables | `env` | Supported (default) |
+| AWS Secrets Manager | `aws` | Supported |
+| OCI Vault | `oci` | Supported |
+| HashiCorp Vault | `vault` | Planned |
+| Azure Key Vault | `azure` | Planned |
+| GCP Secret Manager | `gcp` | Planned |
+
+**Standard secret keys** used by TMI:
+- `jwt_secret` - JWT signing secret
+- `database_password` - Database password
+- `redis_password` - Redis password
+- `oauth_github_client_id`, `oauth_github_client_secret` - GitHub OAuth
+- `oauth_google_client_id`, `oauth_google_client_secret` - Google OAuth
+- `oauth_microsoft_client_id`, `oauth_microsoft_client_secret` - Microsoft OAuth
+- `settings_encryption_key` - Settings encryption key
+
+#### Environment Variables Provider (default)
+
+When `TMI_SECRETS_PROVIDER=env` (or not set), secrets are read from environment variables. This is the simplest configuration for development.
+
+#### AWS Secrets Manager Provider
 
 ```bash
-# Store secret in Vault
-vault kv put secret/tmi/production \
-  jwt_secret="<secret>" \
-  postgres_password="<password>" \
-  redis_password="<password>"
+# Configure TMI to use AWS Secrets Manager
+TMI_SECRETS_PROVIDER=aws
+TMI_AWS_REGION=us-east-1
+TMI_AWS_SECRET_NAME=tmi/production
 
-# Retrieve secret
-vault kv get -field=jwt_secret secret/tmi/production
-
-# Configure TMI to use Vault
-export VAULT_ADDR='https://vault.example.com'
-export VAULT_TOKEN='<token>'
+# Store secret in AWS Secrets Manager
+aws secretsmanager create-secret \
+  --name tmi/production \
+  --secret-string '{"jwt_secret":"<secret>","database_password":"<password>"}'
 ```
 
-#### Kubernetes Secrets
+#### OCI Vault Provider
+
+```bash
+# Configure TMI to use OCI Vault
+TMI_SECRETS_PROVIDER=oci
+TMI_OCI_COMPARTMENT_ID=ocid1.compartment.oc1..example
+TMI_OCI_VAULT_ID=ocid1.vault.oc1..example
+TMI_OCI_SECRET_NAME=tmi-production-secrets
+```
+
+### Kubernetes Secrets
+
+When deploying to Kubernetes, map secrets to TMI environment variables:
 
 ```yaml
 apiVersion: v1
@@ -431,34 +470,26 @@ metadata:
 type: Opaque
 data:
   jwt-secret: <base64-encoded-secret>
-  postgres-password: <base64-encoded-password>
+  database-url: <base64-encoded-url>
   redis-password: <base64-encoded-password>
 ---
 # Reference in deployment
 env:
-  - name: JWT_SECRET
+  - name: TMI_JWT_SECRET
     valueFrom:
       secretKeyRef:
         name: tmi-secrets
         key: jwt-secret
-```
-
-#### AWS Secrets Manager
-
-```bash
-# Create secret
-aws secretsmanager create-secret \
-  --name tmi/production/jwt-secret \
-  --secret-string "<your-secret>"
-
-# Retrieve secret
-aws secretsmanager get-secret-value \
-  --secret-id tmi/production/jwt-secret \
-  --query SecretString --output text
-
-# Rotate secret
-aws secretsmanager rotate-secret \
-  --secret-id tmi/production/jwt-secret
+  - name: TMI_DATABASE_URL
+    valueFrom:
+      secretKeyRef:
+        name: tmi-secrets
+        key: database-url
+  - name: TMI_REDIS_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: tmi-secrets
+        key: redis-password
 ```
 
 ### Secret Rotation
@@ -471,11 +502,11 @@ Rotate secrets regularly:
 NEW_SECRET=$(openssl rand -base64 32)
 
 # Update in environment/secrets manager
-heroku config:set JWT_SECRET=$NEW_SECRET --app tmi-production
+heroku config:set TMI_JWT_SECRET=$NEW_SECRET --app tmi-production
 
 # Or for systemd service
 sudo systemctl edit tmi
-# Add: Environment=JWT_SECRET=<new-secret>
+# Add: Environment=TMI_JWT_SECRET=<new-secret>
 sudo systemctl restart tmi
 ```
 
@@ -523,11 +554,13 @@ grep "authentication successful" /var/log/tmi/tmi.log | tail -10
 
 TMI logs security-relevant events:
 
+TMI uses Go's `log/slog` package with JSON output in production. Log entries follow the slog structured format:
+
 ```json
 {
-  "timestamp": "2025-11-12T10:30:00Z",
-  "level": "warn",
-  "event": "authentication_failed",
+  "time": "2025-11-12T10:30:00Z",
+  "level": "WARN",
+  "msg": "authentication_failed",
   "user_email": "user@example.com",
   "provider": "google",
   "ip_address": "192.168.1.100",
@@ -609,9 +642,9 @@ Maintain audit logs for compliance:
 
 ```bash
 # Enable comprehensive logging
-LOGGING_LOG_API_REQUESTS=true
-LOGGING_LOG_API_RESPONSES=false  # May expose sensitive data
-LOGGING_REDACT_AUTH_TOKENS=true  # Always redact
+TMI_LOG_API_REQUESTS=true
+TMI_LOG_API_RESPONSES=false  # May expose sensitive data
+TMI_LOG_REDACT_AUTH_TOKENS=true  # Always redact
 
 # Archive logs for retention
 tar -czf /archive/tmi-logs-$(date +%Y%m).tar.gz /var/log/tmi/
@@ -625,11 +658,11 @@ tar -czf /archive/tmi-logs-$(date +%Y%m).tar.gz /var/log/tmi/
 
 ## Related Documentation
 
-- [Monitoring and Health](Monitoring-and-Health) - Security monitoring and alerting
-- [Database Operations](Database-Operations) - Database security
-- [Maintenance Tasks](Maintenance-Tasks) - Certificate renewal automation
-- [Setting Up Authentication](Setting-Up-Authentication) - OAuth configuration
-- [Security Best Practices](Security-Best-Practices) - Security guidelines
+- [[Monitoring-and-Health]] -- Security monitoring and alerting
+- [[Database-Operations]] -- Database security
+- [[Maintenance-Tasks]] -- Certificate renewal automation
+- [[Setting-Up-Authentication]] -- OAuth configuration
+- [[Security-Best-Practices]] -- Security guidelines
 
 ## Additional Resources
 

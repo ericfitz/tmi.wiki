@@ -1,6 +1,6 @@
 # OCI Container Deployment
 
-This guide covers deploying TMI to Oracle Cloud Infrastructure (OCI) using container images built on Oracle Linux 9 with Oracle Autonomous Database (ADB) support.
+This guide covers deploying TMI to Oracle Cloud Infrastructure (OCI) using container images built on Oracle Linux 9, with Oracle Autonomous Database (ADB) support.
 
 ## Overview
 
@@ -36,24 +36,28 @@ Key features:
 ### 1. Set Environment Variables
 
 ```bash
-# Required: Your container repository OCID
-export CONTAINER_REPO_OCID="ocid1.containerrepo.oc1.<region>.0.<namespace>.<unique-id>"
+# Optional: Override OCI CLI profile (default: tmi)
+export OCI_CLI_PROFILE="tmi"
 
 # Optional: Override region (default: us-ashburn-1)
 export OCI_REGION="us-ashburn-1"
+
+# Optional: Override name prefix for registry paths (default: tmi)
+export TMI_NAME_PREFIX="tmi"
+
+# Optional: Set auth token for non-interactive registry login
+export OCIR_AUTH_TOKEN="<your-auth-token>"
 ```
 
 ### 2. Build Containers
 
 ```bash
-# Build TMI server with Oracle ADB support
-make build-container-oracle
+# Build TMI server and Redis for OCI (builds, pushes, and scans)
+make build-app-oci
 
-# Build Redis on Oracle Linux
-make build-container-redis-oracle
-
-# Or build both at once
-make build-containers-oracle
+# Or build individual components locally with Oracle support
+uv run scripts/build-app-containers.py --target oci --component server
+uv run scripts/build-app-containers.py --target oci --component redis
 ```
 
 ### 3. Authenticate with OCI Container Registry
@@ -78,10 +82,10 @@ docker push <region>.ocir.io/<namespace>/tmi:latest
 docker push <region>.ocir.io/<namespace>/tmi-redis:latest
 ```
 
-Or use the automated push:
+Or use the automated build, push, and scan:
 
 ```bash
-make build-containers-oracle-push
+make build-app-oci
 ```
 
 ## Container Images
@@ -89,24 +93,29 @@ make build-containers-oracle-push
 ### TMI Server (`Dockerfile.server-oracle`)
 
 Multi-stage build:
-1. **Builder stage** - Oracle Linux 9 with Go 1.25.6 and Oracle Instant Client
+1. **Builder stage** - Oracle Linux 9 with Go 1.26.1 and Oracle Instant Client
 2. **Runtime stage** - Oracle Linux 9-slim with minimal dependencies
 
 Features:
 - Oracle Instant Client 23ai for ADB connectivity
 - Built with `-tags oracle` for Oracle driver support
 - Non-root user (`tmi`) for security
-- Health check endpoint at `/`
-- Wallet mount point at `/wallet`
+- Wallet mount point at `/wallet` with automatic extraction from `wallet.zip`
+- Default architecture for OCI target: `linux/arm64` (Ampere A1)
 
 **Environment Variables:**
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `TMI_DB_USER` | Yes | Database username |
-| `TMI_DB_PASSWORD` | Yes | Database password |
-| `TMI_ORACLE_CONNECT_STRING` | Yes | TNS alias or Easy Connect string |
-| `TMI_ORACLE_WALLET_LOCATION` | No | Wallet path (default: `/wallet`) |
+| `TMI_DATABASE_URL` | Yes | Database connection URL, e.g. `oracle://user:password@tns_alias` or `oracle://user:password@host:port/service_name?wallet_location=/wallet` |
+| `TMI_ORACLE_WALLET_LOCATION` | No | Wallet path (default: set automatically by entrypoint to `/tmp/wallet` after extraction) |
+| `TMI_REDIS_URL` | Yes | Redis connection URL, e.g. `redis://:password@localhost:6379/0` |
+| `TMI_REDIS_HOST` | Alt | Redis host (alternative to `TMI_REDIS_URL`) |
+| `TMI_REDIS_PORT` | Alt | Redis port (required when using `TMI_REDIS_HOST`) |
+| `TMI_REDIS_PASSWORD` | No | Redis password (when using individual Redis fields) |
+| `TMI_REDIS_DB` | No | Redis database number (default: `0`) |
+
+Note: Health checks are configured at the OCI Container Instances level, not within the Dockerfile.
 
 ### Redis (`Dockerfile.redis-oracle`)
 
@@ -131,46 +140,63 @@ Features:
 
 ## Build Script Options
 
-The `scripts/build-container-oracle.sh` script provides flexible build options:
+Container builds are managed by `scripts/build-app-containers.py`, invoked via `uv run`:
 
 ```bash
-./scripts/build-container-oracle.sh [options]
+uv run scripts/build-app-containers.py [options]
 
 Options:
-  --component COMP      Component: server, redis, or all (default: server)
-  --region REGION       OCI region (default: us-ashburn-1)
-  --repo-ocid OCID      Container repository OCID (required)
-  --tag TAG             Image tag (default: latest)
-  --version VERSION     Version string (default: from .version file)
-  --push                Push to OCI Container Registry
+  --target TARGET       Deployment target: local, oci, aws, azure, gcp, heroku (default: local)
+  --component COMP      Component: server, redis, or all (default: all)
+  --arch ARCH           Target architecture: arm64, amd64, or both (default: auto-detect)
+  --db-backend BACKEND  Database backend: postgresql or oracle-adb (default: postgresql)
+  --registry URL        Container registry URL (auto-determined from target if not set)
+  --push                Push images to registry after building
+  --scan                Run security scanning (Grype + Syft SBOM) after building
+  --scan-only           Scan existing images without building
   --no-cache            Build without Docker cache
-  --scan                Run security scan after build
-  --help                Show help
 ```
+
+For OCI targets, the script automatically:
+- Discovers the OCI tenancy namespace via `oci os ns get`
+- Selects Oracle-specific Dockerfiles (`Dockerfile.server-oracle`, `Dockerfile.redis-oracle`)
+- Defaults to `linux/arm64` architecture (Ampere A1)
+- Uses `docker buildx` for cross-platform builds
 
 ### Examples
 
 ```bash
-# Build server only
-./scripts/build-container-oracle.sh --component server
+# Build server only for OCI
+uv run scripts/build-app-containers.py --target oci --component server
 
-# Build and push Redis with security scan
-./scripts/build-container-oracle.sh --component redis --push --scan
+# Build, push, and scan all OCI containers
+uv run scripts/build-app-containers.py --target oci --push --scan
 
-# Build all with custom tag
-./scripts/build-container-oracle.sh --component all --tag v1.0.0 --push
+# Build locally with Oracle ADB support (without pushing)
+uv run scripts/build-app-containers.py --target local --db-backend oracle-adb
+
+# Build for both architectures and push
+uv run scripts/build-app-containers.py --target oci --arch both --push
 ```
 
 ## Makefile Targets
 
 | Target | Description |
 |--------|-------------|
-| `build-container-oracle` | Build TMI server container |
-| `build-container-oracle-push` | Build and push server to OCI |
-| `build-container-redis-oracle` | Build Redis container |
-| `build-container-redis-oracle-push` | Build and push Redis to OCI |
-| `build-containers-oracle` | Build both containers |
-| `build-containers-oracle-push` | Build and push both to OCI |
+| `build-app-oci` | Build, push, and scan all OCI containers (server + Redis) |
+| `build-app` | Build app containers for local development |
+| `build-app-scan` | Build app containers locally with security scanning |
+| `build-server-container` | Build only the TMI server container locally |
+| `build-redis-container` | Build only the Redis container locally |
+| `build-all` | Build all containers (database + app) for local development |
+| `scan-containers` | Scan existing container images for vulnerabilities |
+
+**Deprecated aliases** (still functional, will be removed):
+
+| Target | Maps To |
+|--------|---------|
+| `build-container-oracle` | `build-app-oci` |
+| `build-containers-oracle-push` | `build-app-oci` |
 
 ## Running Containers Locally
 
@@ -179,12 +205,12 @@ Options:
 ```bash
 docker run -p 8080:8080 \
   -v /path/to/wallet:/wallet:ro \
-  -e TMI_DB_USER=your_user \
-  -e TMI_DB_PASSWORD=your_password \
-  -e TMI_ORACLE_CONNECT_STRING=your_tns_alias \
-  -e REDIS_URL=redis://localhost:6379 \
+  -e TMI_DATABASE_URL=oracle://your_user:your_password@your_tns_alias \
+  -e TMI_REDIS_URL=redis://localhost:6379 \
   <region>.ocir.io/<namespace>/tmi:latest
 ```
+
+The entrypoint script automatically extracts `wallet.zip` from the `/wallet` mount to `/tmp/wallet`, fixes the `sqlnet.ora` paths, and sets `TNS_ADMIN` and `TMI_ORACLE_WALLET_LOCATION` accordingly.
 
 ### Redis
 
@@ -198,8 +224,6 @@ docker run -p 6379:6379 \
 ### Docker Compose Example
 
 ```yaml
-version: '3.8'
-
 services:
   tmi:
     image: us-ashburn-1.ocir.io/<namespace>/tmi:latest
@@ -208,10 +232,8 @@ services:
     volumes:
       - ./wallet:/wallet:ro
     environment:
-      - TMI_DB_USER=${DB_USER}
-      - TMI_DB_PASSWORD=${DB_PASSWORD}
-      - TMI_ORACLE_CONNECT_STRING=${ORACLE_TNS}
-      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379
+      - TMI_DATABASE_URL=oracle://${DB_USER}:${DB_PASSWORD}@${ORACLE_TNS}
+      - TMI_REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
     depends_on:
       - redis
 
@@ -232,7 +254,7 @@ volumes:
 
 ### Terraform Deployment (Recommended)
 
-The recommended way to deploy TMI to OCI is using the Terraform modules. See [Terraform Deployment](Terraform-Deployment) for complete instructions.
+The recommended way to deploy TMI to OCI is using the Terraform modules. See [[Terraform-Deployment]] for complete instructions.
 
 The Terraform deployment creates a multi-container architecture optimized for OCI Free Tier:
 
@@ -252,16 +274,15 @@ oci container-instances container-instance create \
   --compartment-id <compartment-ocid> \
   --display-name tmi-api-redis \
   --availability-domain <ad> \
-  --shape CI.Standard.E4.Flex \
+  --shape CI.Standard.A1.Flex \
   --shape-config '{"ocpus": 2, "memoryInGBs": 6}' \
   --containers '[
     {
       "imageUrl": "<region>.ocir.io/<namespace>/tmi:latest",
       "displayName": "tmi-server",
       "environmentVariables": {
-        "TMI_DB_USER": "admin",
-        "TMI_ORACLE_CONNECT_STRING": "tmi_high",
-        "TMI_REDIS_URL": "redis://:password@localhost:6379"
+        "TMI_DATABASE_URL": "oracle://admin:<password>@tmi_high",
+        "TMI_REDIS_URL": "redis://:password@localhost:6379/0"
       }
     },
     {
@@ -280,7 +301,7 @@ oci container-instances container-instance create \
   --compartment-id <compartment-ocid> \
   --display-name tmi-ux \
   --availability-domain <ad> \
-  --shape CI.Standard.E4.Flex \
+  --shape CI.Standard.A1.Flex \
   --shape-config '{"ocpus": 1, "memoryInGBs": 2}' \
   --containers '[{
     "imageUrl": "<region>.ocir.io/<namespace>/tmi-ux:latest",
@@ -294,17 +315,22 @@ oci container-instances container-instance create \
 
 ### Kubernetes (OKE)
 
-For Oracle Kubernetes Engine deployment, see [Kubernetes Deployment](Deploying-TMI-Server#kubernetes-deployment).
+For Oracle Kubernetes Engine deployment, see [[Deploying-TMI-Server|Kubernetes Deployment]].
 
 ## Oracle Wallet Configuration
 
 The TMI server requires an Oracle wallet for ADB authentication:
 
-1. Download wallet from OCI Console (Autonomous Database > DB Connection > Download Wallet)
-2. Extract to a directory
-3. Mount as volume at `/wallet`
+1. Download the wallet ZIP from OCI Console (Autonomous Database > DB Connection > Download Wallet)
+2. Place the `wallet.zip` file in a directory
+3. Mount that directory as a read-only volume at `/wallet`
 
-The wallet directory should contain:
+The container entrypoint script automatically:
+- Extracts `wallet.zip` to `/tmp/wallet`
+- Fixes the `sqlnet.ora` `DIRECTORY` path to point to the extraction directory
+- Sets `TNS_ADMIN` and `TMI_ORACLE_WALLET_LOCATION` environment variables
+
+Alternatively, you can pre-extract the wallet and mount the directory. The wallet should contain:
 - `tnsnames.ora` - TNS aliases
 - `sqlnet.ora` - SQL*Net configuration
 - `cwallet.sso` - Auto-login wallet
@@ -323,13 +349,20 @@ The wallet directory should contain:
 - Use OCI Vault for secrets management
 
 ### Image Scanning
-The build script supports Grype vulnerability scanning:
+The build script supports Grype vulnerability scanning and Syft SBOM generation:
 
 ```bash
-make build-container-oracle-push  # Includes --scan
+# Build with scanning (OCI target includes --scan by default)
+make build-app-oci
+
+# Scan existing images without rebuilding
+make scan-containers
+
+# Or scan directly
+uv run scripts/build-app-containers.py --scan-only --target oci
 ```
 
-Security reports are saved to `security-reports/oracle-container/`.
+Security reports (SARIF, text, and CycloneDX SBOMs) are saved to `security-reports/`.
 
 ## Troubleshooting
 
@@ -393,8 +426,8 @@ If you need a different API URL, update `src/environments/environment.oci.ts` be
 
 ## Related Documentation
 
-- [Terraform Deployment](Terraform-Deployment)
-- [Deploying TMI Server](Deploying-TMI-Server)
-- [Database Setup](Database-Setup)
-- [Setting Up Authentication](Setting-Up-Authentication)
-- [Configuration Reference](Configuration-Reference)
+- [[Terraform-Deployment]] -- Infrastructure-as-code deployment across cloud providers
+- [[Deploying-TMI-Server]] -- General server deployment instructions
+- [[Database-Setup]] -- Database installation and configuration
+- [[Setting-Up-Authentication]] -- OAuth provider configuration
+- [[Configuration-Reference]] -- Full configuration variable reference

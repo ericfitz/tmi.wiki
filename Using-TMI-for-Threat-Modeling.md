@@ -13,31 +13,31 @@ This section provides comprehensive guidance for end users learning to use TMI f
 
 ## Getting Started Topics
 
-### [Accessing TMI](Accessing-TMI)
+### [[Accessing-TMI]]
 Learn how to access the TMI platform at tmi.dev and authenticate with your account.
 
-### [Creating Your First Threat Model](Creating-Your-First-Threat-Model)
+### [[Creating-Your-First-Threat-Model]]
 Step-by-step guide to creating your first threat model, from initial setup to completion.
 
-### [Understanding the User Interface](Understanding-the-User-Interface)
+### [[Understanding-the-User-Interface]]
 Overview of the TMI user interface, navigation, and key features.
 
-### [Working with Data Flow Diagrams](Working-with-Data-Flow-Diagrams)
+### [[Working-with-Data-Flow-Diagrams]]
 Comprehensive guide to creating and editing data flow diagrams in TMI:
 - Creating diagrams
-- Adding components (processes, data stores, external entities)
+- Adding components (actors, processes, stores, security boundaries)
 - Defining data flows
 - Organizing your diagrams
 
-### [Managing Threats](Managing-Threats)
+### [[Managing-Threats]]
 Learn how to identify, document, and manage threats:
 - Creating threats
 - Linking threats to diagram components
-- Using threat frameworks (STRIDE, CIA, etc.)
+- Using threat frameworks (STRIDE, CIA, LINDDUN, DIE, PLOT4ai)
 - Threat properties and metadata
 - Threat mitigation strategies
 
-### [Collaborative Threat Modeling](Collaborative-Threat-Modeling)
+### [[Collaborative-Threat-Modeling]]
 Work with your team in real-time:
 - Real-time editing features
 - Sharing threat models
@@ -45,7 +45,7 @@ Work with your team in real-time:
 - Viewing collaborator activity
 - Resolving conflicts
 
-### [Using Notes and Documentation](Using-Notes-and-Documentation)
+### [[Using-Notes-and-Documentation]]
 Document your threat modeling process:
 - Adding notes to threat models
 - Markdown formatting
@@ -53,7 +53,7 @@ Document your threat modeling process:
 - Organizing documentation
 - Best practices
 
-### [Metadata and Extensions](Metadata-and-Extensions)
+### [[Metadata-and-Extensions]]
 Extend TMI with custom metadata:
 - Adding metadata to objects
 - Custom properties
@@ -64,13 +64,13 @@ Extend TMI with custom metadata:
 
 New to TMI? Follow these steps:
 
-1. **[Access TMI](Accessing-TMI)** at tmi.dev
-2. **Authenticate** using your Google or GitHub account
-3. **[Create your first threat model](Creating-Your-First-Threat-Model)**
-4. **[Build a data flow diagram](Working-with-Data-Flow-Diagrams)** representing your system
-5. **[Identify threats](Managing-Threats)** using STRIDE or another framework
-6. **[Collaborate](Collaborative-Threat-Modeling)** with your team
-7. **[Document](Using-Notes-and-Documentation)** your findings
+1. **[[Accessing-TMI|Access TMI]]** at tmi.dev
+2. **Authenticate** using a configured identity provider (OAuth or SAML)
+3. **[[Creating-Your-First-Threat-Model|Create your first threat model]]**
+4. **[[Working-with-Data-Flow-Diagrams|Build a data flow diagram]]** representing your system
+5. **[[Managing-Threats|Identify threats]]** using STRIDE or another framework
+6. **[[Collaborative-Threat-Modeling|Collaborate]]** with your team
+7. **[[Using-Notes-and-Documentation|Document]]** your findings
 
 ## Threat Modeling Workflows
 
@@ -84,7 +84,7 @@ New to TMI? Follow these steps:
 
 ### Infrastructure Security Assessment
 1. Create threat model for infrastructure components
-2. Map network flows and trust boundaries
+2. Map network flows and security boundaries
 3. Identify threats to confidentiality, integrity, availability
 4. Document security controls
 5. Track remediation items
@@ -100,12 +100,12 @@ New to TMI? Follow these steps:
 
 After completing the getting started guide:
 
-- Explore [Integrations](Issue-Tracker-Integration) to connect with your workflow
-- Learn about [API Integration](API-Integration) for automation
-- Review [Security Best Practices](Security-Best-Practices) for threat modeling
+- Explore [[Issue-Tracker-Integration]] to connect with your workflow
+- Learn about [[API-Integration]] for automation
+- Review [[Security-Best-Practices]] for threat modeling
 
 ## Need Help?
 
-- Check [Common Issues](Common-Issues) for troubleshooting
-- Review the [FAQ](FAQ) for frequently asked questions
-- Visit [Getting Help](Getting-Help) for support options
+- Check [[Common-Issues]] for troubleshooting
+- Review the [[FAQ]] for frequently asked questions
+- Visit [[Getting-Help]] for support options

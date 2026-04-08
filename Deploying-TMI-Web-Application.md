@@ -1,10 +1,11 @@
 # Deploying TMI Web Application
 
-This guide covers deploying the TMI-UX Angular-based web application for production and development environments.
+This guide covers how to deploy the TMI-UX Angular-based web application for production and development environments.
 
 ## Overview
 
 TMI-UX is an Angular/TypeScript single-page application (SPA) that provides:
+
 - Interactive threat modeling interface
 - Real-time collaborative diagram editing
 - OAuth authentication flow
@@ -14,25 +15,30 @@ TMI-UX is an Angular/TypeScript single-page application (SPA) that provides:
 ## Quick Start
 
 Choose your deployment method:
-- [Static Hosting](#static-hosting) - Fastest, CDN-friendly (recommended)
-- [Node.js Server](#nodejs-server) - Custom server configuration
-- [Docker](#docker-deployment) - Containerized deployment
-- [Heroku](#heroku-deployment) - Platform-as-a-Service deployment
-- [Development Server](#development-server) - Local development
+
+| Method | Best For | Link |
+|--------|----------|------|
+| Static Hosting | Fastest, CDN-friendly (recommended) | [Static Hosting](#static-hosting) |
+| Node.js Server | Custom server configuration | [Node.js Server](#nodejs-server) |
+| Docker | Containerized deployment | [Docker Deployment](#docker-deployment) |
+| Heroku | Platform-as-a-Service deployment | [Heroku Deployment](#heroku-deployment) |
+| Development Server | Local development | [Development Server](#development-server) |
 
 ## Prerequisites
 
-- Node.js 20+ (LTS recommended)
-- pnpm (package manager)
-- Access to TMI API server
-- OAuth provider credentials (if self-hosting authentication)
+Before you begin, ensure you have:
+
+- **Node.js 22** (required; see `.nvmrc` for the exact version)
+- **pnpm** (package manager; version pinned in the `package.json` `packageManager` field)
+- Access to a TMI API server (see [[Deploying-TMI-Server]])
+- OAuth provider credentials, if you are self-hosting authentication (see [[Setting-Up-Authentication]])
 
 ## Building the Application
 
 ### Install Dependencies
 
 ```bash
-# Clone repository
+# Clone the repository
 git clone https://github.com/ericfitz/tmi-ux.git
 cd tmi-ux
 
@@ -45,26 +51,41 @@ pnpm install
 
 ### Environment Configuration
 
-Create environment file based on your deployment:
+TMI-UX uses Angular file replacements to manage environment configuration. Each build configuration in `angular.json` swaps `src/environments/environment.ts` with a target-specific file at compile time.
+
+To create a custom environment, copy the example file:
+
+```bash
+cp src/environments/environment.example.ts src/environments/environment.myenv.ts
+```
+
+Edit the new file with your deployment settings. A reference for all available properties is in `src/environments/environment.interface.ts`. Here is a typical production configuration:
 
 ```typescript
 // src/environments/environment.prod.ts
-export const environment = {
+import { Environment } from './environment.interface';
+
+export const environment: Environment = {
   production: true,
   logLevel: 'ERROR',
   apiUrl: 'https://api.tmi.example.com',  // Your TMI API server
   authTokenExpiryMinutes: 60,
   operatorName: 'TMI Operator',
   operatorContact: 'support@example.com',
-
-  // Server config (for Node.js deployment)
-  serverPort: 4200,
-  serverInterface: '0.0.0.0',
-  enableTLS: false,  // Handle TLS at reverse proxy
-  tlsKeyPath: undefined,
-  tlsCertPath: undefined,
+  operatorJurisdiction: '',
+  securityConfig: {
+    enableHSTS: true,
+    hstsMaxAge: 31536000,
+    hstsIncludeSubDomains: true,
+    hstsPreload: false,
+    frameOptions: 'DENY',
+    referrerPolicy: 'strict-origin-when-cross-origin',
+    permissionsPolicy: 'camera=(), microphone=(), geolocation=()',
+  },
 };
 ```
+
+> **Note**: Angular bakes environment values into the JavaScript bundle at build time. However, when you use the Express server (`server.js`), you can override many settings at runtime through `TMI_*` environment variables. See [[Configuration-Reference]] for details.
 
 ### Build for Production
 
@@ -72,18 +93,27 @@ export const environment = {
 # Production build (optimized, minified)
 pnpm run build:prod
 
-# Output: dist/tmi-ux/
+# Output: dist/tmi-ux/browser/
 ```
 
-Build output includes:
-- `index.html` - Main HTML file
-- `*.js` - Bundled JavaScript (hashed for cache-busting)
-- `*.css` - Compiled stylesheets
-- `assets/` - Static assets (images, fonts, etc.)
+The build uses Angular's `application` builder, which places output in a `browser/` subdirectory. Build output includes:
+
+- `index.html` -- main HTML file
+- `*.js` -- bundled JavaScript (hashed filenames for cache-busting)
+- `*.css` -- compiled stylesheets
+- Image and font assets
+
+Other build configurations are available for specific deployment targets:
+
+```bash
+pnpm run build:hosted-container  # Heroku / hosted container deployments
+pnpm run build:oci               # Oracle Cloud Infrastructure
+pnpm run build:container         # Generic container (Chainguard, etc.)
+```
 
 ## Static Hosting
 
-Best for most deployments - serve pre-built files via CDN or web server.
+Static hosting is the best option for most deployments. You serve pre-built files through a CDN or web server.
 
 ### Nginx Configuration
 
@@ -124,7 +154,7 @@ server {
         try_files $uri $uri/ /index.html;
     }
 
-    # API proxy (optional - if not using separate API domain)
+    # API proxy (optional - if not using a separate API domain)
     location /api/ {
         proxy_pass http://localhost:8080/;
         proxy_set_header Host $host;
@@ -152,12 +182,12 @@ server {
 ```bash
 # Copy build files
 sudo mkdir -p /var/www/tmi-ux
-sudo cp -r dist/tmi-ux/* /var/www/tmi-ux/
+sudo cp -r dist/tmi-ux/browser/* /var/www/tmi-ux/
 
 # Set permissions
 sudo chown -R www-data:www-data /var/www/tmi-ux
 
-# Enable site
+# Enable the site
 sudo ln -s /etc/nginx/sites-available/tmi-ux /etc/nginx/sites-enabled/
 sudo nginx -t
 sudo systemctl reload nginx
@@ -211,7 +241,8 @@ For Apache, create `/etc/apache2/sites-available/tmi-ux.conf`:
 </VirtualHost>
 ```
 
-Enable and restart:
+Enable the required modules and restart:
+
 ```bash
 sudo a2enmod rewrite ssl deflate expires headers
 sudo a2ensite tmi-ux
@@ -227,17 +258,17 @@ sudo systemctl reload apache2
 # Create S3 bucket
 aws s3 mb s3://tmi-ux-prod
 
-# Upload files
-aws s3 sync dist/tmi-ux/ s3://tmi-ux-prod/ \
+# Upload files with long-lived cache headers
+aws s3 sync dist/tmi-ux/browser/ s3://tmi-ux-prod/ \
   --delete \
   --cache-control "public, max-age=31536000, immutable" \
   --exclude "index.html"
 
-# Upload index.html without cache
-aws s3 cp dist/tmi-ux/index.html s3://tmi-ux-prod/ \
+# Upload index.html without cache (so users always get the latest version)
+aws s3 cp dist/tmi-ux/browser/index.html s3://tmi-ux-prod/ \
   --cache-control "no-cache, no-store, must-revalidate"
 
-# Configure CloudFront distribution
+# Configure CloudFront distribution:
 # - Origin: S3 bucket
 # - Default root object: index.html
 # - Error pages: 403, 404 -> /index.html (for Angular routing)
@@ -253,13 +284,14 @@ npm install -g netlify-cli
 
 # Deploy
 pnpm run build:prod
-netlify deploy --prod --dir=dist/tmi-ux
+netlify deploy --prod --dir=dist/tmi-ux/browser
 ```
 
 Create `netlify.toml`:
+
 ```toml
 [build]
-  publish = "dist/tmi-ux"
+  publish = "dist/tmi-ux/browser"
   command = "pnpm run build:prod"
 
 [[redirects]]
@@ -290,6 +322,7 @@ vercel --prod
 ```
 
 Create `vercel.json`:
+
 ```json
 {
   "version": 2,
@@ -298,7 +331,7 @@ Create `vercel.json`:
       "src": "package.json",
       "use": "@vercel/static-build",
       "config": {
-        "distDir": "dist/tmi-ux"
+        "distDir": "dist/tmi-ux/browser"
       }
     }
   ],
@@ -313,74 +346,25 @@ Create `vercel.json`:
 
 ## Node.js Server
 
-For custom server configuration or when you need server-side features.
+TMI-UX includes a production-ready Express server (`server.js`) that serves the built Angular application and provides runtime configuration overrides.
 
 ### Production Server
 
-TMI-UX includes a production-ready Express server.
-
 ```bash
-# Build application
+# Build the application
 pnpm run build:prod
 
-# Start production server
-pnpm run start:prod
+# Start the production server (uses server.js via the package.json "start" script)
+pnpm start
 ```
 
-### Custom Configuration
+The included `server.js` is an ES module that:
 
-Create custom server script (`server.js`):
-
-```javascript
-const express = require('express');
-const path = require('path');
-const compression = require('compression');
-const helmet = require('helmet');
-
-const app = express();
-const PORT = process.env.PORT || 4200;
-const DIST_DIR = path.join(__dirname, 'dist/tmi-ux');
-
-// Security middleware
-app.use(helmet({
-  contentSecurityPolicy: {
-    directives: {
-      defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", "'unsafe-inline'"],
-      styleSrc: ["'self'", "'unsafe-inline'"],
-      imgSrc: ["'self'", "data:", "https:"],
-      connectSrc: ["'self'", "https://api.tmi.example.com"],
-      fontSrc: ["'self'"],
-      objectSrc: ["'none'"],
-      mediaSrc: ["'self'"],
-      frameSrc: ["'none'"]
-    }
-  }
-}));
-
-// Compression
-app.use(compression());
-
-// Static files with cache headers
-app.use(express.static(DIST_DIR, {
-  maxAge: '1y',
-  setHeaders: (res, filePath) => {
-    // Don't cache index.html
-    if (path.basename(filePath) === 'index.html') {
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    }
-  }
-}));
-
-// Angular routing
-app.get('*', (req, res) => {
-  res.sendFile(path.join(DIST_DIR, 'index.html'));
-});
-
-app.listen(PORT, () => {
-  console.log(`TMI-UX server running on port ${PORT}`);
-});
-```
+- Serves the built Angular app from `dist/tmi-ux/browser/`
+- Provides a `/config.json` endpoint for runtime configuration overrides through `TMI_*` environment variables (see [[Configuration-Reference]])
+- Applies rate limiting (1,000 requests per 15-minute window per IP)
+- Falls back to `index.html` for all unmatched routes (SPA routing)
+- Defaults to port 8080 (configurable through the `PORT` environment variable)
 
 ### Systemd Service
 
@@ -402,7 +386,7 @@ RestartSec=5
 
 # Environment
 Environment=NODE_ENV=production
-Environment=PORT=4200
+Environment=PORT=8080
 
 # Security
 NoNewPrivileges=true
@@ -412,7 +396,8 @@ PrivateTmp=true
 WantedBy=multi-user.target
 ```
 
-Start service:
+Start the service:
+
 ```bash
 sudo systemctl daemon-reload
 sudo systemctl enable tmi-ux
@@ -421,19 +406,29 @@ sudo systemctl start tmi-ux
 
 ## Docker Deployment
 
-Containerized deployment for consistency across environments.
+Use Docker for containerized deployment with consistent behavior across environments.
 
-### Dockerfile
+### Dockerfiles
 
-Create `Dockerfile`:
+The repository includes several Dockerfiles for different deployment targets:
+
+| File | Base Image | Target |
+|------|-----------|--------|
+| `Dockerfile` | `node:22-alpine` | Google Cloud Run / general container |
+| `Dockerfile.oci` | Oracle Linux 9 | Oracle Cloud Infrastructure |
+| `Dockerfile.chainguard` | Chainguard | Hardened container image |
+
+All Dockerfiles use a multi-stage build: the first stage builds the Angular app, and the second stage runs the Express `server.js` (not nginx). This means runtime configuration through `TMI_*` environment variables is supported in all container deployments.
+
+The default `Dockerfile` looks like this:
 
 ```dockerfile
 # Build stage
-FROM node:20-alpine AS builder
+FROM --platform=$BUILDPLATFORM node:22-alpine AS builder
 WORKDIR /app
 
 # Install pnpm
-RUN npm install -g pnpm
+RUN npm install -g pnpm@10.18.3
 
 # Copy package files
 COPY package.json pnpm-lock.yaml ./
@@ -441,67 +436,52 @@ RUN pnpm install --frozen-lockfile
 
 # Copy source and build
 COPY . .
-RUN pnpm run build:prod
+RUN pnpm run build:hosted-container
 
 # Production stage
-FROM nginx:alpine
-COPY --from=builder /app/dist/tmi-ux /usr/share/nginx/html
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+FROM node:22-alpine
+WORKDIR /app
 
-EXPOSE 80
-CMD ["nginx", "-g", "daemon off;"]
-```
+# Create minimal package.json for runtime dependencies only
+RUN echo '{"name":"tmi-ux-server","version":"1.0.0","type":"module","dependencies":{"express":"^5.1.0","express-rate-limit":"^8.1.0"}}' > package.json
+RUN npm install --omit=dev --production
 
-### Nginx Config for Docker
+# Copy built application and server
+COPY --from=builder /app/dist ./dist
+COPY server.js ./
 
-Create `nginx.conf`:
+EXPOSE 8080
+ENV PORT=8080
+ENV NODE_ENV=production
 
-```nginx
-server {
-    listen 80;
-    server_name _;
-    root /usr/share/nginx/html;
-    index index.html;
-
-    # Gzip compression
-    gzip on;
-    gzip_types text/plain text/css text/xml text/javascript
-               application/javascript application/json;
-
-    # Security headers
-    add_header X-Frame-Options "SAMEORIGIN" always;
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header X-XSS-Protection "1; mode=block" always;
-
-    # Static assets cache
-    location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot)$ {
-        expires 1y;
-        add_header Cache-Control "public, immutable";
-    }
-
-    # Angular routing
-    location / {
-        try_files $uri $uri/ /index.html;
-    }
-}
+CMD ["server.js"]
 ```
 
 ### Build and Run
 
 ```bash
-# Build image
+# Build the image
 docker build -t tmi-ux:latest .
 
-# Run container
+# Run the container
 docker run -d \
   --name tmi-ux \
-  -p 4200:80 \
+  -p 8080:8080 \
+  tmi-ux:latest
+
+# Run with runtime configuration overrides
+docker run -d \
+  --name tmi-ux \
+  -p 8080:8080 \
+  -e TMI_API_URL=https://api.tmi.example.com \
+  -e TMI_OPERATOR_NAME="My Organization" \
+  -e TMI_OPERATOR_CONTACT="support@example.com" \
   tmi-ux:latest
 ```
 
 ### Docker Compose
 
-Add to existing `docker-compose.yml`:
+Add TMI-UX to an existing `docker-compose.yml`:
 
 ```yaml
 services:
@@ -510,7 +490,10 @@ services:
       context: ../tmi-ux
       dockerfile: Dockerfile
     ports:
-      - "4200:80"
+      - "8080:8080"
+    environment:
+      - TMI_API_URL=http://tmi:8080
+      - TMI_OPERATOR_NAME=My Organization
     restart: unless-stopped
     depends_on:
       - tmi
@@ -518,20 +501,20 @@ services:
 
 ## Heroku Deployment
 
-Deploy TMI-UX to Heroku using the included Express server and pnpm buildpack.
+You can deploy TMI-UX to Heroku using the included Express server and pnpm buildpack.
 
-### Prerequisites
+### Heroku Prerequisites
 
 - [Heroku CLI](https://devcenter.heroku.com/articles/heroku-cli) installed and authenticated
 - Access to a Heroku app configured for TMI-UX
 
 ### How It Works
 
-Angular applications require environment variables to be baked into the build at compile time (they cannot use runtime environment variables). TMI-UX uses a hosted-container-specific environment file that contains all configuration:
+Angular applications require environment variables to be baked into the build at compile time (they cannot read runtime environment variables directly). TMI-UX uses a hosted-container-specific environment file that contains all configuration:
 
-1. **Environment File**: `src/environments/environment.hosted-container.ts` contains the Heroku configuration
-2. **Build Configuration**: Angular's `hosted-container` build configuration uses this environment file
-3. **Server Start**: Express server (`server.js`) serves the built Angular app
+1. **Environment file**: `src/environments/environment.hosted-container.ts` contains the Heroku configuration.
+2. **Build configuration**: Angular's `hosted-container` build configuration uses this environment file.
+3. **Server start**: The Express server (`server.js`) serves the built Angular app.
 
 ### Deploy to Heroku
 
@@ -539,12 +522,13 @@ Angular applications require environment variables to be baked into the build at
 git push heroku main
 ```
 
-This triggers:
-1. Heroku installs dependencies using pnpm (via buildpack)
-2. Runs `heroku-postbuild` which builds Angular with `--configuration=hosted-container`
-3. Starts the Express server via `npm start`
+This triggers the following steps:
 
-> **Note**: The `PORT` environment variable is automatically set by Heroku and should not be configured manually.
+1. Heroku installs dependencies using pnpm (through the buildpack).
+2. The `heroku-postbuild` script builds Angular with `--configuration=hosted-container`.
+3. Heroku starts the Express server through `npm start`.
+
+> **Note**: Heroku sets the `PORT` environment variable automatically. Do not configure it manually.
 
 ### Verify Deployment
 
@@ -562,12 +546,12 @@ heroku open --app tmi-ux
 
 ### Buildpacks
 
-The app uses two buildpacks (in order):
+The app uses two buildpacks, in this order:
 
-1. `heroku/nodejs` - Node.js support
-2. `https://github.com/unfold/heroku-buildpack-pnpm` - pnpm package manager
+1. `heroku/nodejs` -- Node.js support
+2. `https://github.com/unfold/heroku-buildpack-pnpm` -- pnpm package manager
 
-View configured buildpacks:
+View the configured buildpacks:
 
 ```bash
 heroku buildpacks --app tmi-ux
@@ -577,17 +561,16 @@ heroku buildpacks --app tmi-ux
 
 To change the Heroku environment configuration:
 
-1. Edit `src/environments/environment.hosted-container.ts` directly, or
-2. Edit values in `scripts/configure-heroku-env.sh` and run it to regenerate the file:
+1. Edit `src/environments/environment.hosted-container.ts` directly, or run the configuration script to regenerate the file:
    ```bash
    bash scripts/configure-heroku-env.sh
    ```
-3. Commit the changes:
+2. Commit the changes:
    ```bash
    git add src/environments/environment.hosted-container.ts
    git commit -m "Update Heroku configuration"
    ```
-4. Deploy:
+3. Deploy:
    ```bash
    git push heroku main
    ```
@@ -596,42 +579,44 @@ To change the Heroku environment configuration:
 
 | File | Purpose |
 |------|---------|
-| `scripts/configure-heroku-env.sh` | Script to generate environment.hosted-container.ts |
+| `scripts/configure-heroku-env.sh` | Script to generate `environment.hosted-container.ts` |
 | `src/environments/environment.hosted-container.ts` | Heroku environment config (committed to repo) |
-| `angular.json` | Contains `hosted-container` build configuration |
+| `angular.json` | Contains the `hosted-container` build configuration |
 | `Procfile` | Tells Heroku how to run the app (`web: npm start`) |
 | `package.json` | Contains `heroku-postbuild` and `build:hosted-container` scripts |
 | `server.js` | Express server that serves the Angular app |
 
-### Troubleshooting
+### Heroku Troubleshooting
 
 #### Build Failures
 
-Check build logs:
+Check the build logs:
 
 ```bash
 heroku logs --tail --app tmi-ux
 ```
 
-Common issues:
-- **Missing buildpack**: Ensure pnpm buildpack is added
-- **Build timeout**: Check for large dependencies
+Common causes:
 
-#### Server Won't Start
+- **Missing buildpack**: Ensure the pnpm buildpack is added.
+- **Build timeout**: Check for large dependencies that slow the build.
 
-The server uses `process.env.PORT` which Heroku sets automatically. If the server fails to start, check that:
+#### Server Fails to Start
+
+The server uses `process.env.PORT`, which Heroku sets automatically. If the server fails to start, verify:
+
 - `Procfile` contains: `web: npm start`
 - `server.js` uses: `const port = process.env.PORT || 8080`
 
 ### Architecture Note
 
-Unlike typical server apps that read environment variables at runtime, Angular applications require environment configuration at build time. The configuration values are compiled directly into the JavaScript bundle.
+Unlike typical server applications that read environment variables at runtime, Angular applications require environment configuration at build time. Configuration values are compiled directly into the JavaScript bundle.
 
-The `environment.hosted-container.ts` file is committed to the repository and contains the configuration for Heroku deployments. Since it only contains public API URLs and operator information (no secrets), it is safe to commit.
+The `environment.hosted-container.ts` file is committed to the repository and contains the configuration for Heroku deployments. Because it contains only public API URLs and operator information (no secrets), it is safe to commit.
 
 ## Development Server
 
-For local development and testing.
+Use the development server for local development and testing.
 
 ### Quick Start
 
@@ -639,7 +624,7 @@ For local development and testing.
 # Install dependencies
 pnpm install
 
-# Start development server
+# Start the development server (opens the browser automatically)
 pnpm run dev
 
 # Application available at http://localhost:4200
@@ -648,49 +633,25 @@ pnpm run dev
 ### Environment-Specific Development
 
 ```bash
-# Use specific environment file
-pnpm run dev:staging      # environment.staging.ts
+# Use a specific environment file
 pnpm run dev:test         # environment.test.ts
 pnpm run dev:prod         # environment.prod.ts
-pnpm run dev:local        # environment.local.ts
 ```
 
-### Custom Development Server
-
-```bash
-# Set custom port and interface
-export TMI_INTERFACE=0.0.0.0
-export TMI_PORT=8080
-pnpm run dev:custom
-```
-
-### Development with TLS
-
-```bash
-# Generate self-signed certificate
-openssl req -x509 -newkey rsa:4096 -keyout key.pem -out cert.pem -days 365 -nodes
-
-# Configure environment
-export TMI_SSL=true
-export TMI_SSL_KEY=./key.pem
-export TMI_SSL_CERT=./cert.pem
-pnpm run dev:custom
-
-# Access at https://localhost:4200
-```
+The `dev` command uses the `development` configuration by default, which loads `environment.dev.ts`. Additional build configurations (`staging`, `local`, `shannon`) are defined in `angular.json` and can be served with `ng serve --configuration=<name>`.
 
 ## Configuration
 
-### Environment Variables
+### Environment Settings
 
-Available environment settings:
+The following table lists the available environment settings. For the full configuration reference, including runtime overrides through `TMI_*` environment variables, see [[Configuration-Reference]].
 
 | Setting | Description | Default |
 |---------|-------------|---------|
 | `production` | Enable production mode | `false` |
 | `logLevel` | Logging verbosity | `'ERROR'` |
 | `apiUrl` | API server URL | `'http://localhost:8080'` |
-| `authTokenExpiryMinutes` | Token validity | `60` |
+| `authTokenExpiryMinutes` | Token validity in minutes | `60` |
 | `operatorName` | Service operator name | `'TMI Operator'` |
 | `operatorContact` | Contact information | `'contact@example.com'` |
 | `serverPort` | Server listening port | `4200` |
@@ -699,28 +660,28 @@ Available environment settings:
 | `tlsKeyPath` | TLS private key path | `undefined` |
 | `tlsCertPath` | TLS certificate path | `undefined` |
 
-### Creating Custom Environment
+### Creating a Custom Environment
 
-1. Copy example environment:
-```bash
-cp src/environments/environment.example.ts src/environments/environment.custom.ts
-```
+1. Copy the example environment:
+   ```bash
+   cp src/environments/environment.example.ts src/environments/environment.custom.ts
+   ```
 
-2. Edit configuration:
-```typescript
-export const environment = {
-  production: true,
-  apiUrl: 'https://api.tmi.example.com',
-  logLevel: 'ERROR',
-  // ... other settings
-};
-```
+2. Edit the configuration:
+   ```typescript
+   export const environment = {
+     production: true,
+     apiUrl: 'https://api.tmi.example.com',
+     logLevel: 'ERROR',
+     // ... other settings
+   };
+   ```
 
-3. Update `angular.json` (if needed) or use existing configurations.
+3. Update `angular.json` if needed, or use an existing configuration.
 
 ### API URL Configuration
 
-**Important**: Set `apiUrl` to point to your TMI API server:
+Set `apiUrl` to point to your TMI API server:
 
 ```typescript
 // Development (local API server)
@@ -733,35 +694,34 @@ apiUrl: 'https://api.tmi.example.com'
 apiUrl: 'https://tmi.example.com/api'
 ```
 
-## Testing Deployment
+## Testing the Deployment
 
 ### Smoke Tests
 
 ```bash
-# Check if app loads
+# Check if the app loads
 curl -I https://tmi.example.com
 
 # Check static assets
 curl -I https://tmi.example.com/main.js
 
-# Test Angular routing
+# Test Angular routing (should return index.html with 200 OK)
 curl https://tmi.example.com/threat-models
-# Should return index.html (200 OK)
 ```
 
 ### Integration Tests
 
 ```bash
-# Run e2e tests against deployed app
+# Run end-to-end tests against the deployed app
 pnpm run e2e --base-url=https://tmi.example.com
 ```
 
 ### Browser Console Checks
 
-1. Open DevTools Console
-2. Verify no errors on page load
-3. Check API URL in Network tab
-4. Verify WebSocket connections (if using collaboration features)
+1. Open DevTools Console.
+2. Verify that no errors appear on page load.
+3. Check the API URL in the Network tab.
+4. Verify WebSocket connections if you are using collaboration features.
 
 ## Performance Optimization
 
@@ -777,113 +737,127 @@ ls -lh dist/tmi-ux/*.js
 
 ### Lazy Loading
 
-Angular modules are already configured for lazy loading. Monitor chunk sizes:
+Angular modules are already configured for lazy loading. To monitor chunk sizes:
 
 ```bash
-# Analyze bundle
+# Analyze the bundle
 pnpm run build:prod --stats-json
 npx webpack-bundle-analyzer dist/tmi-ux/stats.json
 ```
 
 ### CDN Configuration
 
-- **Enable compression** (gzip/brotli)
-- **Set cache headers** (1 year for assets, no-cache for index.html)
+When deploying behind a CDN, follow these recommendations:
+
+- **Enable compression** (gzip or Brotli)
+- **Set cache headers**: 1 year for hashed assets, no-cache for `index.html`
 - **Enable HTTP/2**
-- **Configure custom 404 page** to serve index.html
+- **Configure a custom 404 page** to serve `index.html` (required for Angular routing)
 
 ## Troubleshooting
 
 ### Blank Page on Load
 
-**Check browser console** for errors:
-- API connection failed → Verify `apiUrl` in environment
-- 404 on assets → Check server routing configuration
-- CORS errors → Configure API server CORS headers
+Check the browser console for errors:
+
+- **API connection failed**: Verify `apiUrl` in your environment configuration.
+- **404 on assets**: Check your server routing configuration.
+- **CORS errors**: Configure CORS headers on your API server.
 
 ### OAuth Redirect Fails
 
-**Verify OAuth configuration**:
-1. Redirect URI matches exactly (no trailing slash issues)
-2. OAuth application has correct callback URL
-3. Client ID matches environment configuration
+Verify your OAuth configuration:
+
+1. Confirm the redirect URI matches exactly (watch for trailing slash mismatches).
+2. Confirm the OAuth application has the correct callback URL.
+3. Confirm the Client ID matches your environment configuration.
+
+For details, see [[Setting-Up-Authentication]].
 
 ### API Calls Fail
 
-**Check network tab**:
-```bash
-# Test API connectivity from browser
+Check the Network tab in your browser's developer tools:
+
+```javascript
+// Test API connectivity from the browser console
 fetch('https://api.tmi.example.com/version')
   .then(r => r.json())
   .then(console.log)
 ```
 
-**Common issues**:
-- CORS not configured on API server
-- API URL incorrect in environment
-- Network firewall blocking requests
+Common causes:
+
+- CORS is not configured on the API server.
+- The API URL is incorrect in your environment configuration.
+- A network firewall is blocking requests.
 
 ### Angular Routing Not Working
 
-**Server configuration issue**:
-- Nginx: Check `try_files $uri $uri/ /index.html`
-- Apache: Enable `mod_rewrite` and add `.htaccess`
-- S3/CloudFront: Configure error pages to serve index.html
+This is a server configuration issue. Verify that your server falls back to `index.html` for unknown routes:
+
+- **Nginx**: Check that `try_files $uri $uri/ /index.html` is present.
+- **Apache**: Enable `mod_rewrite` and add the `.htaccess` rules.
+- **S3/CloudFront**: Configure error pages to serve `index.html`.
 
 ## Security Considerations
 
-1. **Content Security Policy**: Configure CSP headers to restrict resource loading
-2. **HTTPS Only**: Never serve in production without TLS
-3. **Security Headers**: Enable X-Frame-Options, X-Content-Type-Options, etc.
-4. **Dependency Updates**: Regularly update npm packages
-5. **Environment Secrets**: Never commit API keys or secrets to git
-6. **Subresource Integrity**: Consider using SRI for CDN resources
+For a comprehensive treatment, see [[Security-Best-Practices]]. The following are the key security measures for web application deployments:
 
-## Updating Deployment
+1. **Content Security Policy**: Configure CSP headers to restrict resource loading.
+2. **HTTPS only**: Never serve the application in production without TLS.
+3. **Security headers**: Enable `X-Frame-Options`, `X-Content-Type-Options`, and related headers.
+4. **Dependency updates**: Regularly update npm packages.
+5. **Environment secrets**: Never commit API keys or secrets to version control.
+6. **Subresource Integrity**: Consider using SRI for CDN-hosted resources.
+
+## Updating a Deployment
 
 ### Rolling Update Process
 
-1. **Build new version**:
-```bash
-pnpm run build:prod
-```
+1. **Build the new version**:
+   ```bash
+   pnpm run build:prod
+   ```
 
-2. **Backup current deployment**:
-```bash
-sudo cp -r /var/www/tmi-ux /var/www/tmi-ux.backup
-```
+2. **Back up the current deployment**:
+   ```bash
+   sudo cp -r /var/www/tmi-ux /var/www/tmi-ux.backup
+   ```
 
-3. **Deploy new version**:
-```bash
-sudo cp -r dist/tmi-ux/* /var/www/tmi-ux/
-```
+3. **Deploy the new version**:
+   ```bash
+   sudo cp -r dist/tmi-ux/browser/* /var/www/tmi-ux/
+   ```
 
-4. **Clear CDN cache** (if using CDN)
-5. **Test deployment**
+4. **Clear your CDN cache** (if applicable).
+
+5. **Test the deployment**.
+
 6. **Roll back if needed**:
-```bash
-sudo rm -rf /var/www/tmi-ux
-sudo mv /var/www/tmi-ux.backup /var/www/tmi-ux
-```
+   ```bash
+   sudo rm -rf /var/www/tmi-ux
+   sudo mv /var/www/tmi-ux.backup /var/www/tmi-ux
+   ```
 
 ### Zero-Downtime Deployment
 
-Use blue-green deployment:
-1. Deploy to new directory (`/var/www/tmi-ux-v2`)
-2. Update nginx config to point to new directory
-3. Test new deployment
+Use a blue-green deployment strategy:
+
+1. Deploy to a new directory (for example, `/var/www/tmi-ux-v2`).
+2. Update the nginx configuration to point to the new directory.
+3. Test the new deployment.
 4. Reload nginx: `sudo systemctl reload nginx`
-5. Remove old deployment after verification
+5. Remove the old deployment after verification.
 
 ## Next Steps
 
-- [Setup Authentication](Setting-Up-Authentication) - Configure OAuth providers
-- [Component Integration](Component-Integration) - Connect web app to API server
-- [Post-Deployment](Post-Deployment) - Verify deployment and test features
+- [[Setting-Up-Authentication]] -- Configure OAuth providers
+- [[Component-Integration]] -- Connect the web app to the API server
+- [[Post-Deployment]] -- Verify the deployment and test features
 
 ## Related Pages
 
-- [Planning Your Deployment](Planning-Your-Deployment)
-- [Deploying TMI Server](Deploying-TMI-Server)
-- [Configuration Reference](Configuration-Reference)
-- [Security Best Practices](Security-Best-Practices)
+- [[Planning-Your-Deployment]]
+- [[Deploying-TMI-Server]]
+- [[Configuration-Reference]]
+- [[Security-Best-Practices]]

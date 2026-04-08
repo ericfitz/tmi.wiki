@@ -1,10 +1,10 @@
 # MCP Integration
 
-This page will document TMI's integration with the Model Context Protocol (MCP) when implemented.
+This page documents TMI's planned integration with the Model Context Protocol (MCP).
 
 ## Coming Soon
 
-The Model Context Protocol (MCP) integration is planned for a future release of TMI. This integration will enable AI assistants and LLM-powered tools to interact with TMI threat models through a standardized protocol. We will also consider whether TMI needs to support the ability to invoke MCP servers.
+MCP integration is planned for a future release of TMI. This integration will enable AI assistants and LLM-powered tools to interact with TMI threat models through a standardized protocol. Whether TMI should also support invoking external MCP servers is under consideration.
 
 ## Implementation Status
 
@@ -29,7 +29,7 @@ The Model Context Protocol is an open standard for connecting AI assistants to d
 
 Interested in MCP integration for TMI?
 
-1. **Share your use case**: Open a GitHub discussion describing how you would use MCP with TMI, or add your comments to the issues above 
+1. **Share your use case**: Open a GitHub discussion describing how you would use MCP with TMI, or add your comments to the issues above
 2. **Contribute**: Help design and implement the MCP integration
 3. **Stay informed**: Watch the TMI repository for updates
 
@@ -62,7 +62,7 @@ import requests
 import openai
 
 # Configuration
-TMI_API = 'https://api.tmi.dev'
+TMI_API = 'https://your-tmi-server'
 TMI_TOKEN = 'your-tmi-token'
 OPENAI_KEY = 'your-openai-key'
 
@@ -71,15 +71,14 @@ def analyze_threat_model_with_ai(threat_model_id):
 
     # Fetch threat model from TMI
     response = requests.get(
-        f'{TMI_API}/api/v1/threat-models/{threat_model_id}',
+        f'{TMI_API}/threat_models/{threat_model_id}',
         headers={'Authorization': f'Bearer {TMI_TOKEN}'}
     )
     threat_model = response.json()
 
-    # Fetch associated threats
+    # Fetch associated threats (nested under the threat model)
     response = requests.get(
-        f'{TMI_API}/api/v1/threats',
-        params={'threat_model_id': threat_model_id},
+        f'{TMI_API}/threat_models/{threat_model_id}/threats',
         headers={'Authorization': f'Bearer {TMI_TOKEN}'}
     )
     threats = response.json()
@@ -87,7 +86,7 @@ def analyze_threat_model_with_ai(threat_model_id):
     # Format for AI analysis
     context = f"""
     Threat Model: {threat_model['name']}
-    Description: {threat_model['description']}
+    Description: {threat_model.get('description', 'N/A')}
 
     Identified Threats:
     {format_threats(threats)}
@@ -114,7 +113,7 @@ def analyze_threat_model_with_ai(threat_model_id):
 def format_threats(threats):
     """Format threats for AI analysis"""
     return '\n'.join([
-        f"- {t['title']} (Severity: {t['severity']}, Category: {t['category']})"
+        f"- {t['name']} (Severity: {t.get('severity', 'N/A')})"
         for t in threats
     ])
 ```

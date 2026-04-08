@@ -21,7 +21,7 @@ TMI follows a comprehensive testing approach:
 1. **Unit Tests** - Fast tests with no external dependencies
 2. **Integration Tests** - Tests with real database and services
 3. **API Tests** - Complete API workflow testing with Postman/Newman
-4. **E2E Tests** - Full user journey testing with Cypress
+4. **E2E Tests** - Full user journey testing with Playwright
 
 ### Test Pyramid
 
@@ -400,8 +400,8 @@ make test-integration
 #### Test Configuration
 
 Integration tests use dedicated ports to avoid conflicts:
-- **PostgreSQL**: Port 5434 (vs 5432 for development)
-- **Redis**: Port 6381 (vs 6379 for development)
+- **PostgreSQL**: Port 5433 (vs 5432 for development)
+- **Redis**: Port 6380 (vs 6379 for development)
 - **Server**: Port 8080
 
 #### Writing Integration Tests
@@ -640,19 +640,28 @@ TMI uses Postman collections and Newman for comprehensive API testing.
 make test-api
 
 # Or run manually
-cd postman
+cd test/postman
 ./run-tests.sh
 ```
 
 ### Test Collections
 
-Located in `/postman` directory:
+Located in `test/postman/` directory:
 - `comprehensive-test-collection.json` - Main test suite
 - `unauthorized-tests-collection.json` - 401 error testing
 - `threat-crud-tests-collection.json` - Threat CRUD operations
 - `metadata-tests-collection.json` - Metadata operations
+- `complete-metadata-tests-collection.json` - Full metadata operations
 - `permission-matrix-tests-collection.json` - Authorization testing
 - `bulk-operations-tests-collection.json` - Batch operations
+- `collaboration-tests-collection.json` - WebSocket collaboration
+- `advanced-error-scenarios-collection.json` - 409, 422 edge cases
+- `oauth-complete-flow-collection.json` - OAuth flow testing
+- `saml-tests-collection.json` - SAML testing
+- `webhooks-tests-collection.json` - Webhook operations
+- `addons-tests-collection.json` - Addon operations
+- `survey-tests-collection.json` - Survey operations
+- `ownership-transfer-tests-collection.json` - Ownership transfer
 
 ### Test Coverage
 
@@ -736,7 +745,7 @@ pm.test("Threat model created", function () {
 
 ## End-to-End Testing
 
-TMI-UX uses Cypress for E2E testing.
+TMI-UX uses Playwright for E2E testing.
 
 ### Running E2E Tests
 
@@ -744,67 +753,83 @@ TMI-UX uses Cypress for E2E testing.
 # Run all E2E tests
 pnpm run test:e2e
 
-# Open Cypress GUI
-pnpm run test:e2e:open
+# Run in headed mode (visible browser)
+pnpm run test:e2e:headed
 
-# Run specific spec
-pnpm run test:e2e -- --spec="cypress/e2e/login.cy.ts"
+# Run with Playwright UI
+pnpm run test:e2e:ui
+
+# Run in debug mode
+pnpm run test:e2e:debug
+
+# Run specific browser
+pnpm run test:e2e:chromium
+pnpm run test:e2e:firefox
+pnpm run test:e2e:webkit
 ```
+
+### Playwright Configuration
+
+E2E tests are configured in `playwright.config.ts` and test files live under `e2e/`. The configuration runs tests against three browser projects (Chromium, Firefox, WebKit) and starts a local dev server automatically.
 
 ### Writing E2E Tests
 
-**Test File Naming**: `*.cy.ts`
+**Test File Naming**: `*.spec.ts` (in `e2e/tests/`)
 
 **Example Login Test**:
 ```typescript
-// cypress/e2e/login.cy.ts
-describe('Login Flow', () => {
-  beforeEach(() => {
-    cy.visit('/');
+// e2e/tests/login.spec.ts
+import { test, expect } from '@playwright/test';
+
+test.describe('Login Flow', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/');
   });
 
-  it('should display login page', () => {
-    cy.contains('Sign In').should('be.visible');
+  test('should display login page', async ({ page }) => {
+    await expect(page.getByText('Sign In')).toBeVisible();
   });
 
-  it('should login with test provider', () => {
-    cy.contains('Test Login').click();
-    cy.url().should('include', '/dashboard');
-    cy.contains('Threat Models').should('be.visible');
+  test('should login with test provider', async ({ page }) => {
+    await page.getByText('Test Login').click();
+    await expect(page).toHaveURL(/.*dashboard/);
+    await expect(page.getByText('Threat Models')).toBeVisible();
   });
 });
 ```
 
 **Example Diagram Test**:
 ```typescript
-// cypress/e2e/diagram.cy.ts
-describe('Diagram Editor', () => {
-  beforeEach(() => {
-    cy.login(); // Custom command
-    cy.visit('/threat-models/123/diagrams/456');
+// e2e/tests/diagram.spec.ts
+import { test, expect } from '@playwright/test';
+
+test.describe('Diagram Editor', () => {
+  test.beforeEach(async ({ page }) => {
+    // Login and navigate to diagram
+    await page.goto('/threat-models/123/diagrams/456');
   });
 
-  it('should add process to diagram', () => {
+  test('should add process to diagram', async ({ page }) => {
     // Open shape palette
-    cy.get('[data-cy=shape-palette]').click();
+    await page.getByTestId('shape-palette').click();
 
     // Select process shape
-    cy.get('[data-cy=shape-process]').click();
+    await page.getByTestId('shape-process').click();
 
     // Click on canvas to add
-    cy.get('[data-cy=diagram-canvas]').click(200, 200);
+    await page.getByTestId('diagram-canvas').click({ position: { x: 200, y: 200 } });
 
     // Verify process added
-    cy.get('[data-shape=process]').should('exist');
+    await expect(page.locator('[data-shape=process]')).toBeVisible();
   });
 
-  it('should edit process label', () => {
-    cy.get('[data-shape=process]').first().dblclick();
-    cy.get('[data-cy=label-input]').clear().type('Authentication Service');
-    cy.get('[data-cy=label-save]').click();
+  test('should edit process label', async ({ page }) => {
+    await page.locator('[data-shape=process]').first().dblclick();
+    await page.getByTestId('label-input').fill('Authentication Service');
+    await page.getByTestId('label-save').click();
 
-    cy.get('[data-shape=process]').first()
-      .should('contain', 'Authentication Service');
+    await expect(page.locator('[data-shape=process]').first())
+      .toContainText('Authentication Service');
   });
 });
 ```
@@ -815,7 +840,7 @@ describe('Diagram Editor', () => {
 
 This section defines a comprehensive browser-based integration test plan for the DFD (Data Flow Diagram) component. The plan prioritizes catching selection styling persistence issues while providing complete coverage of all DFD features.
 
-**Note:** This is a planned test suite. Existing DFD integration tests use Vitest and are located in `src/app/pages/dfd/integration/`. Those tests are currently skipped pending conversion to browser-based E2E tests due to Angular CDK JIT compilation issues in the Vitest environment.
+**Note:** This is a planned test suite. Existing DFD integration tests use Vitest and are located in `src/app/pages/dfd/integration/`. Those tests are currently skipped pending conversion to browser-based Playwright E2E tests due to Angular CDK JIT compilation issues in the Vitest environment.
 
 #### Testing Philosophy
 
@@ -836,30 +861,30 @@ The DFD component requires browser-first integration testing because:
 #### Proposed Test Structure
 
 \`\`\`
-cypress/e2e/dfd/
+e2e/tests/dfd/
 ├── critical/
-│   ├── selection-styling-persistence.cy.ts    # Priority 1 bug
-│   ├── visual-effects-consistency.cy.ts       # Visual state management
-│   └── history-system-integrity.cy.ts         # History filtering
+│   ├── selection-styling-persistence.spec.ts    # Priority 1 bug
+│   ├── visual-effects-consistency.spec.ts       # Visual state management
+│   └── history-system-integrity.spec.ts         # History filtering
 ├── core-features/
-│   ├── node-creation-workflows.cy.ts          # Node creation and styling
-│   ├── edge-creation-connections.cy.ts        # Edge creation and validation
-│   ├── drag-drop-operations.cy.ts             # Movement and positioning
-│   └── port-management.cy.ts                  # Port visibility and connections
+│   ├── node-creation-workflows.spec.ts          # Node creation and styling
+│   ├── edge-creation-connections.spec.ts        # Edge creation and validation
+│   ├── drag-drop-operations.spec.ts             # Movement and positioning
+│   └── port-management.spec.ts                  # Port visibility and connections
 ├── user-workflows/
-│   ├── complete-diagram-creation.cy.ts        # End-to-end workflows
-│   ├── context-menu-operations.cy.ts          # Right-click operations
-│   ├── keyboard-interactions.cy.ts            # Keyboard shortcuts
-│   └── multi-user-collaboration.cy.ts         # Real-time collaboration
+│   ├── complete-diagram-creation.spec.ts        # End-to-end workflows
+│   ├── context-menu-operations.spec.ts          # Right-click operations
+│   ├── keyboard-interactions.spec.ts            # Keyboard shortcuts
+│   └── multi-user-collaboration.spec.ts         # Real-time collaboration
 ├── advanced-features/
-│   ├── z-order-embedding.cy.ts                # Layer management
-│   ├── export-functionality.cy.ts             # Export to various formats
-│   ├── label-editing.cy.ts                    # In-place text editing
-│   └── performance-testing.cy.ts              # Large diagram performance
+│   ├── z-order-embedding.spec.ts                # Layer management
+│   ├── export-functionality.spec.ts             # Export to various formats
+│   ├── label-editing.spec.ts                    # In-place text editing
+│   └── performance-testing.spec.ts              # Large diagram performance
 └── browser-specific/
-    ├── responsive-behavior.cy.ts              # Window resize, zoom, pan
-    ├── cross-browser-compatibility.cy.ts      # Browser-specific behaviors
-    └── accessibility-testing.cy.ts            # Keyboard navigation, a11y
+    ├── responsive-behavior.spec.ts              # Window resize, zoom, pan
+    ├── cross-browser-compatibility.spec.ts      # Browser-specific behaviors
+    └── accessibility-testing.spec.ts            # Keyboard navigation, a11y
 \`\`\`
 
 #### Critical Test: Selection Styling Persistence
@@ -867,32 +892,37 @@ cypress/e2e/dfd/
 The highest priority test verifies that deleted and restored cells have clean state:
 
 \`\`\`typescript
-describe('Selection Styling Persistence Bug', () => {
-  it('should restore deleted nodes without selection styling', () => {
+import { test, expect } from '@playwright/test';
+import { DfdPage } from '../../helpers/dfd-page';
+
+test.describe('Selection Styling Persistence Bug', () => {
+  test('should restore deleted nodes without selection styling', async ({ page }) => {
+    const dfd = new DfdPage(page);
+
     // Create node
-    cy.dfdCreateNode('actor', { x: 100, y: 100 });
-    cy.dfdGetNode('actor').should('be.visible');
+    await dfd.createNode('actor', { x: 100, y: 100 });
+    await expect(dfd.getNode('actor')).toBeVisible();
 
     // Select node and verify selection styling
-    cy.dfdSelectNode('actor');
-    cy.dfdVerifySelectionStyling('actor', true);
-    cy.dfdVerifyTools('actor', ['button-remove', 'boundary']);
+    await dfd.selectNode('actor');
+    await dfd.verifySelectionStyling('actor', true);
+    await dfd.verifyTools('actor', ['button-remove', 'boundary']);
 
     // Delete selected node
-    cy.dfdDeleteSelected();
-    cy.dfdGetNodes().should('have.length', 0);
+    await dfd.deleteSelected();
+    await expect(dfd.getNodes()).toHaveCount(0);
 
     // Undo deletion - CRITICAL VERIFICATION
-    cy.dfdUndo();
-    cy.dfdGetNodes().should('have.length', 1);
+    await dfd.undo();
+    await expect(dfd.getNodes()).toHaveCount(1);
 
     // VERIFY: No selection styling artifacts
-    cy.dfdVerifySelectionStyling('actor', false);
-    cy.dfdVerifyTools('actor', []);
-    cy.dfdVerifyCleanState('actor');
+    await dfd.verifySelectionStyling('actor', false);
+    await dfd.verifyTools('actor', []);
+    await dfd.verifyCleanState('actor');
 
     // VERIFY: Graph selection is empty
-    cy.dfdGetSelectedCells().should('have.length', 0);
+    await expect(dfd.getSelectedCells()).toHaveCount(0);
   });
 });
 \`\`\`
@@ -913,7 +943,7 @@ Tests should use centralized styling constants from \`src/app/pages/dfd/constant
 
 | Phase | Week | Focus |
 |-------|------|-------|
-| 1 | Week 1 | Selection styling persistence tests, visual effects state management, basic Cypress infrastructure |
+| 1 | Week 1 | Selection styling persistence tests, visual effects state management, basic Playwright infrastructure |
 | 2 | Week 2 | Node/edge creation workflows, history system integration, port management and connections |
 | 3 | Week 3 | Complete user workflows, performance testing, browser-specific behaviors |
 | 4 | Week 4 | Multi-user collaboration, export functionality, cross-browser compatibility |
@@ -985,10 +1015,13 @@ CATS automatically generates, runs, and reports tests with minimum configuration
 make cats-fuzz
 
 # Fuzz with specific user
-make cats-fuzz-user USER=alice
+make cats-fuzz FUZZ_USER=alice
 
 # Fuzz specific endpoint
-make cats-fuzz-path ENDPOINT=/addons
+make cats-fuzz ENDPOINT=/addons
+
+# Fuzz specific server
+make cats-fuzz FUZZ_SERVER=http://localhost:8080
 
 # Analyze results
 make analyze-cats-results
@@ -1486,15 +1519,15 @@ High priority areas for coverage:
 
 #### Prerequisites
 
-- Go 1.25 or later
+- Go 1.26 or later
 - Docker (for integration tests with PostgreSQL and Redis)
 - `gocovmerge` tool (automatically installed if missing)
 
 #### Test Database Configuration
 
-Coverage integration tests use dedicated ports (see `config/coverage-report.yml`):
-- **PostgreSQL**: localhost:5434 (container: tmi-coverage-postgres)
-- **Redis**: localhost:6381 (container: tmi-coverage-redis)
+Coverage integration tests use the same test infrastructure as integration tests:
+- **PostgreSQL**: localhost:5433 (container: tmi-postgresql-test)
+- **Redis**: localhost:6380 (container: tmi-redis-test)
 
 These ports avoid conflicts with development databases (5432, 6379).
 
@@ -1515,8 +1548,8 @@ docker info
 make clean-everything
 
 # Or manually clean up
-docker stop tmi-coverage-postgres tmi-coverage-redis 2>/dev/null
-docker rm tmi-coverage-postgres tmi-coverage-redis 2>/dev/null
+docker stop tmi-postgresql-test tmi-redis-test 2>/dev/null
+docker rm tmi-postgresql-test tmi-redis-test 2>/dev/null
 ```
 
 **Coverage Tool Missing:**
@@ -1564,11 +1597,14 @@ export default defineConfig({
   test: {
     coverage: {
       provider: 'v8',
-      reporter: ['text', 'html', 'lcov'],
+      reporter: ['text', 'html'],
       exclude: [
         'node_modules/',
-        'src/**/*.spec.ts',
-        'src/environments/'
+        'src/test-setup.ts',
+        '**/*.d.ts',
+        '**/*.spec.ts',
+        '**/environments/**',
+        'unused/**'
       ]
     }
   }
@@ -1623,38 +1659,73 @@ export default defineConfig({
 
 ### GitHub Actions
 
-Tests run automatically on:
-- Pull requests
-- Pushes to main branch
-- Scheduled nightly builds
+The TMI server has two CI workflows:
 
-**Workflow** (`.github/workflows/test.yml`):
+1. **Security & Quality** (`.github/workflows/security.yml`) - Runs on pushes and PRs to main:
+   - **Lint & Static Analysis** - golangci-lint with gosec
+   - **Build Verification** - Ensures the server compiles
+   - **Unit Tests** - Runs `go test -v -race -short ./...`
+   - **OpenAPI Validation** - JSON syntax check and vacuum linting with OWASP rules
+   - **Dependency Review** - Checks for high-severity vulnerabilities on PRs
+
+2. **CodeQL** (`.github/workflows/codeql.yml`) - Deep semantic code analysis:
+   - Runs on pushes and PRs to main
+   - Scheduled weekly (Sunday at midnight UTC)
+   - Analyzes Go code for security vulnerabilities
+
+**Security & Quality Workflow** (`.github/workflows/security.yml`):
 ```yaml
-name: Tests
+name: "Security & Quality"
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
 
 jobs:
-  unit-tests:
+  lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
-      - uses: actions/setup-go@v2
-      - run: make test-unit
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@v9
 
-  integration-tests:
+  build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
-      - uses: actions/setup-go@v2
-      - run: make test-integration
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: go build -o bin/tmiserver ./cmd/server
 
-  api-tests:
+  test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
-      - run: npm install -g newman
-      - run: make test-api
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: go test -v -race -short ./...
+
+  openapi-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: jq empty api-schema/tmi-openapi.json
+      - run: vacuum lint -r vacuum-ruleset.yaml api-schema/tmi-openapi.json
+
+  dependency-review:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
 ```
 
 ## Troubleshooting Tests
@@ -1667,12 +1738,12 @@ make clean-everything
 make test-integration
 
 # Check container logs
-docker logs tmi-integration-postgres
-docker logs tmi-integration-redis
+docker logs tmi-postgresql-test
+docker logs tmi-redis-test
 
 # Verify ports are free
-lsof -ti :5434  # PostgreSQL
-lsof -ti :6381  # Redis
+lsof -ti :5433  # PostgreSQL
+lsof -ti :6380  # Redis
 ```
 
 ### API Tests Fail
@@ -1685,29 +1756,28 @@ curl http://localhost:8080/
 curl -H "Authorization: Bearer TOKEN" http://localhost:8080/threat_models
 
 # Run specific collection
-newman run postman/comprehensive-test-collection.json
+newman run test/postman/comprehensive-test-collection.json
 ```
 
 ### E2E Tests Fail
 
 ```bash
-# Clear Cypress cache
-pnpm run test:e2e:clean
-
 # Run in headed mode to see what's happening
+pnpm run test:e2e:headed
+
+# Run with debug mode
+pnpm run test:e2e:debug
+
+# Run with Playwright UI for interactive debugging
+pnpm run test:e2e:ui
+```
 
 ## TMI-UX Testing Utilities
 
 <!-- Migrated from: docs/testing/UNIT_TEST_CHECKLIST.md on 2026-01-25 -->
-
-TMI-UX provides standardized testing utilities in the \`src/testing/\` directory to make testing easier, more consistent, and more maintainable.
-
-### Unit Test Implementation Checklist
-
-
-## TMI-UX Testing Utilities
-
 <!-- Migrated from: docs/testing/UNIT_TEST_PROGRESS.md on 2026-01-25 -->
+
+TMI-UX provides standardized testing utilities in the `src/testing/` directory to make testing easier, more consistent, and more maintainable.
 
 TMI-UX uses Vitest with promise-based async patterns (no `done()` callbacks). This section documents established patterns and utilities for service unit testing.
 
@@ -1809,6 +1879,6 @@ Shared mock factories in `src/app/pages/dfd/application/services/test-helpers/mo
 
 ## Next Steps
 
-- [Contributing](Contributing.md) - Learn contribution workflow
-- [Getting Started](Getting-Started-with-Development.md) - Set up dev environment
-- [API Integration](API-Integration.md) - Learn API patterns
+- [[Contributing]] -- Learn the contribution workflow
+- [[Getting-Started-with-Development]] -- Set up your development environment
+- [[API-Integration]] -- Learn API patterns

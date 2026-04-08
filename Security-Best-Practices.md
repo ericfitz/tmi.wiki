@@ -8,16 +8,25 @@ This page consolidates security guidance for deploying and operating TMI securel
 
 TMI integrates with OAuth providers for secure authentication:
 
-- **Supported Providers**: GitHub, Google, Microsoft (Azure AD), SAML, custom providers
-- **Token Type**: JWT tokens with configurable expiration
-- **Flow**: OAuth 2.0 authorization code flow
+- **Supported Providers**: GitHub, Google, Microsoft (Azure AD), SAML, and any generic OAuth 2.0 / OIDC provider
+- **Token Type**: JWT tokens with configurable expiration and signing method (HS256, RS256, ES256)
+- **Flow**: OAuth 2.0 authorization code flow with PKCE (S256) support
 
 **Key Settings**:
-- Change `JWT_SECRET` from default in production
-- Set appropriate JWT expiration time (default: 24 hours)
-- Use HTTPS for all OAuth callback URLs
+- Change `TMI_JWT_SECRET` from default in production (default is `"your-secret-key"`)
+- Set appropriate JWT expiration time via `TMI_JWT_EXPIRATION_SECONDS` (default: 3600 seconds / 1 hour)
+- Use HTTPS for all OAuth callback URLs (`TMI_OAUTH_CALLBACK_URL`)
 
 See [[Setting-Up-Authentication]] for configuration details.
+
+### Session Management
+
+TMI uses HttpOnly cookies for browser-based session management, providing XSS protection by preventing JavaScript access to tokens:
+
+- **Access token cookie** (`tmi_access_token`): `HttpOnly`, `SameSite=Lax`, `Path=/`
+- **Refresh token cookie** (`tmi_refresh_token`): `HttpOnly`, `SameSite=Strict`, `Path=/oauth2`
+- **Bearer token fallback**: API clients can also authenticate via `Authorization: Bearer <token>` header
+- **Cookie configuration**: `TMI_COOKIE_ENABLED` (default: true), `TMI_COOKIE_DOMAIN`, `TMI_COOKIE_SECURE` (auto-derived from TLS)
 
 ### Role-Based Access Control
 
@@ -33,7 +42,7 @@ TMI implements three permission levels per object:
 3. Use the "everyone" pseudo-group to grant access to all authenticated users
 4. Regular users cannot change authorization or ownership (only owner can)
 
-For detailed rules, see the [Architecture and Design](Architecture-and-Design) wiki page (RBAC section).
+For detailed rules, see the [[Architecture-and-Design]] wiki page (RBAC section).
 
 ### Pseudo-Groups
 
@@ -60,7 +69,6 @@ TMI includes automated container vulnerability scanning using Grype (Anchore):
 
 - **Scans** container images for CVEs
 - **Reports** vulnerabilities by severity level (SARIF and table formats)
-- **Enforces** security thresholds in build process
 - **Generates** SBOMs using Syft (companion tool)
 
 **Quick Start**:
@@ -84,27 +92,25 @@ make build-container-tmi     # TMI server only
 make report-containers
 ```
 
-### Security Thresholds
+### Vulnerability Scanning
 
-Default vulnerability limits (configurable):
-- Critical CVEs: 0 allowed (build fails)
-- High CVEs: 3 allowed (warning)
-- Medium CVEs: 10 allowed (informational)
+Container images are scanned for vulnerabilities using Grype. Scan results are reported in SARIF and table formats. Review scan output after each build to identify and remediate vulnerabilities.
 
 ### Chainguard Base Images
 
 TMI uses [Chainguard](https://chainguard.dev/) images for enhanced container security:
 
 - **Builder**: `cgr.dev/chainguard/go:latest` - Secure Go build environment
-- **Runtime**: `cgr.dev/chainguard/static:latest` - Minimal static runtime (~57MB)
+- **Runtime**: `cgr.dev/chainguard/static:latest` - Minimal static runtime
 - **PostgreSQL**: `cgr.dev/chainguard/postgres:latest` - Secure database
+- **Redis**: `cgr.dev/chainguard/redis:latest` - Secure cache/session store
 
 ### Container Hardening
 
 - Chainguard base images with minimal CVEs and daily updates
 - Static binaries built with `CGO_ENABLED=0`
-- All containers run as `nonroot:nonroot` by default
-- No shell, package manager, or unnecessary tools in runtime
+- TMI server container runs as `nonroot:nonroot`; Redis container runs as `redis`; PostgreSQL uses the Chainguard entrypoint default
+- No shell, package manager, or unnecessary tools in runtime (Chainguard `static` base)
 - Security labels and logging enabled
 - Resource limits implemented
 
@@ -117,11 +123,14 @@ See [Container Security Guide](https://github.com/ericfitz/tmi/blob/master/docs/
 Enable TLS to encrypt all traffic:
 
 ```bash
-TLS_ENABLED=true
-TLS_CERT_FILE=/path/to/cert.pem
-TLS_KEY_FILE=/path/to/key.pem
-TLS_HTTP_REDIRECT=true  # Redirect HTTP to HTTPS
+TMI_SERVER_TLS_ENABLED=true
+TMI_SERVER_TLS_CERT_FILE=/path/to/cert.pem
+TMI_SERVER_TLS_KEY_FILE=/path/to/key.pem
+TMI_SERVER_TLS_SUBJECT_NAME=your-domain.com
+TMI_SERVER_HTTP_TO_HTTPS_REDIRECT=true  # Redirect HTTP to HTTPS
 ```
+
+The server enforces TLS 1.2 as the minimum version when TLS is enabled.
 
 ### WebSocket Security
 
@@ -157,9 +166,10 @@ TLS_HTTP_REDIRECT=true  # Redirect HTTP to HTTPS
 
 ### JWT Secret
 
-- **Critical**: Change `JWT_SECRET` from default "secret"
-- **Length**: Use strong, randomly generated secrets (256+ bits)
-- **Storage**: Store in secure secrets vault (HashiCorp Vault, AWS Secrets Manager, etc.)
+- **Critical**: Change `TMI_JWT_SECRET` from the default `"your-secret-key"` (validation rejects the default)
+- **Signing methods**: HS256 (shared secret), RS256 (RSA keys), or ES256 (ECDSA keys) via `TMI_JWT_SIGNING_METHOD`
+- **Length**: For HS256, use strong, randomly generated secrets (256+ bits)
+- **Storage**: Store in secure secrets vault. TMI supports AWS Secrets Manager (`TMI_SECRETS_PROVIDER=aws`) and OCI Vault (`TMI_SECRETS_PROVIDER=oci`) natively.
 - **Rotation**: Rotate periodically and implement key versioning
 
 ### OAuth Credentials
@@ -180,22 +190,31 @@ TLS_HTTP_REDIRECT=true  # Redirect HTTP to HTTPS
 
 ### Audit Logging
 
+TMI uses structured JSON logging via Go's `slog` package. All log entries include request context for traceability.
+
 - Log all authentication attempts (successes and failures)
 - Log authorization changes and ownership transfers
 - Log data access by role and user
 - Implement centralized log collection
 
+Log output is configured via:
+- `logging.level` in config YAML (or `TMI_LOG_LEVEL` env var): `debug`, `info`, `warn`, `error`
+- `logging.log_dir`: directory for log files (default: `logs`)
+- `logging.also_log_to_console`: dual output to stdout and files
+
 ### Security Monitoring
 
+Since TMI uses structured JSON logging, use `jq` or a log aggregation tool to query security events:
+
 ```bash
-# Monitor security logs
-tail -f logs/security.log
+# Monitor security logs in real time
+tail -f logs/tmi.log | jq 'select(.msg | test("auth|login|token"))'
 
 # Check for failed authentication attempts
-grep "auth_failed" logs/security.log
+cat logs/tmi.log | jq 'select(.msg | test("Failed|failed|error")) | select(.msg | test("auth|token|login"))'
 
 # Monitor authorization changes
-grep "authorization_changed" logs/audit.log
+cat logs/tmi.log | jq 'select(.msg | test("authorization|ownership|transfer"))'
 ```
 
 ### Alerting
@@ -211,10 +230,11 @@ Implement alerts for:
 
 ### Pre-deployment Checklist
 
-- [ ] Change JWT_SECRET from default
-- [ ] Enable TLS/HTTPS
+- [ ] Change `TMI_JWT_SECRET` from default (or configure RS256/ES256 keys)
+- [ ] Enable TLS/HTTPS (`TMI_SERVER_TLS_ENABLED=true`)
 - [ ] Configure OAuth providers with HTTPS callback URLs
-- [ ] Set appropriate JWT expiration time
+- [ ] Set appropriate JWT expiration time (`TMI_JWT_EXPIRATION_SECONDS`)
+- [ ] Configure CORS allowed origins (`TMI_CORS_ALLOWED_ORIGINS`)
 - [ ] Run security scan on all container images
 - [ ] Implement database access controls
 - [ ] Set up backup and recovery procedures
@@ -224,11 +244,14 @@ Implement alerts for:
 ### Production Configuration
 
 ```bash
-ENV=production
-TLS_ENABLED=true
-LOG_LEVEL=info
-JWT_SECRET=<strong-random-secret>
-OAUTH_CALLBACK_URL=https://your-domain.com/oauth2/callback
+TMI_BUILD_MODE=production
+TMI_SERVER_TLS_ENABLED=true
+TMI_SERVER_TLS_CERT_FILE=/path/to/cert.pem
+TMI_SERVER_TLS_KEY_FILE=/path/to/key.pem
+TMI_JWT_SECRET=<strong-random-secret>
+TMI_OAUTH_CALLBACK_URL=https://your-domain.com/oauth2/callback
+TMI_CORS_ALLOWED_ORIGINS=https://your-frontend-domain.com
+TMI_COOKIE_SECURE=true
 ```
 
 ### Kubernetes Deployment
@@ -245,7 +268,7 @@ OAUTH_CALLBACK_URL=https://your-domain.com/oauth2/callback
 If you discover a security vulnerability:
 
 1. **Do not** publicly disclose the vulnerability
-2. Email details to security@tmi.dev
+2. Report vulnerabilities by [creating an issue](https://github.com/ericfitz/tmi/issues) in the repository
 3. Include proof of concept if possible
 4. Allow 90 days for patching before public disclosure
 
@@ -264,7 +287,24 @@ TMI-UX implements a multi-layered security approach for HTTP headers:
 2. **Additional Headers**: Configured at the deployment level (proxy/load balancer)
 3. **Adaptive HSTS**: Enabled only when TLS is available
 
-### Dynamic Content Security Policy
+### Backend Security Headers
+
+The TMI backend API server automatically sets the following security headers on all responses via middleware:
+
+| Header | Value | Notes |
+|--------|-------|-------|
+| `X-Content-Type-Options` | `nosniff` | Always set |
+| `X-Frame-Options` | `DENY` | Always set |
+| `X-XSS-Protection` | `0` | Disabled per modern guidance |
+| `Content-Security-Policy` | `default-src 'self'; ...` | Dev/production variants |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` | Always set |
+| `Cache-Control` | `no-store, no-cache, must-revalidate` | Prevents caching of API responses |
+| `Permissions-Policy` | `geolocation=(), microphone=(), camera=()` | Always set |
+| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` | Only when TLS is enabled |
+
+CORS is handled via middleware with configurable allowed origins (`TMI_CORS_ALLOWED_ORIGINS`). In development mode (`logging.is_dev=true`), any origin is reflected. In production, only explicitly configured origins are allowed. Credentials are supported (`Access-Control-Allow-Credentials: true`).
+
+### Dynamic Content Security Policy (Frontend)
 
 The Angular application dynamically generates and injects a CSP meta tag that:
 
@@ -281,10 +321,10 @@ The Angular application dynamically generates and injects a CSP meta tag that:
 - `sandbox` directive is **ignored** in meta tags
 - These directives **must be set via HTTP headers** at the server/proxy level
 
-**Example CSP Generated**:
+**Example CSP Generated (frontend meta tag)**:
 ```
 default-src 'self';
-script-src 'self' 'unsafe-inline' 'unsafe-eval';
+script-src 'self';
 style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com;
 font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com data:;
 img-src 'self' data: https: blob:;
@@ -294,12 +334,15 @@ form-action 'self';
 object-src 'none';
 media-src 'self';
 worker-src 'self' blob:;
-manifest-src 'self'
+manifest-src 'self';
+upgrade-insecure-requests
 ```
 
-### Required Deployment Headers
+**Note**: The backend API server also sets its own CSP via HTTP headers with a more permissive `script-src 'self' 'unsafe-inline' 'unsafe-eval'` policy. The frontend and backend CSPs serve different purposes and apply to different responses.
 
-These headers **must** be configured at the server/proxy level:
+### Required Deployment Headers (Frontend Proxy)
+
+When deploying the TMI-UX frontend behind a reverse proxy (nginx, etc.), these headers **must** be configured at the proxy level. The TMI backend API already sets these headers automatically via middleware.
 
 | Header | Value | Purpose |
 |--------|-------|---------|
@@ -332,8 +375,16 @@ server {
         try_files $uri $uri/ /index.html;
     }
 
-    # WebSocket support
-    location /ws {
+    # WebSocket support for diagram collaboration
+    location ~ /threat_models/.*/diagrams/.*/ws$ {
+        proxy_pass http://backend:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
+
+    # WebSocket support for notifications
+    location /ws/notifications {
         proxy_pass http://backend:8080;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;

@@ -1,58 +1,69 @@
 # Deploying TMI Server
 
-This guide covers all methods for deploying the TMI API server in production and development environments.
+This guide covers all supported methods for deploying the TMI API server, from managed platforms to bare-metal installations.
 
 ## Overview
 
 The TMI server is a Go-based HTTP server that provides:
 - RESTful API with OpenAPI 3.0 specification
 - WebSocket support for real-time collaborative editing
-- OAuth authentication with JWT tokens
+- OAuth and SAML authentication with JWT tokens
 - Role-based access control
-- PostgreSQL and Redis integration
+- Multi-database support via DATABASE_URL (PostgreSQL, MySQL, SQLServer, SQLite, Oracle)
+- Redis integration for caching and session management
 
-## Quick Start
+## Deployment Methods
 
-Choose your deployment method:
-- [Heroku Deployment](#heroku-deployment) - Fastest, managed platform
-- [Docker Compose](#docker-compose-deployment) - Containerized, portable
-- [Traditional Server](#traditional-server-deployment) - Full control, VPS/bare metal
-- [Kubernetes](#kubernetes-deployment) - Cloud-native, scalable
+| Method | Best For | Section |
+|--------|----------|---------|
+| **Heroku** | Fastest path to production, managed infrastructure | [Heroku Deployment](#heroku-deployment) |
+| **Docker Compose** | Containerized, portable, small production or development | [Docker Compose](#docker-compose-deployment) |
+| **Traditional Server** | Full control on VPS or bare metal | [Traditional Server](#traditional-server-deployment) |
+| **Kubernetes** | Cloud-native, horizontally scalable | [Kubernetes](#kubernetes-deployment) |
 
 ## Building the Server
 
 ### Prerequisites
-- Go 1.25.6 or later (verified in go.mod)
+- Go 1.26.1 or later (verified in go.mod)
 - Git
 - Make
 
 ### Development Build
 
 ```bash
-# Clone repository
+# Clone the repository
 git clone https://github.com/ericfitz/tmi.git
 cd tmi
 
-# Build server
+# Build the server
 make build-server
 
-# Binary location: ./bin/tmiserver
+# The binary is written to ./bin/tmiserver
 ```
 
 ### Production Build
 
+The production build injects version metadata from the `.version` file and the git commit hash via linker flags. Use the Makefile target for correct versioning:
+
 ```bash
-# Build with optimizations
-go build -ldflags="-w -s" -o tmiserver cmd/server/main.go
+# Build with version metadata (recommended)
+make build-server
+
+# Manual build with optimizations (no version metadata)
+CGO_ENABLED=0 go build -ldflags="-w -s" -trimpath -o tmiserver ./cmd/server
 
 # Cross-compile for different platforms
-GOOS=linux GOARCH=amd64 go build -ldflags="-w -s" -o tmiserver-linux-amd64 cmd/server/main.go
-GOOS=windows GOARCH=amd64 go build -ldflags="-w -s" -o tmiserver-windows-amd64.exe cmd/server/main.go
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-w -s" -trimpath -o tmiserver-linux-amd64 ./cmd/server
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-w -s" -trimpath -o tmiserver-windows-amd64.exe ./cmd/server
 ```
+
+**Note:** The build target is `./cmd/server` (a package path), not `cmd/server/main.go`. Setting `CGO_ENABLED=0` produces a static binary but excludes Oracle database support.
 
 ### Docker Build
 
-TMI uses [Chainguard](https://chainguard.dev/) container images for enhanced security with minimal attack surface.
+TMI uses [Chainguard](https://chainguard.dev/) container images for enhanced security with a minimal attack surface.
+
+The `Dockerfile.server` in the repository uses a multi-stage build with version injection from the `.version` file:
 
 ```dockerfile
 # Dockerfile.server (Chainguard-based secure build)
@@ -62,13 +73,25 @@ WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download && go mod verify
 COPY . .
-# Static binary build (excludes Oracle support which requires CGO)
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o tmiserver ./cmd/server
+# Static binary build with version metadata from .version file
+# (Excludes Oracle support which requires CGO)
+RUN MAJOR=$(cat .version | grep '"major"' | grep -o '[0-9]*') && \
+    MINOR=$(cat .version | grep '"minor"' | grep -o '[0-9]*') && \
+    PATCH=$(cat .version | grep '"patch"' | grep -o '[0-9]*') && \
+    PRERELEASE=$(cat .version | grep '"prerelease"' | sed 's/.*: *"\(.*\)".*/\1/') && \
+    CGO_ENABLED=0 GOOS=linux go build \
+    -ldflags "-s -w -X github.com/ericfitz/tmi/api.VersionMajor=${MAJOR} \
+              -X github.com/ericfitz/tmi/api.VersionMinor=${MINOR} \
+              -X github.com/ericfitz/tmi/api.VersionPatch=${PATCH} \
+              -X github.com/ericfitz/tmi/api.VersionPreRelease=${PRERELEASE} \
+              -X github.com/ericfitz/tmi/api.GitCommit=$(git rev-parse --short HEAD 2>/dev/null || echo 'development') \
+              -X github.com/ericfitz/tmi/api.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    -trimpath -buildmode=exe -o tmiserver ./cmd/server
 
-# Runtime stage: Chainguard static image (~57MB total)
+# Runtime stage: Chainguard static image (minimal attack surface)
 FROM cgr.dev/chainguard/static:latest
 COPY --from=builder /app/tmiserver /tmiserver
-COPY --from=builder /app/auth/migrations /auth/migrations
+# No migration files needed -- schema is managed by GORM AutoMigrate at startup
 USER nonroot:nonroot
 EXPOSE 8080
 ENTRYPOINT ["/tmiserver"]
@@ -85,13 +108,13 @@ make build-containers
 
 # Run locally
 docker run -p 8080:8080 \
-  -e POSTGRES_HOST=host.docker.internal \
-  -e REDIS_HOST=host.docker.internal \
-  -e JWT_SECRET=your-secret \
+  -e TMI_DATABASE_URL="postgres://tmi_user:password@host.docker.internal:5432/tmi?sslmode=disable" \
+  -e TMI_REDIS_HOST=host.docker.internal \
+  -e TMI_JWT_SECRET=your-secret \
   tmi/tmi-server:latest
 ```
 
-**Note**: Container builds use `CGO_ENABLED=0` for static binaries, which excludes Oracle database support. Container builds support PostgreSQL, MySQL, SQLServer, and SQLite. For Oracle support, build locally with `go build -tags oracle`.
+**Note:** Container builds use `CGO_ENABLED=0` for static binaries, which excludes Oracle database support. Supported databases are PostgreSQL, MySQL, SQL Server, and SQLite. For Oracle support, use the dedicated Oracle container target (`make build-container-oracle`).
 
 ## Heroku Deployment
 
@@ -135,46 +158,58 @@ The script automatically:
 If you prefer manual setup:
 
 ```bash
-# Get database credentials
+# Get database credentials (returns a postgres:// URL)
 heroku pg:credentials:url DATABASE --app my-tmi-server
 
 # Set environment variables
+# TMI uses DATABASE_URL format (12-factor app pattern)
 heroku config:set \
-  POSTGRES_HOST=<host> \
-  POSTGRES_PORT=5432 \
-  POSTGRES_USER=<user> \
-  POSTGRES_PASSWORD=<password> \
-  POSTGRES_DATABASE=<database> \
-  POSTGRES_SSL_MODE=require \
-  JWT_SECRET=$(openssl rand -base64 32) \
+  TMI_DATABASE_URL="postgres://<user>:<password>@<host>:5432/<database>?sslmode=require" \
+  TMI_JWT_SECRET=$(openssl rand -base64 32) \
+  TMI_REDIS_HOST=<redis-host> \
+  TMI_OAUTH_CALLBACK_URL="https://my-tmi-server.herokuapp.com/oauth2/callback" \
   --app my-tmi-server
 
 # Configure OAuth (example with Google)
+# OAuth providers use the OAUTH_PROVIDERS_ prefix (not TMI_ prefixed)
 heroku config:set \
+  OAUTH_PROVIDERS_GOOGLE_ENABLED=true \
   OAUTH_PROVIDERS_GOOGLE_CLIENT_ID=your-client-id \
   OAUTH_PROVIDERS_GOOGLE_CLIENT_SECRET=your-client-secret \
+  OAUTH_PROVIDERS_GOOGLE_NAME=Google \
+  OAUTH_PROVIDERS_GOOGLE_AUTHORIZATION_URL="https://accounts.google.com/o/oauth2/auth" \
+  OAUTH_PROVIDERS_GOOGLE_TOKEN_URL="https://oauth2.googleapis.com/token" \
+  OAUTH_PROVIDERS_GOOGLE_USERINFO_URL="https://www.googleapis.com/oauth2/v3/userinfo" \
+  OAUTH_PROVIDERS_GOOGLE_SCOPES="openid,profile,email" \
   --app my-tmi-server
 ```
 
-### WebSocket Configuration for Heroku
+**Note:** OAuth providers are dynamically discovered from environment variables matching the pattern `OAUTH_PROVIDERS_<PROVIDER>_ENABLED=true`. The provider name is derived from the environment variable prefix (e.g., `OAUTH_PROVIDERS_GOOGLE_*` creates a provider with key `google`).
 
-**Critical**: Heroku requires specific configuration for WebSocket support:
+### WebSocket and CORS Configuration for Heroku
 
-1. **Port Binding**: The `Procfile` binds to Heroku's dynamically assigned port:
+**Critical:** Heroku requires specific configuration for WebSocket support.
+
+1. **Port Binding** -- The `Procfile` binds to Heroku's dynamically assigned port:
 ```
 web: SERVER_PORT=$PORT bin/server
 ```
+The server reads `PORT` from the environment when `TMI_SERVER_PORT` is not set (Heroku compatibility).
 
-2. **CORS Origins**: Configure allowed WebSocket origins:
+2. **CORS Origins** -- Configure allowed origins for both REST API and WebSocket connections:
 ```bash
+# Primary CORS configuration (controls API and general cross-origin access)
+heroku config:set TMI_CORS_ALLOWED_ORIGINS="https://your-frontend.com,https://www.your-frontend.com" --app my-tmi-server
+
+# WebSocket-specific allowed origins (checked during WebSocket upgrade)
 heroku config:set WEBSOCKET_ALLOWED_ORIGINS="https://your-frontend.com,https://www.your-frontend.com" --app my-tmi-server
 ```
 
-3. **Session Affinity** (optional, for multi-dyno):
+3. **Session Affinity** (optional, for multi-dyno deployments):
 ```bash
 heroku features:enable http-session-affinity --app my-tmi-server
 ```
-Note: Session affinity uses HTTP cookies to route reconnection attempts to the same dyno.
+Session affinity uses HTTP cookies to route reconnection attempts to the same dyno.
 
 ### Scaling on Heroku
 
@@ -205,21 +240,23 @@ heroku redis:info --app my-tmi-server
 ### Heroku Build Details
 
 TMI uses the following files for Heroku deployment:
-- **Procfile**: `web: SERVER_PORT=$PORT bin/server`
-- **app.json**: Defines addons (PostgreSQL essential-0, Redis mini), environment variables, and `GO_INSTALL_PACKAGE_SPEC`
 
-Database migrations run automatically on startup via GORM AutoMigrate.
+- **Procfile** -- `web: SERVER_PORT=$PORT bin/server`. Heroku's Go buildpack names the binary `server` from the last path component of `GO_INSTALL_PACKAGE_SPEC`.
+- **app.json** -- Defines addons (PostgreSQL essential-0, Redis mini), environment variables, `GO_INSTALL_PACKAGE_SPEC` (`github.com/ericfitz/tmi/cmd/server`), and `GOVERSION`.
+
+Database migrations run automatically on startup via GORM AutoMigrate. No manual migration step is needed.
 
 ### Heroku Troubleshooting
 
-**Application Error (H10)**: Server failed to bind to $PORT
+**Application Error (H10)** -- Server failed to bind to `$PORT`:
 ```bash
 # Verify Procfile uses SERVER_PORT=$PORT
 cat Procfile
 ```
 
-**WebSocket CORS Error**: Add frontend origin to allowed origins
+**WebSocket CORS Error** -- Add your frontend origin to the allowed origins:
 ```bash
+heroku config:set TMI_CORS_ALLOWED_ORIGINS="https://your-frontend.com" --app my-tmi-server
 heroku config:set WEBSOCKET_ALLOWED_ORIGINS="https://your-frontend.com" --app my-tmi-server
 ```
 
@@ -229,7 +266,7 @@ For detailed Heroku deployment documentation including cost estimation, security
 
 ## Docker Compose Deployment
 
-Best for development and small production deployments.
+Docker Compose is best suited for development and small production deployments.
 
 ### Docker Compose Configuration
 
@@ -244,24 +281,28 @@ services:
     ports:
       - "8080:8080"
     environment:
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - POSTGRES_USER=tmi_user
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
-      - POSTGRES_DATABASE=tmi
-      - POSTGRES_SSL_MODE=disable
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - JWT_SECRET=${JWT_SECRET}
-      - OAUTH_CALLBACK_URL=https://tmi.example.com/oauth2/callback
+      - TMI_DATABASE_URL=postgres://tmi_user:${POSTGRES_PASSWORD}@postgres:5432/tmi?sslmode=disable
+      - TMI_REDIS_HOST=redis
+      - TMI_REDIS_PORT=6379
+      - TMI_REDIS_PASSWORD=${REDIS_PASSWORD}
+      - TMI_JWT_SECRET=${JWT_SECRET}
+      - TMI_OAUTH_CALLBACK_URL=https://tmi.example.com/oauth2/callback
+      - TMI_CORS_ALLOWED_ORIGINS=https://tmi.example.com
+      - TMI_LOG_LEVEL=info
+      - TMI_LOG_IS_DEV=false
+      # OAuth providers use non-TMI-prefixed env vars with dynamic discovery
+      - OAUTH_PROVIDERS_GOOGLE_ENABLED=true
       - OAUTH_PROVIDERS_GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
       - OAUTH_PROVIDERS_GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
+      - OAUTH_PROVIDERS_GOOGLE_NAME=Google
+      - OAUTH_PROVIDERS_GOOGLE_AUTHORIZATION_URL=https://accounts.google.com/o/oauth2/auth
+      - OAUTH_PROVIDERS_GOOGLE_TOKEN_URL=https://oauth2.googleapis.com/token
+      - OAUTH_PROVIDERS_GOOGLE_USERINFO_URL=https://www.googleapis.com/oauth2/v3/userinfo
+      - OAUTH_PROVIDERS_GOOGLE_SCOPES=openid,profile,email
     depends_on:
       - postgres
       - redis
     restart: unless-stopped
-    volumes:
-      - ./logs:/var/log/tmi
 
   postgres:
     image: postgres:15
@@ -299,6 +340,8 @@ GOOGLE_CLIENT_ID=your-google-oauth-client-id
 GOOGLE_CLIENT_SECRET=your-google-oauth-client-secret
 ```
 
+**Important:** The `.env` file variables above are used for Docker Compose variable substitution (the `${...}` references in the compose file). The TMI server itself reads `TMI_`-prefixed environment variables, which are set explicitly in the compose file's `environment` section.
+
 ### Deployment Commands
 
 ```bash
@@ -318,7 +361,7 @@ docker-compose up -d
 
 ## Traditional Server Deployment
 
-For VPS, bare metal, or existing infrastructure.
+Use this method when deploying to a VPS, bare-metal server, or existing infrastructure where you manage the operating system directly.
 
 ### System Setup
 
@@ -357,15 +400,16 @@ sudo yum install redis
 ### Deploy TMI Server
 
 ```bash
-# Copy binary and files
+# Copy binary and config
 sudo cp tmiserver /opt/tmi/
 sudo cp config-production.yml /etc/tmi/
-sudo cp -r auth/migrations /opt/tmi/
 
 # Set permissions
 sudo chown -R tmi:tmi /opt/tmi
 sudo chmod +x /opt/tmi/tmiserver
 ```
+
+**Note:** No migration files need to be copied. TMI uses GORM AutoMigrate to manage the database schema automatically at startup.
 
 ### Systemd Service
 
@@ -385,9 +429,14 @@ ExecStart=/opt/tmi/tmiserver --config=/etc/tmi/config-production.yml
 Restart=always
 RestartSec=5
 
-# Environment variables
-Environment=JWT_SECRET=your-secure-jwt-secret
-Environment=POSTGRES_PASSWORD=your-db-password
+# Environment variables (use TMI_ prefix)
+Environment=TMI_DATABASE_URL=postgres://tmi_user:your-db-password@localhost:5432/tmi?sslmode=disable
+Environment=TMI_JWT_SECRET=your-secure-jwt-secret
+Environment=TMI_REDIS_HOST=localhost
+Environment=TMI_OAUTH_CALLBACK_URL=https://api.tmi.example.com/oauth2/callback
+Environment=TMI_CORS_ALLOWED_ORIGINS=https://tmi.example.com
+# OAuth providers (use OAUTH_PROVIDERS_ prefix, not TMI_)
+Environment=OAUTH_PROVIDERS_GOOGLE_ENABLED=true
 Environment=OAUTH_PROVIDERS_GOOGLE_CLIENT_ID=your-google-client-id
 Environment=OAUTH_PROVIDERS_GOOGLE_CLIENT_SECRET=your-google-secret
 
@@ -462,7 +511,7 @@ server {
 }
 ```
 
-Enable and restart:
+Enable the site and restart Nginx:
 
 ```bash
 sudo ln -s /etc/nginx/sites-available/tmi /etc/nginx/sites-enabled/
@@ -472,7 +521,7 @@ sudo systemctl restart nginx
 
 ## Kubernetes Deployment
 
-For large-scale, cloud-native deployments.
+Use Kubernetes for large-scale, cloud-native deployments that require horizontal scaling and automated orchestration.
 
 ### Namespace
 
@@ -494,14 +543,12 @@ metadata:
   name: tmi-config
   namespace: tmi
 data:
-  POSTGRES_HOST: "postgres"
-  POSTGRES_PORT: "5432"
-  POSTGRES_DATABASE: "tmi"
-  POSTGRES_SSL_MODE: "require"
-  REDIS_HOST: "redis"
-  REDIS_PORT: "6379"
-  OAUTH_CALLBACK_URL: "https://tmi.example.com/oauth2/callback"
-  LOGGING_LEVEL: "info"
+  TMI_REDIS_HOST: "redis"
+  TMI_REDIS_PORT: "6379"
+  TMI_OAUTH_CALLBACK_URL: "https://tmi.example.com/oauth2/callback"
+  TMI_CORS_ALLOWED_ORIGINS: "https://tmi.example.com"
+  TMI_LOG_LEVEL: "info"
+  TMI_LOG_IS_DEV: "false"
 ```
 
 ### Secrets
@@ -515,12 +562,15 @@ metadata:
   namespace: tmi
 type: Opaque
 data:
-  JWT_SECRET: <base64-encoded-jwt-secret>
-  POSTGRES_PASSWORD: <base64-encoded-db-password>
-  REDIS_PASSWORD: <base64-encoded-redis-password>
+  TMI_DATABASE_URL: <base64-encoded-database-url>
+  TMI_JWT_SECRET: <base64-encoded-jwt-secret>
+  TMI_REDIS_PASSWORD: <base64-encoded-redis-password>
+  OAUTH_PROVIDERS_GOOGLE_ENABLED: <base64-encoded: dHJ1ZQ==>
   OAUTH_PROVIDERS_GOOGLE_CLIENT_ID: <base64-encoded-client-id>
   OAUTH_PROVIDERS_GOOGLE_CLIENT_SECRET: <base64-encoded-client-secret>
 ```
+
+**Note:** The `TMI_DATABASE_URL` value should be a full connection string, e.g., `postgres://user:pass@postgres:5432/tmi?sslmode=require`.
 
 ### Deployment
 
@@ -553,13 +603,13 @@ spec:
                 name: tmi-secrets
           livenessProbe:
             httpGet:
-              path: /version
+              path: /
               port: 8080
             initialDelaySeconds: 30
             periodSeconds: 10
           readinessProbe:
             httpGet:
-              path: /version
+              path: /
               port: 8080
             initialDelaySeconds: 5
             periodSeconds: 5
@@ -645,38 +695,78 @@ kubectl scale deployment/tmi-server --replicas=5 -n tmi
 
 ### Environment Variables
 
-All configuration can be set via environment variables:
+All configuration can be set via `TMI_`-prefixed environment variables. OAuth provider configuration uses a separate dynamic discovery pattern (see below).
+
+#### Core Configuration
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `SERVER_PORT` | No | 8080 | HTTP server port |
-| `SERVER_INTERFACE` | No | 0.0.0.0 | Interface to bind |
-| `SERVER_TLS_ENABLED` | No | false | Enable HTTPS |
-| `SERVER_TLS_CERT_FILE` | No | - | TLS certificate path |
-| `SERVER_TLS_KEY_FILE` | No | - | TLS key path |
-| `POSTGRES_HOST` | Yes | - | PostgreSQL host |
-| `POSTGRES_PORT` | No | 5432 | PostgreSQL port |
-| `POSTGRES_USER` | Yes | - | Database user |
-| `POSTGRES_PASSWORD` | Yes | - | Database password |
-| `POSTGRES_DATABASE` | Yes | tmi | Database name |
-| `POSTGRES_SSL_MODE` | No | disable | SSL mode |
-| `REDIS_HOST` | Yes | - | Redis host |
-| `REDIS_PORT` | No | 6379 | Redis port |
-| `REDIS_PASSWORD` | No | - | Redis password |
-| `REDIS_DB` | No | 0 | Redis database |
-| `JWT_SECRET` | Yes | - | JWT signing secret |
-| `JWT_EXPIRATION_SECONDS` | No | 3600 | JWT expiration |
-| `OAUTH_CALLBACK_URL` | Yes | - | OAuth callback URL |
-| `OAUTH_PROVIDERS_GOOGLE_CLIENT_ID` | No | - | Google OAuth client ID |
-| `OAUTH_PROVIDERS_GOOGLE_CLIENT_SECRET` | No | - | Google OAuth secret |
-| `OAUTH_PROVIDERS_GITHUB_CLIENT_ID` | No | - | GitHub OAuth client ID |
-| `OAUTH_PROVIDERS_GITHUB_CLIENT_SECRET` | No | - | GitHub OAuth secret |
-| `WEBSOCKET_ALLOWED_ORIGINS` | No | - | Allowed WebSocket origins |
-| `LOGGING_LEVEL` | No | info | Log level |
+| `TMI_SERVER_PORT` | No | 8080 | HTTP server port (also reads `PORT` for Heroku compat) |
+| `TMI_SERVER_INTERFACE` | No | 0.0.0.0 | Interface to bind |
+| `TMI_SERVER_BASE_URL` | No | (auto) | Public base URL for callbacks |
+| `TMI_SERVER_TLS_ENABLED` | No | false | Enable HTTPS |
+| `TMI_SERVER_TLS_CERT_FILE` | No | - | TLS certificate path |
+| `TMI_SERVER_TLS_KEY_FILE` | No | - | TLS key path |
+| `TMI_DATABASE_URL` | Yes | - | Database connection URL (e.g., `postgres://user:pass@host:5432/db?sslmode=require`) |
+| `TMI_REDIS_URL` | No | - | Redis connection URL (takes precedence over individual fields) |
+| `TMI_REDIS_HOST` | Yes* | localhost | Redis host (*required if `TMI_REDIS_URL` not set) |
+| `TMI_REDIS_PORT` | No | 6379 | Redis port |
+| `TMI_REDIS_PASSWORD` | No | - | Redis password |
+| `TMI_REDIS_DB` | No | 0 | Redis database number |
+| `TMI_JWT_SECRET` | Yes | - | JWT signing secret |
+| `TMI_JWT_EXPIRATION_SECONDS` | No | 3600 | JWT token expiration (seconds) |
+| `TMI_JWT_SIGNING_METHOD` | No | HS256 | JWT signing method |
+| `TMI_OAUTH_CALLBACK_URL` | Yes | - | OAuth callback URL |
+| `TMI_CORS_ALLOWED_ORIGINS` | No | - | Comma-separated allowed CORS origins |
+| `TMI_LOG_LEVEL` | No | info | Log level (debug, info, warn, error) |
+| `TMI_LOG_IS_DEV` | No | true | Development mode logging |
+| `TMI_LOG_DIR` | No | logs | Directory for log files |
+| `TMI_OPERATOR_NAME` | No | - | Operator/maintainer name |
+| `TMI_OPERATOR_CONTACT` | No | - | Operator contact info |
+| `TMI_SECRETS_PROVIDER` | No | env | Secret provider (env, aws, oci) |
+| `WEBSOCKET_ALLOWED_ORIGINS` | No | - | WebSocket-specific allowed origins |
+
+#### Connection Pool Settings
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `TMI_DB_MAX_OPEN_CONNS` | No | 10 | Maximum open database connections |
+| `TMI_DB_MAX_IDLE_CONNS` | No | 2 | Maximum idle connections |
+| `TMI_DB_CONN_MAX_LIFETIME` | No | 240 | Max connection lifetime (seconds) |
+| `TMI_DB_CONN_MAX_IDLE_TIME` | No | 30 | Max idle time (seconds) |
+
+#### OAuth Provider Configuration (Dynamic Discovery)
+
+OAuth providers are configured via environment variables with the pattern `OAUTH_PROVIDERS_<PROVIDER>_*`. The server dynamically discovers providers by scanning for `OAUTH_PROVIDERS_<PROVIDER>_ENABLED=true`.
+
+| Variable Pattern | Description |
+|-----------------|-------------|
+| `OAUTH_PROVIDERS_<PROVIDER>_ENABLED` | Set to `true` to enable the provider |
+| `OAUTH_PROVIDERS_<PROVIDER>_CLIENT_ID` | OAuth client ID |
+| `OAUTH_PROVIDERS_<PROVIDER>_CLIENT_SECRET` | OAuth client secret |
+| `OAUTH_PROVIDERS_<PROVIDER>_NAME` | Display name |
+| `OAUTH_PROVIDERS_<PROVIDER>_AUTHORIZATION_URL` | OAuth authorization endpoint |
+| `OAUTH_PROVIDERS_<PROVIDER>_TOKEN_URL` | OAuth token endpoint |
+| `OAUTH_PROVIDERS_<PROVIDER>_USERINFO_URL` | User info endpoint |
+| `OAUTH_PROVIDERS_<PROVIDER>_SCOPES` | Comma-separated scopes |
+| `OAUTH_PROVIDERS_<PROVIDER>_ICON` | Icon identifier |
+
+Where `<PROVIDER>` is an uppercase identifier like `GOOGLE`, `GITHUB`, or `MICROSOFT`.
+
+#### Administrator Configuration (Environment Variables)
+
+For Heroku or single-administrator deployments:
+
+| Variable | Description |
+|----------|-------------|
+| `TMI_ADMIN_PROVIDER` | OAuth/SAML provider ID (e.g., `google`) |
+| `TMI_ADMIN_PROVIDER_ID` | Provider's unique user ID |
+| `TMI_ADMIN_EMAIL` | Admin email (optional) |
+| `TMI_ADMIN_SUBJECT_TYPE` | `user` or `group` (default: `user`) |
 
 ### Configuration File
 
-Alternatively, use a YAML configuration file:
+You can also use a YAML configuration file instead of (or alongside) environment variables. The configuration structure uses a `database.url` field containing a connection string URL rather than individual host/port/user/password fields:
 
 ```yaml
 # config-production.yml
@@ -684,127 +774,184 @@ server:
   port: "8080"
   interface: "0.0.0.0"
   tls_enabled: true
-  tls_cert_file: "/etc/tls/server.crt"
-  tls_key_file: "/etc/tls/server.key"
+  tls_cert_file: "/etc/tmi/certs/server.crt"
+  tls_key_file: "/etc/tmi/certs/server.key"
+  tls_subject_name: "tmi.yourdomain.com"
+  http_to_https_redirect: true
 
 database:
-  postgres:
-    host: "postgres.example.com"
-    port: "5432"
-    user: "tmi_user"
-    password: "${POSTGRES_PASSWORD}"
-    database: "tmi"
-    sslmode: "require"
+  url: ""  # Set via TMI_DATABASE_URL environment variable; never store passwords in config files
+  connection_pool:
+    max_open_conns: 25
+    max_idle_conns: 25
+    conn_max_lifetime: 300
+    conn_max_idle_time: 300
   redis:
     host: "redis.example.com"
     port: "6379"
-    password: "${REDIS_PASSWORD}"
+    password: ""  # Set via TMI_REDIS_PASSWORD
     db: 0
 
 auth:
   jwt:
-    secret: "${JWT_SECRET}"
+    secret: ""  # Set via TMI_JWT_SECRET
     expiration_seconds: 3600
+    signing_method: "HS256"
   oauth:
     callback_url: "https://tmi.example.com/oauth2/callback"
     providers:
       google:
+        id: "google"
+        name: "Google"
         enabled: true
-        client_id: "${OAUTH_PROVIDERS_GOOGLE_CLIENT_ID}"
-        client_secret: "${OAUTH_PROVIDERS_GOOGLE_CLIENT_SECRET}"
+        icon: "fa-brands fa-google"
+        client_id: ""  # Set via env var
+        client_secret: ""  # Set via env var
+        authorization_url: "https://accounts.google.com/o/oauth2/auth"
+        token_url: "https://oauth2.googleapis.com/token"
+        userinfo:
+          - url: "https://www.googleapis.com/oauth2/v3/userinfo"
+            claims: {}
+        issuer: "https://accounts.google.com"
+        scopes:
+          - openid
+          - profile
+          - email
+
+websocket:
+  inactivity_timeout_seconds: 600
 
 logging:
-  level: "info"
+  level: "warn"
   is_dev: false
   log_dir: "/var/log/tmi"
+  max_age_days: 30
+  max_size_mb: 500
+
+operator:
+  name: "TMI Production Instance"
+  contact: "admin@yourdomain.com"
 ```
 
-Run with config file:
+A full example configuration is available at `config-example.yml` in the repository root.
+
+To start the server with a config file:
+
 ```bash
 ./tmiserver --config=/etc/tmi/config-production.yml
 ```
 
+You can also generate a configuration template:
+```bash
+./tmiserver --generate-config
+```
+
 ## Health Checks
 
-TMI provides health check endpoints:
+TMI provides health check endpoints that do not require authentication:
 
 ```bash
-# API version
-curl http://localhost:8080/version
+# Root endpoint (returns API info with health status)
+curl http://localhost:8080/
 
-# OAuth providers
+# API server info (alias for root endpoint)
+curl http://localhost:8080/api/server-info
+
+# OAuth providers listing
 curl http://localhost:8080/oauth2/providers
 ```
 
-Expected responses:
+Expected response from `/` (root endpoint):
 ```json
-// /version
 {
-  "version": "1.0.0",
-  "build": "2025-11-12",
-  "go_version": "1.24"
-}
-
-// /oauth2/providers
-{
-  "providers": [
-    {"id": "google", "name": "Google", "icon": "google"},
-    {"id": "github", "name": "GitHub", "icon": "github"}
-  ]
+  "status": {
+    "code": "OK",
+    "time": "2025-12-01T12:00:00Z"
+  },
+  "service": {
+    "build": "1.4.0-rc.0+abc1234",
+    "name": "TMI"
+  },
+  "api": {
+    "specification": "https://github.com/ericfitz/tmi/blob/main/api-schema/tmi-openapi.json",
+    "version": "1.4.0"
+  }
 }
 ```
+
+The `status.code` field reflects database and Redis health: `OK`, `DEGRADED`, or `UNKNOWN`. When degraded, a `health` object is included with component-level details.
+
+**Note:** There is no `/version` endpoint. The root endpoint (`/`) serves as the health check and provides version information. When accessed from a browser (`Accept: text/html`), it returns an HTML page; API clients receive JSON.
 
 ## Troubleshooting
 
 ### Server Won't Start
 
-**Check configuration**:
-```bash
-# Test config loading
-./tmiserver --config=config-production.yml --validate
+**Check the configuration and logs:**
 
-# Check logs
+```bash
+# Start the server with a config file to see errors in the console
+./tmiserver --config=config-production.yml
+
+# Check logs if running under systemd
 journalctl -u tmi -n 50
 ```
 
-**Common issues**:
-- Missing JWT_SECRET
-- Database connection failed
+**Common issues:**
+- Missing `TMI_JWT_SECRET`
+- Missing or invalid `TMI_DATABASE_URL`
+- Redis not reachable (`TMI_REDIS_HOST`)
 - Invalid OAuth credentials
 
 ### WebSocket Connections Fail
 
-**Check CORS configuration**:
+**Check CORS configuration:**
 ```bash
 # Verify allowed origins
+echo $TMI_CORS_ALLOWED_ORIGINS
 echo $WEBSOCKET_ALLOWED_ORIGINS
 
-# Test WebSocket endpoint (requires auth)
-wscat -c "ws://localhost:8080/ws/diagrams/test-id" \
-  -H "Authorization: Bearer YOUR_TOKEN"
+# WebSocket connections use ticket-based auth (not Bearer tokens).
+# First, obtain a ticket via GET /ws/ticket with a valid JWT,
+# then connect with the ticket as a query parameter.
+wscat -c "ws://localhost:8080/ws/notifications?ticket=YOUR_TICKET"
 ```
 
-**Heroku-specific**: Ensure `SERVER_PORT=$PORT` in Procfile
+**Heroku-specific:** Verify that `SERVER_PORT=$PORT` is set in the Procfile.
 
 ### Database Connection Issues
 
 ```bash
-# Test PostgreSQL connection
-psql -h $POSTGRES_HOST -U $POSTGRES_USER -d $POSTGRES_DATABASE -c "SELECT 1"
+# Test the PostgreSQL connection using your DATABASE_URL
+psql "$TMI_DATABASE_URL" -c "SELECT 1"
 
-# Check migrations
-./tmiserver --migrate --config=config-production.yml
+# Migrations run automatically at startup via GORM AutoMigrate.
+# Check the server logs for migration errors:
+journalctl -u tmi -n 100 | grep -i "migrate\|schema"
 ```
 
 ## Performance Tuning
 
 ### Connection Pooling
 
-```go
-// In configuration
-db.SetMaxOpenConns(25)
-db.SetMaxIdleConns(5)
-db.SetConnMaxLifetime(5 * time.Minute)
+Connection pool settings are configured via environment variables or the YAML config:
+
+```bash
+# Environment variables
+TMI_DB_MAX_OPEN_CONNS=25      # Default: 10
+TMI_DB_MAX_IDLE_CONNS=10      # Default: 2
+TMI_DB_CONN_MAX_LIFETIME=300  # Default: 240 (seconds)
+TMI_DB_CONN_MAX_IDLE_TIME=60  # Default: 30 (seconds)
+```
+
+```yaml
+# In config YAML
+database:
+  connection_pool:
+    max_open_conns: 25
+    max_idle_conns: 10
+    conn_max_lifetime: 300
+    conn_max_idle_time: 60
 ```
 
 ### Redis Optimization
@@ -819,39 +966,37 @@ redis-cli info memory
 
 ### Server Tuning
 
-Adjust timeouts in configuration:
+Adjust timeouts in configuration (or via `TMI_SERVER_READ_TIMEOUT`, `TMI_SERVER_WRITE_TIMEOUT`, `TMI_SERVER_IDLE_TIMEOUT`):
 ```yaml
 server:
-  read_timeout: 30s
-  write_timeout: 30s
-  idle_timeout: 120s
+  read_timeout: 10s    # Default: 5s
+  write_timeout: 30s   # Default: 10s
+  idle_timeout: 2m0s   # Default: 60s
 ```
 
 ## Security Considerations
 
-1. **Always use HTTPS in production** (TLS_ENABLED=true or reverse proxy)
-2. **Generate strong JWT secrets** (32+ characters, cryptographically random)
-3. **Use SSL for database connections** (POSTGRES_SSL_MODE=require)
-4. **Restrict database/Redis network access** (firewall rules)
-5. **Keep OAuth secrets secure** (environment variables, not in code)
-6. **Enable rate limiting** (at load balancer or reverse proxy)
-7. **Regular security updates** (update Go, PostgreSQL, Redis, OS)
+1. **Always use HTTPS in production** -- Set `TMI_SERVER_TLS_ENABLED=true` or terminate TLS at a reverse proxy.
+2. **Generate strong JWT secrets** -- Use 32+ cryptographically random characters: `openssl rand -base64 32`.
+3. **Use SSL for database connections** -- Include `?sslmode=require` in your `TMI_DATABASE_URL`.
+4. **Restrict database and Redis network access** -- Apply firewall rules to limit exposure.
+5. **Keep OAuth secrets secure** -- Store them in environment variables or an external secrets provider such as AWS Secrets Manager or OCI Vault.
+6. **Enable rate limiting** -- The server includes user-based rate limiting; also configure rate limiting at the load balancer.
+7. **Configure CORS origins** -- Set `TMI_CORS_ALLOWED_ORIGINS` explicitly. Do not leave it empty in production.
+8. **Apply regular security updates** -- Keep Go, PostgreSQL, Redis, and the operating system up to date.
 
 ## Next Steps
 
-- [Deploy Web Application](Deploying-TMI-Web-Application)
-- [Setup Authentication](Setting-Up-Authentication)
-- [Configure Database](Database-Setup)
-- [Integrate Components](Component-Integration)
-- [Post-Deployment Tasks](Post-Deployment)
+- [[Deploying-TMI-Web-Application]] -- Deploy the web frontend
+- [[Setting-Up-Authentication]] -- Configure OAuth and SAML providers
+- [[Component-Integration]] -- Connect server and frontend components
+- [[Post-Deployment]] -- Verify your deployment and complete setup tasks
 
 ## Related Pages
 
-- [Planning Your Deployment](Planning-Your-Deployment)
-- [Database Setup](Database-Setup)
-- [Security Best Practices](Security-Best-Practices)
-- [Configuration Reference](Configuration-Reference)
-
-## Detailed Documentation
+- [[Planning-Your-Deployment]] -- Evaluate deployment options and prerequisites
+- [[Database-Setup]] -- Database installation and configuration details
+- [[Configuration-Reference]] -- Complete configuration variable reference
+- [[Security-Best-Practices]] -- Hardening and operational security guidance
 
 For comprehensive deployment documentation including troubleshooting, performance tuning, and monitoring, see the [Deployment Guide](https://github.com/ericfitz/tmi/blob/main/docs/migrated/operator/deployment/deployment-guide.md) in the repository.

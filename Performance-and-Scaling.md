@@ -4,7 +4,7 @@ This guide covers performance tuning, scaling strategies, capacity planning, and
 
 ## Overview
 
-TMI performance optimization and scaling involves:
+TMI performance optimization and scaling covers:
 
 - Application performance tuning
 - Database optimization and scaling
@@ -105,19 +105,19 @@ server:
 
 Via environment:
 ```bash
-SERVER_READ_TIMEOUT=15s
-SERVER_WRITE_TIMEOUT=30s
-SERVER_IDLE_TIMEOUT=120s
+TMI_SERVER_READ_TIMEOUT=15s
+TMI_SERVER_WRITE_TIMEOUT=30s
+TMI_SERVER_IDLE_TIMEOUT=120s
 ```
 
 #### WebSocket Configuration
 
 ```bash
 # WebSocket inactivity timeout
-WEBSOCKET_INACTIVITY_TIMEOUT_SECONDS=300  # 5 minutes
+TMI_WEBSOCKET_INACTIVITY_TIMEOUT_SECONDS=300  # 5 minutes
 
 # For high-activity collaboration
-WEBSOCKET_INACTIVITY_TIMEOUT_SECONDS=600  # 10 minutes
+TMI_WEBSOCKET_INACTIVITY_TIMEOUT_SECONDS=600  # 10 minutes
 ```
 
 ### Resource Limits
@@ -187,20 +187,20 @@ Optimize logging for performance:
 
 ```yaml
 logging:
-  level: "info"                    # Use 'warn' or 'error' for production
-  log_api_requests: false          # Disable in high-traffic production
-  log_api_responses: false         # Disable to reduce I/O
-  log_websocket_messages: false    # Disable for performance
-  redact_auth_tokens: true         # Security
-  suppress_unauth_logs: true       # Reduce noise
+  level: "info"                            # Use 'warn' or 'error' for production
+  log_api_requests: false                  # Disable in high-traffic production
+  log_api_responses: false                 # Disable to reduce I/O
+  log_websocket_messages: false            # Disable for performance
+  redact_auth_tokens: true                 # Security
+  suppress_unauthenticated_logs: true      # Reduce noise
 ```
 
 For high-performance production:
 ```bash
-LOGGING_LEVEL=warn
-LOGGING_LOG_API_REQUESTS=false
-LOGGING_LOG_API_RESPONSES=false
-LOGGING_LOG_WEBSOCKET_MESSAGES=false
+TMI_LOG_LEVEL=warn
+TMI_LOG_API_REQUESTS=false
+TMI_LOG_API_RESPONSES=false
+TMI_LOG_WEBSOCKET_MESSAGES=false
 ```
 
 ## Database Performance Tuning
@@ -213,10 +213,19 @@ Configure connection pooling:
 
 ```yaml
 database:
-  postgres:
-    max_open_conns: 25      # Max concurrent connections
-    max_idle_conns: 5       # Idle connections to maintain
-    conn_max_lifetime: 5m   # Connection lifetime
+  connection_pool:
+    max_open_conns: 10        # Max concurrent connections (default: 10)
+    max_idle_conns: 2         # Idle connections to maintain (default: 2)
+    conn_max_lifetime: 240    # Connection lifetime in seconds (default: 240)
+    conn_max_idle_time: 30    # Max idle time in seconds (default: 30)
+```
+
+Environment variable overrides:
+```bash
+TMI_DB_MAX_OPEN_CONNS=10
+TMI_DB_MAX_IDLE_CONNS=2
+TMI_DB_CONN_MAX_LIFETIME=240
+TMI_DB_CONN_MAX_IDLE_TIME=30
 ```
 
 **Sizing guidelines**:
@@ -397,21 +406,7 @@ autovacuum_analyze_threshold = 50
 
 #### Read Replicas
 
-For read-heavy workloads, add read replicas:
-
-```yaml
-# Configure read replica
-database:
-  postgres:
-    primary:
-      host: "postgres-primary"
-      port: 5432
-    replicas:
-      - host: "postgres-replica-1"
-        port: 5432
-      - host: "postgres-replica-2"
-        port: 5432
-```
+For read-heavy workloads, add PostgreSQL read replicas at the database level. TMI does not have built-in primary/replica routing -- you would use an external connection pooler like PgBouncer or a load balancer to route read traffic to replicas.
 
 **Replication setup**:
 
@@ -523,7 +518,7 @@ TMI's cache TTL configuration:
 |-----------|-----|---------------|
 | Threat Models | 10 minutes | Core entities, moderate updates |
 | Diagrams | 2 minutes | High collaboration, real-time |
-| Sub-resources | 5 minutes | Threats, documents, sources |
+| Sub-resources | 5 minutes | Threats, documents, notes, repositories, assets |
 | Authorization | 15 minutes | Security-critical, infrequent changes |
 | Metadata | 7 minutes | Flexible data, moderate updates |
 | Lists | 5 minutes | Paginated results |
@@ -962,10 +957,10 @@ SELECT count(*) FROM pg_stat_activity;
 
 ## Related Documentation
 
-- [Monitoring and Health](Monitoring-and-Health) - Performance monitoring
-- [Database Operations](Database-Operations) - Database optimization
-- [Post-Deployment](Post-Deployment) - Initial performance testing
-- [Maintenance Tasks](Maintenance-Tasks) - Regular optimization tasks
+- [[Monitoring-and-Health]] -- Performance monitoring
+- [[Database-Operations]] -- Database optimization
+- [[Post-Deployment]] -- Initial performance testing
+- [[Maintenance-Tasks]] -- Regular optimization tasks
 
 ## Additional Resources
 

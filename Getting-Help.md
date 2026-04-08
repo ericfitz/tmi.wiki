@@ -99,20 +99,16 @@ Create feature requests in [GitHub Discussions](https://github.com/ericfitz/tmi/
 
 ### Security Vulnerabilities
 
-**DO NOT** report security vulnerabilities through public GitHub issues.
+Report security vulnerabilities by creating an issue in the [GitHub repository](https://github.com/ericfitz/tmi/issues). The product is under active development, and all vulnerability reports are investigated and addressed as appropriate.
 
-Instead:
+When reporting, include:
 
-1. **Email**: security@tmi.dev
-2. **Include**:
-   - Description of the vulnerability
-   - Steps to reproduce (proof of concept)
-   - Potential impact
-   - Affected versions
-3. **Response Time**: Expect acknowledgment within 48 hours
-4. **Disclosure**: Coordinated disclosure after patch is available
+1. **Description** of the vulnerability
+2. **Steps to reproduce** (proof of concept)
+3. **Potential impact**
+4. **Affected versions**
 
-See [[Security-Best-Practices]] for security policies.
+See the [Security Policy](https://github.com/ericfitz/tmi/security/policy) and [[Security-Best-Practices]] for security policies.
 
 ## Getting Help
 
@@ -160,9 +156,9 @@ When asking for help, provide:
 
 **Server won't start**:
 1. Check port availability: `lsof -i :8080`
-2. Verify database connectivity: `make start-postgres`
+2. Verify database connectivity: `make start-database`
 3. Verify Redis connectivity: `make start-redis`
-4. Check logs: `tail -f logs/tmi.log`
+4. Check logs: `tail -f logs/server.log`
 
 See [[Common-Issues#server-startup-problems]] for details.
 
@@ -189,19 +185,13 @@ See [[Common-Issues#websocket-problems]] for details.
 make status
 
 # View server logs
-make logs
-
-# Test database connection
-make db-ping
+tail -f logs/server.log
 
 # Test Redis connection
 redis-cli ping
 
-# Run health checks
-curl http://localhost:8080/health
-
-# Check OAuth configuration
-curl http://localhost:8080/.well-known/openid-configuration
+# Check OAuth protected resource metadata
+curl http://localhost:8080/.well-known/oauth-protected-resource
 ```
 
 See [[Debugging-Guide]] for comprehensive debugging procedures.
@@ -209,23 +199,23 @@ See [[Debugging-Guide]] for comprehensive debugging procedures.
 ### Log Analysis
 
 **Server logs location**:
-- Development: `stdout` or `logs/tmi.log`
-- Docker: `docker logs tmi-server`
-- Production: Configure with `LOG_FILE` environment variable
+- Development: `stdout` or `logs/server.log`
+- Docker: `docker logs tmi-api-prod`
+- Production: Configure via `log_dir` in the server YAML configuration file (e.g., `/var/log/tmi`)
 
 **Key log patterns**:
 ```bash
 # Authentication errors
-grep "authentication failed" logs/tmi.log
+grep "authentication failed" logs/server.log
 
 # Database errors
-grep "database error" logs/tmi.log
+grep "database error" logs/server.log
 
 # WebSocket errors
-grep "websocket" logs/tmi.log
+grep "websocket" logs/server.log
 
 # API errors (5xx)
-grep "status=5" logs/tmi.log
+grep "status=5" logs/server.log
 ```
 
 See [[Debugging-Guide#log-analysis]] for detailed log analysis.
@@ -283,7 +273,7 @@ See [[Contributing]] for contribution guidelines.
 3. **Self-Diagnosis**: Use [[Debugging-Guide]] and [[Common-Issues]]
 4. **Community Help**: Post in GitHub Discussions
 5. **Bug Report**: Create GitHub issue with full details
-6. **Security Issue**: Email security@tmi.dev (do not post publicly)
+6. **Security Issue**: Create a GitHub issue per the [Security Policy](https://github.com/ericfitz/tmi/security/policy)
 
 ## Related Resources
 

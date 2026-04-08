@@ -1,18 +1,15 @@
 # Database Operations
 
-<!-- Migrated from: docs/operator/database/postgresql-operations.md on 2025-01-24 -->
-<!-- Updated: Corrected migration system from golang-migrate to GORM AutoMigrate -->
-
-This guide covers PostgreSQL and Redis operations, backup/restore procedures, migrations, and database maintenance for TMI.
+This guide covers PostgreSQL and Redis operations for TMI, including backup and restore procedures, schema migrations, performance tuning, and routine maintenance.
 
 ## Overview
 
 TMI uses two database systems:
 
-- **PostgreSQL**: Primary data storage for threat models, diagrams, users, and persistent data
-- **Redis**: Session storage, caching, and real-time WebSocket coordination
+- **PostgreSQL** -- Primary data storage for threat models, diagrams, users, and all persistent data
+- **Redis** -- Session storage, caching, and real-time WebSocket coordination
 
-This guide provides practical procedures for database operations teams.
+The sections that follow provide practical procedures for database operations teams. For initial database deployment, see [[Database-Setup]]. For schema documentation, see [[Database-Schema-Reference]].
 
 ## PostgreSQL Operations
 
@@ -42,11 +39,14 @@ psql -h postgres-host -U tmi_user -d tmi -c "
   ORDER BY pg_total_relation_size(schemaname||'.'||tablename) DESC"
 ```
 
-### Database Setup and Configuration
+### Setup and Configuration
+
+For complete installation and initial setup instructions, see [[Database-Setup]].
 
 #### Installation
 
 **Ubuntu/Debian**:
+
 ```bash
 sudo apt update
 sudo apt install postgresql postgresql-contrib
@@ -55,6 +55,7 @@ sudo systemctl enable postgresql
 ```
 
 **CentOS/RHEL**:
+
 ```bash
 sudo yum install postgresql-server postgresql-contrib
 sudo postgresql-setup initdb
@@ -63,6 +64,7 @@ sudo systemctl enable postgresql
 ```
 
 **Docker**:
+
 ```bash
 docker run -d \
   --name tmi-postgres \
@@ -99,17 +101,21 @@ GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO tmi_user;
 
 #### Connection Configuration
 
-TMI uses these PostgreSQL connection parameters:
+TMI uses a single `DATABASE_URL` connection string following the 12-factor app pattern. The database type is automatically detected from the URL scheme.
 
 ```bash
-# Environment variables
-POSTGRES_HOST=postgres-host
-POSTGRES_PORT=5432
-POSTGRES_USER=tmi_user
-POSTGRES_PASSWORD=secure_password
-POSTGRES_DATABASE=tmi
-POSTGRES_SSL_MODE=require  # Use 'require' for production
+# Primary environment variable (required)
+TMI_DATABASE_URL=postgres://tmi_user:secure_password@postgres-host:5432/tmi?sslmode=require
 ```
+
+You can also set the URL in the YAML configuration file:
+
+```yaml
+database:
+  url: "postgres://tmi_user:secure_password@postgres-host:5432/tmi?sslmode=require"
+```
+
+All individual connection parameters (host, port, user, password, database, sslmode) are encoded in the URL. There are no separate environment variables for each parameter. For the full list of configuration options, see [[Configuration-Reference]].
 
 ### Schema Management
 
@@ -117,9 +123,9 @@ POSTGRES_SSL_MODE=require  # Use 'require' for production
 
 TMI uses GORM AutoMigrate for schema management. The schema is defined in `api/models/models.go`.
 
-**IMPORTANT**: TMI no longer uses SQL migration files. The single source of truth for database schema is the GORM model definitions.
+> **Important**: TMI no longer uses SQL migration files. The single source of truth for the database schema is the GORM model definitions.
 
-**Running Migrations**:
+**Running migrations**:
 
 ```bash
 # Using Make target (recommended)
@@ -135,15 +141,15 @@ go run cmd/migrate/main.go --config=config-development.yml --validate
 go run cmd/migrate/main.go --config=config-development.yml --seed=false
 ```
 
-**Automated Migrations** (via TMI server):
+**Automated migrations** (via TMI server):
 
 TMI server can run migrations automatically on startup. This is the recommended approach for production.
 
-**Note**: GORM AutoMigrate is additive - it creates missing tables and columns but does not drop existing ones.
+> **Note**: GORM AutoMigrate is additive -- it creates missing tables and columns but does not drop existing ones.
 
 #### Schema Validation
 
-Validate database schema matches expected structure:
+You can validate that the database schema matches the expected structure:
 
 ```bash
 # Using Make target (recommended)
@@ -153,12 +159,13 @@ make check-database
 cd cmd/migrate && go run main.go --config ../../config-development.yml --validate
 ```
 
-Output includes:
+The output includes:
+
 - Connection status
 - Table existence verification
 - Row counts per table
 
-The validation system uses `internal/dbschema/schema.go` as the expected schema definition and `internal/dbschema/validator.go` for validation logic.
+The validation system uses `internal/dbschema/schema.go` for the expected schema definition and `internal/dbschema/validator.go` for the validation logic.
 
 #### Schema Information Queries
 
@@ -211,7 +218,7 @@ ORDER BY tc.table_name;
 
 #### Backup Strategies
 
-**1. Logical Backups (pg_dump)**:
+**1. Logical backups (pg_dump)**:
 
 ```bash
 # Full database backup (custom format - recommended)
@@ -235,7 +242,7 @@ pg_dump -h postgres-host -U tmi_user -d tmi --data-only \
   -f tmi_data.sql
 ```
 
-**2. Physical Backups (pg_basebackup)**:
+**2. Physical backups (pg_basebackup)**:
 
 ```bash
 # Full cluster backup
@@ -245,9 +252,10 @@ pg_basebackup -h postgres-host -U postgres \
 # Incremental backups require WAL archiving
 ```
 
-**3. Continuous Archiving (WAL)**:
+**3. Continuous archiving (WAL)**:
 
-Enable in `postgresql.conf`:
+Add the following to `postgresql.conf`:
+
 ```
 archive_mode = on
 archive_command = 'cp %p /archive/location/%f'
@@ -301,12 +309,12 @@ crontab -e
 # Add daily backup at 2 AM
 0 2 * * * /usr/local/bin/backup-tmi.sh
 
-# Or use systemd timer (see Maintenance Tasks)
+# Or use a systemd timer (see [[Maintenance-Tasks]])
 ```
 
 #### Restore Procedures
 
-**From Custom Format Backup**:
+**From custom-format backup**:
 
 ```bash
 # Create new database (if needed)
@@ -321,7 +329,7 @@ pg_restore -h postgres-host -U tmi_user -d tmi --clean \
   tmi_backup_20251112.dump
 ```
 
-**From SQL Backup**:
+**From SQL backup**:
 
 ```bash
 # Restore from SQL file
@@ -332,7 +340,7 @@ gunzip -c tmi_backup_20251112.sql.gz | \
   psql -h postgres-host -U tmi_user -d tmi
 ```
 
-**Point-in-Time Recovery** (requires WAL archiving):
+**Point-in-time recovery** (requires WAL archiving):
 
 ```bash
 # 1. Restore base backup
@@ -351,22 +359,27 @@ EOF
 
 #### Connection Pooling
 
-Configure connection pool in TMI:
+You can configure the connection pool in TMI:
 
 ```yaml
 database:
-  postgres:
-    max_open_conns: 25      # Maximum open connections
-    max_idle_conns: 5       # Idle connections to keep
-    conn_max_lifetime: 5m   # Maximum connection lifetime
+  connection_pool:
+    max_open_conns: 10 # Maximum open connections (default: 10)
+    max_idle_conns: 2 # Idle connections to keep (default: 2)
+    conn_max_lifetime: 240 # Maximum connection lifetime in seconds (default: 240 = 4 minutes)
+    conn_max_idle_time: 30 # Maximum idle time in seconds before connection is closed (default: 30)
 ```
 
-Or via environment:
+Or set these values via environment variables:
+
 ```bash
-POSTGRES_MAX_OPEN_CONNS=25
-POSTGRES_MAX_IDLE_CONNS=5
-POSTGRES_CONN_MAX_LIFETIME=5m
+TMI_DB_MAX_OPEN_CONNS=10
+TMI_DB_MAX_IDLE_CONNS=2
+TMI_DB_CONN_MAX_LIFETIME=240
+TMI_DB_CONN_MAX_IDLE_TIME=30
 ```
+
+TMI also runs a background health monitor that periodically pings the database and refreshes the connection pool if stale connections are detected.
 
 #### Query Performance Analysis
 
@@ -436,10 +449,10 @@ LIMIT 20;
 #### Vacuum and Analyze
 
 ```sql
--- Manual vacuum
+-- Run vacuum and analyze on all tables
 VACUUM ANALYZE;
 
--- Vacuum specific table
+-- Run on a specific table
 VACUUM ANALYZE threat_models;
 
 -- Check autovacuum status
@@ -455,7 +468,7 @@ FROM pg_stat_user_tables
 WHERE schemaname = 'public'
 ORDER BY n_dead_tup DESC;
 
--- Vacuum full (requires table lock)
+-- Full vacuum (requires an exclusive table lock -- use with caution)
 VACUUM FULL threat_models;
 ```
 
@@ -590,7 +603,7 @@ redis-cli -h redis-host -a password info memory
 # Key count
 redis-cli -h redis-host -a password DBSIZE
 
-# Clear cache (use with caution!)
+# Clear entire cache (use with caution)
 redis-cli -h redis-host -a password FLUSHDB
 
 # Monitor commands in real-time
@@ -600,11 +613,12 @@ redis-cli -h redis-host -a password monitor
 redis-cli -h redis-host -a password slowlog get 10
 ```
 
-### Redis Setup and Configuration
+### Setup and Configuration
 
 #### Installation
 
 **Ubuntu/Debian**:
+
 ```bash
 sudo apt update
 sudo apt install redis-server
@@ -613,6 +627,7 @@ sudo systemctl enable redis-server
 ```
 
 **CentOS/RHEL**:
+
 ```bash
 sudo yum install epel-release
 sudo yum install redis
@@ -621,6 +636,7 @@ sudo systemctl enable redis
 ```
 
 **Docker**:
+
 ```bash
 docker run -d \
   --name tmi-redis \
@@ -631,7 +647,7 @@ docker run -d \
 
 #### Configuration
 
-Edit `/etc/redis/redis.conf`:
+Edit `/etc/redis/redis.conf` to set the options below:
 
 ```bash
 # Bind to specific interfaces
@@ -649,34 +665,39 @@ save 900 1
 save 300 10
 save 60 10000
 
-# Disable dangerous commands (production)
+# Disable dangerous commands (recommended for production)
 rename-command FLUSHDB ""
 rename-command FLUSHALL ""
 rename-command CONFIG ""
 ```
 
-Restart Redis:
+After saving changes, restart Redis:
+
 ```bash
 sudo systemctl restart redis-server
 ```
 
-### Redis Key Patterns
+### Key Naming Patterns
 
-TMI uses structured key naming:
+TMI uses structured key naming with the following format:
 
 ```
 {namespace}:{type}:{identifier}:{sub-identifier}
 ```
 
-**Key Categories**:
+**Key categories**:
 
-- **Sessions**: `session:{user_id}:{session_id}` (24h TTL)
-- **Cache**: `cache:{entity_type}:{entity_id}` (2-15m TTL)
-- **Auth**: `auth:token:{token_id}` (token expiry TTL)
-- **Rate Limiting**: `rate_limit:user:{user_id}:{action}` (1m TTL)
+- **Sessions**: `session:{user_id}:{session_id}` (configurable TTL, default 7 days via refresh token)
+- **Cache**: `cache:{entity_type}:{entity_id}` (TTL varies by type: 2m diagrams, 5m sub-resources/lists, 7m metadata, 10m threat models, 15m auth data)
+- **Auth Tokens**: `auth:token:{token_id}` (token expiry TTL)
+- **Auth Refresh**: `auth:refresh:{refresh_token_id}` (configurable, default 7 days)
+- **Auth State**: `auth:state:{state}` (OAuth flow state)
+- **Token Blacklist**: `blacklist:token:{jti}` (token expiry TTL)
+- **Rate Limiting**: `rate_limit:global:{ip}:{endpoint}`, `rate_limit:user:{user_id}:{action}`, `rate_limit:api:{api_key}:{endpoint}`
 - **Locks**: `lock:{resource}:{id}` (30s TTL)
+- **Temporary Operations**: `temp:export:{job_id}`, `temp:import:{job_id}`
 
-See [Database Schema Reference](Database-Schema-Reference) for complete Redis schema.
+See [[Database-Schema-Reference]] for the complete Redis schema.
 
 ### Cache Operations
 
@@ -729,7 +750,7 @@ redis-cli -h redis-host -a password --scan --pattern "cache:threat_model:*" | \
 
 #### Redis Backup
 
-**RDB Snapshots**:
+**RDB snapshots**:
 
 ```bash
 # Manual snapshot
@@ -747,7 +768,7 @@ cp /var/lib/redis/dump.rdb /backup/location/redis_$(date +%Y%m%d).rdb
 **AOF (Append-Only File)**:
 
 ```bash
-# Enable AOF in redis.conf
+# Enable AOF in redis.conf:
 appendonly yes
 appendfilename "appendonly.aof"
 
@@ -758,7 +779,7 @@ redis-cli -h redis-host -a password BGREWRITEAOF
 cp /var/lib/redis/appendonly.aof /backup/location/
 ```
 
-**Automated Backup Script**:
+**Automated backup script**:
 
 ```bash
 #!/bin/bash
@@ -909,15 +930,18 @@ ssl_key_file = '/etc/postgresql/server.key'
 systemctl restart postgresql
 ```
 
-Configure TMI to require SSL:
+Configure TMI to require SSL by including `sslmode=require` in the `DATABASE_URL`:
+
 ```bash
-POSTGRES_SSL_MODE=require
+TMI_DATABASE_URL=postgres://tmi_user:password@postgres-host:5432/tmi?sslmode=require
 ```
 
 ### Redis Security
 
+Add the following settings to `redis.conf`:
+
 ```bash
-# Set strong password in redis.conf
+# Set a strong password
 requirepass your_strong_redis_password_here
 
 # Disable dangerous commands
@@ -928,18 +952,23 @@ rename-command KEYS ""
 
 # Bind to specific interface
 bind 127.0.0.1
+```
 
-# Restart Redis
+After saving changes, restart Redis:
+
+```bash
 systemctl restart redis
 ```
 
+For additional security guidance, see [[Security-Operations]].
+
 ## Heroku Database Operations
 
-TMI provides scripts and make targets for managing the Heroku PostgreSQL database.
+TMI provides scripts and Make targets for managing the Heroku PostgreSQL database. For the full Heroku deployment guide, see [[Deploying-TMI-Server]].
 
 ### Database Reset (Destructive)
 
-**WARNING**: This operation deletes all data and cannot be undone.
+> **Warning**: This operation deletes all data and cannot be undone.
 
 To completely reset the Heroku database schema:
 
@@ -952,9 +981,10 @@ make reset-db-heroku
 ```
 
 The reset script performs three steps:
-1. **Drop Schema**: Executes `DROP SCHEMA public CASCADE` to remove all tables
-2. **Restart Server**: Restarts the Heroku dyno to trigger GORM AutoMigrate
-3. **Verify Schema**: Confirms 25 tables were created correctly
+
+1. **Drop schema** -- Executes `DROP SCHEMA public CASCADE; CREATE SCHEMA public` to remove all tables.
+2. **Restart server** -- Restarts the Heroku dyno to trigger GORM AutoMigrate on startup.
+3. **Verify schema** -- Dynamically counts created tables and verifies that key columns exist (for example, `issue_uri` on `threat_models` and the `notes` table).
 
 ### Database Drop Only
 
@@ -970,20 +1000,24 @@ make drop-db-heroku
 
 ### Expected Tables After Reset
 
-After a reset, TMI creates 25 tables organized into categories:
+After a reset, TMI creates tables from all GORM models defined in `api/models/models.go` and related model files. The table count grows as new features are added. The following table lists the current categories and their tables:
 
-| Category | Tables |
-|----------|--------|
-| User/Auth | users, refresh_tokens, client_credentials, groups, group_members, administrators |
-| Threat Model | threat_models, threat_model_access, diagrams, threats, assets, documents, notes, repositories, metadata |
-| Collaboration | collaboration_sessions, session_participants |
-| Webhooks | webhook_subscriptions, webhook_quotas, webhook_url_deny_list (deliveries stored in Redis) |
-| Addons | addons, addon_invocation_quotas |
-| Quotas | user_api_quotas, user_preferences |
+| Category        | Tables                                                                                                                                                     |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| User/Auth       | users, refresh_tokens, client_credentials, groups, group_members                                                                                           |
+| Teams/Projects  | teams, team_members, team_responsible_parties, team_relationships, team_notes, projects, project_responsible_parties, project_relationships, project_notes |
+| Threat Model    | threat_models, threat_model_access, diagrams, threats, assets, documents, notes, repositories, metadata                                                    |
+| Collaboration   | collaboration_sessions, session_participants                                                                                                               |
+| Webhooks        | webhook_subscriptions, webhook_quotas, webhook_url_deny_list (deliveries stored in Redis)                                                                  |
+| Addons          | addons, addon_invocation_quotas                                                                                                                            |
+| Surveys         | survey_templates, survey_template_versions, survey_responses, survey_response_access, survey_answers, triage_notes                                         |
+| Quotas/Settings | user_api_quotas, user_preferences, system_settings                                                                                                         |
+| Audit           | audit_entries, version_snapshots                                                                                                                           |
 
 ### Safety Checklist
 
 Before running a database reset:
+
 - [ ] Confirm data loss is acceptable
 - [ ] Notify users of downtime
 - [ ] Back up any important data
@@ -1007,18 +1041,15 @@ heroku pg:info --app tmi-server
 
 <!-- Migrated from: docs/operator/heroku-database-reset.md on 2025-01-24 -->
 
-## Related Documentation
+## Related Pages
 
-- [Monitoring and Health](Monitoring-and-Health) - Database monitoring and alerting
-- [Security Operations](Security-Operations) - Database security practices
-- [Performance and Scaling](Performance-and-Scaling) - Scaling databases
-- [Maintenance Tasks](Maintenance-Tasks) - Routine maintenance procedures
-- [Database Setup](Database-Setup) - Initial database deployment
-- [Deploying TMI Server](Deploying-TMI-Server) - Heroku deployment guide
-
-## Additional Resources
-
-- [[Database-Schema-Reference]] - Complete schema documentation
-- [[Database-Setup]] - Initial database deployment
+- [[Monitoring-and-Health]] -- Database monitoring and alerting
+- [[Security-Operations]] -- Database security practices
+- [[Performance-and-Scaling]] -- Scaling databases
+- [[Maintenance-Tasks]] -- Routine maintenance procedures
+- [[Database-Setup]] -- Initial database deployment
+- [[Database-Schema-Reference]] -- Complete schema documentation
+- [[Deploying-TMI-Server]] -- Heroku deployment guide
+- [[Configuration-Reference]] -- Full configuration options
 
 <!-- Migrated from: docs/operator/database/README.md on 2025-01-24 -->

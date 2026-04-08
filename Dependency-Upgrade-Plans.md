@@ -2,9 +2,9 @@
 
 <!-- Migrated from: docs/plans/angular21-vitest4-marked17-migration.md on 2026-01-25 -->
 
-This page documents planned major dependency upgrades for the TMI project, including migration strategies, breaking changes, and compatibility considerations.
+This page documents major dependency upgrades for the TMI project, including migration strategies, breaking changes, and compatibility considerations.
 
-## Current Upgrade Plans
+## Completed Upgrades
 
 - [Angular 21, Vitest 4, and Marked v17](#angular-21-vitest-4-and-marked-v17-migration)
 
@@ -12,47 +12,45 @@ This page documents planned major dependency upgrades for the TMI project, inclu
 
 ## Angular 21, Vitest 4, and Marked v17 Migration
 
-**Related Issues:** [#241](https://github.com/ericfitz/tmi-ux/issues/241), [#320](https://github.com/ericfitz/tmi-ux/issues/320), [#263](https://github.com/ericfitz/tmi-ux/issues/263)
+**Related issues:** [#241](https://github.com/ericfitz/tmi-ux/issues/241), [#320](https://github.com/ericfitz/tmi-ux/issues/320), [#263](https://github.com/ericfitz/tmi-ux/issues/263)
 
-### Status: BLOCKED - Waiting for Stable Releases
+### Status: COMPLETE
 
-**Last checked:** 2026-01-20
+**Completed in:** TMI-UX v1.4.0 (dev/1.4.0 branch)
 
-The target versions are **not yet available** on npm:
+All target packages are now at stable releases and have been integrated:
 
-| Package | Target | npm Status | Latest Stable |
-|---------|--------|------------|---------------|
-| @angular/core | 21.x | Only `next` (21.0.0-next.2) | 20.2.4 |
-| vitest | 4.x | Only `beta` (4.0.0-beta.10) | 3.2.4 |
-| marked | 17.x | Not available | 16.4.1 |
-| ngx-markdown | 21.x | Requires Angular 21 | 20.1.0 |
-
-**Action:** Monitor npm releases. Re-attempt migration when stable versions are published.
+| Package | Previous | Current |
+|---------|----------|---------|
+| @angular/core | ^20.3.16 | ^21.2.6 |
+| vitest | ^3.2.4 | ^4.1.2 |
+| marked | ^16.4.2 | ^17.0.5 |
+| ngx-markdown | ^20.1.0 | ^21.1.0 |
 
 ---
 
-### Overview (When Ready)
+### Overview
 
-This plan will migrate TMI-UX from:
-- Angular 20.3.16 to 21.x
-- Vitest 3.2.4 to 4.x
-- Marked 16.4.2 to 17.x (via ngx-markdown 21.x)
+TMI-UX was migrated from:
+- Angular 20.3.16 to 21.2.6
+- Vitest 3.2.4 to 4.1.2
+- Marked 16.4.2 to 17.0.5 (via ngx-markdown 21.1.0)
 
 **Constraints:**
 - AntV/X6 packages remain pinned at v2.x per user request
-- Zoneless migration deferred (33 detectChanges calls, NgZone patterns, X6 integration make it a 6-8 week effort)
+- Zoneless migration deferred (58 detectChanges calls across 13 files, NgZone patterns in 6 files, X6 integration make it a multi-week effort)
 
 ### Progress Tracking
 
-- [x] Phase 0: Verify target versions available (BLOCKED)
-- [ ] Phase 1: Pre-Migration Verification
-- [ ] Phase 2: Update Angular Core
-- [ ] Phase 3: Update Angular Material
-- [ ] Phase 4: Update Angular ESLint
-- [ ] Phase 5: Update ngx-markdown (Breaking Change)
-- [ ] Phase 6: Update Vitest 4 (Breaking Change)
-- [ ] Phase 7: Update @analogjs/vite-plugin-angular
-- [ ] Phase 8: Final Verification
+- [x] Phase 0: Verify target versions available
+- [x] Phase 1: Pre-Migration Verification
+- [x] Phase 2: Update Angular Core
+- [x] Phase 3: Update Angular Material
+- [x] Phase 4: Update Angular ESLint
+- [x] Phase 5: Update ngx-markdown (Breaking Change)
+- [x] Phase 6: Update Vitest 4 (Breaking Change)
+- [x] Phase 7: Update @analogjs/vite-plugin-angular
+- [x] Phase 8: Final Verification
 
 ### Dependency Chain
 
@@ -63,19 +61,19 @@ The upgrades are interconnected:
 
 ### Breaking Changes Summary
 
-| Package | Breaking Change | Code Change Required |
+| Package | Breaking Change | How It Was Resolved |
 |---------|-----------------|---------------------|
-| ngx-markdown 21 | `sanitize` config now uses `SANITIZE` injection token | Yes - `src/app/app.config.ts` |
-| Vitest 4 | `vi.restoreAllMocks()` no longer resets `vi.fn()` mocks | Yes - `src/test-setup.ts` |
-| Angular 21 | `SimpleChanges` is generic (not used in codebase) | No |
-| Marked 17 | Internal tokenization changes (abstracted by ngx-markdown) | No |
+| ngx-markdown 21 | `sanitize` config now uses `SANITIZE` injection token | Markdown providers moved to lazy-loaded route configs (`tm.routes.ts`, `triage.routes.ts`) via `provideMarkdownConfig()` to reduce initial bundle size |
+| Vitest 4 | `vi.restoreAllMocks()` no longer resets `vi.fn()` mocks | Handled via vitest config options (`restoreMocks: true`, `clearMocks: true`) instead of manual calls in `test-setup.ts` |
+| Angular 21 | `SimpleChanges` is generic (not used in codebase) | No code changes needed |
+| Marked 17 | Internal tokenization changes (abstracted by ngx-markdown) | No code changes needed |
 
 ### Compatibility Verified
 
-| Package | Current | Angular 21 Compatible? |
+| Package | Version | Angular 21 Compatible? |
 |---------|---------|------------------------|
-| @jsverse/transloco | ^8.2.0 | Yes (supports >=16) |
-| zone.js | ~0.16.0 | Yes (latest; Angular 21 works with zone.js or zoneless) |
+| @jsverse/transloco | ^8.2.1 | Yes (supports >=16) |
+| zone.js | ~0.16.1 | Yes (latest; Angular 21 works with zone.js or zoneless) |
 | rxjs | ~7.8.2 | Yes (Angular 21 requires ^6.5.3 or ^7.4.0) |
 | typescript | ~5.9.3 | Yes (Angular 21 requires >=5.9.0 <6.0.0) |
 
@@ -146,49 +144,21 @@ pnpm run lint:all
 
 #### 5.1 Update dependencies in package.json
 
+Updated to:
 ```json
 {
   "dependencies": {
-    "marked": "^17.0.0",
-    "ngx-markdown": "^21.0.1"
+    "marked": "^17.0.5",
+    "ngx-markdown": "^21.1.0"
   }
 }
 ```
 
-```bash
-pnpm install
-```
+#### 5.2 Migrate markdown providers to lazy-loaded routes
 
-#### 5.2 Update app.config.ts for SANITIZE token
+Rather than using the `SANITIZE` injection token approach originally planned, the markdown/mermaid/DOMPurify providers were moved out of the root `app.config.ts` into lazy-loaded route configurations (`tm.routes.ts` and `triage.routes.ts`) via a `provideMarkdownConfig()` helper. This reduced the initial bundle size since markdown rendering is not needed on the landing or login pages.
 
-**File:** `src/app/app.config.ts`
-
-**Current code (lines 312-314):**
-```typescript
-provideMarkdown({
-  sanitize: SecurityContext.NONE, // We handle sanitization via DOMPurify in the renderer
-}),
-```
-
-**Change to:**
-```typescript
-import { SANITIZE } from 'ngx-markdown';
-
-// ... in providers array:
-provideMarkdown(),
-{
-  provide: SANITIZE,
-  useValue: (html: string) => html, // No-op since DOMPurify handles sanitization in markedOptionsFactory
-},
-```
-
-Note: The project uses DOMPurify in the custom renderer (`markedOptionsFactory`, lines 133-265), so the SANITIZE provider just passes through. The actual sanitization happens in `markedOptionsFactory`.
-
-**Verify:**
-```bash
-pnpm run build
-pnpm test
-```
+The root `app.config.ts` no longer directly references `provideMarkdown()`. The DOMPurify-based sanitization continues to be handled in `markedOptionsFactory`.
 
 ---
 
@@ -196,76 +166,32 @@ pnpm test
 
 #### 6.1 Update dependencies in package.json
 
+Updated to:
 ```json
 {
   "devDependencies": {
-    "vitest": "^4.0.0",
-    "@vitest/coverage-v8": "^4.0.0",
-    "@vitest/ui": "^4.0.0"
+    "vitest": "^4.1.2",
+    "@vitest/coverage-v8": "^4.1.2",
+    "@vitest/ui": "^4.1.2"
   }
 }
 ```
 
-```bash
-pnpm install
-```
+#### 6.2 Mock cleanup handled via vitest config
 
-#### 6.2 Update test-setup.ts for mock behavior change
-
-**File:** `src/test-setup.ts`
-
-**Current code (lines 14-18):**
-```typescript
-afterEach(() => {
-  // Restore all mocks/spies after each test to prevent cross-test contamination
-  // This is critical for tests that spy on global objects like crypto, window, etc.
-  vi.restoreAllMocks();
-});
-```
-
-**Change to:**
-```typescript
-afterEach(() => {
-  // Reset all mocks (vi.fn() and vi.spyOn()) - clears call history and implementations
-  vi.resetAllMocks();
-  // Restore original implementations for vi.spyOn() mocks
-  // In Vitest 4, restoreAllMocks only affects spyOn, not vi.fn()
-  vi.restoreAllMocks();
-});
-```
-
-**Verify:**
-```bash
-pnpm test
-pnpm run test:coverage
-```
+Rather than manually calling `vi.resetAllMocks()` and `vi.restoreAllMocks()` in `test-setup.ts`, the Vitest 4 mock behavior change was addressed by setting `restoreMocks: true` and `clearMocks: true` in the vitest configuration. The manual `afterEach` block was removed from `src/test-setup.ts`.
 
 ---
 
 ### Phase 7: Update @analogjs/vite-plugin-angular
 
-Check for Angular 21 compatible version:
-```bash
-npm view @analogjs/vite-plugin-angular versions --json | tail -5
-```
-
-Update to latest compatible version (likely ^2.3.x or higher):
+Updated to ^2.3.1, which provides stable Angular 21 support:
 ```json
 {
   "devDependencies": {
-    "@analogjs/vite-plugin-angular": "^2.3.0"
+    "@analogjs/vite-plugin-angular": "^2.3.1"
   }
 }
-```
-
-If no stable Angular 21 compatible version exists, try:
-```bash
-pnpm add -D @analogjs/vite-plugin-angular@beta
-```
-
-**Verify:**
-```bash
-pnpm test
 ```
 
 ---
@@ -301,35 +227,37 @@ pnpm run format
 
 ### Package Version Summary
 
-| Package | Current | Target |
-|---------|---------|--------|
-| @angular/* | ^20.3.16 | ^21.x |
-| @angular/material | ^20.2.14 | ^21.x |
-| @angular/cdk | ^20.2.14 | ^21.x |
-| @angular-devkit/build-angular | ^20.3.14 | ^21.x |
-| @angular/cli | ^20.3.14 | ^21.x |
-| @angular-eslint/* | ^20.7.0 | ^21.x |
-| ngx-markdown | ^20.1.0 | ^21.0.1 |
-| marked | ^16.4.2 | ^17.0.0 |
-| vitest | ^3.2.4 | ^4.0.0 |
-| @vitest/coverage-v8 | ^3.2.4 | ^4.0.0 |
-| @vitest/ui | ^3.2.4 | ^4.0.0 |
-| @analogjs/vite-plugin-angular | ^2.2.2 | ^2.3.x (TBD) |
+| Package | Previous | Current |
+|---------|----------|---------|
+| @angular/* | ^20.3.16 | ^21.2.6 |
+| @angular/material | ^20.2.14 | ^21.2.4 |
+| @angular/cdk | ^20.2.14 | ^21.2.4 |
+| @angular-devkit/build-angular | ^20.3.14 | ^21.2.5 |
+| @angular/cli | ^20.3.14 | ^21.2.5 |
+| @angular-eslint/* | ^20.7.0 | ^21.3.1 |
+| ngx-markdown | ^20.1.0 | ^21.1.0 |
+| marked | ^16.4.2 | ^17.0.5 |
+| vitest | ^3.2.4 | ^4.1.2 |
+| @vitest/coverage-v8 | ^3.2.4 | ^4.1.2 |
+| @vitest/ui | ^3.2.4 | ^4.1.2 |
+| @analogjs/vite-plugin-angular | ^2.2.2 | ^2.3.1 |
 
 **Unchanged (verified compatible):**
 - typescript: ~5.9.3 (Angular 21 requires >=5.9.0 <6.0.0)
-- zone.js: ~0.16.0 (latest available; Angular 21 supports zoneless but zone.js still works)
+- zone.js: ~0.16.1 (Angular 21 supports zoneless but zone.js still works)
 - rxjs: ~7.8.2 (Angular 21 requires ^6.5.3 || ^7.4.0)
-- @jsverse/transloco: ^8.2.0 (supports Angular >=16, which includes 21)
+- @jsverse/transloco: ^8.2.1 (supports Angular >=16, which includes 21)
 - @antv/x6: 2.19.2 (pinned, not updating per user request)
 
 ---
 
-### Critical Files to Modify
+### Critical Files Modified
 
 1. `package.json` - All dependency version updates
-2. `src/app/app.config.ts` - ngx-markdown SANITIZE token migration
-3. `src/test-setup.ts` - Vitest 4 mock behavior change
+2. `src/app/app.config.ts` - Removed direct `provideMarkdown()` call (moved to lazy-loaded routes)
+3. `tm.routes.ts`, `triage.routes.ts` - Added `provideMarkdownConfig()` for lazy-loaded markdown providers
+4. `vitest.config.ts` (or equivalent) - Added `restoreMocks: true`, `clearMocks: true`
+5. `src/test-setup.ts` - Removed manual `vi.restoreAllMocks()` afterEach block
 
 ---
 
@@ -345,22 +273,22 @@ The migration branch can be preserved for debugging.
 
 ---
 
-### Risk Assessment
+### Risk Assessment (Retrospective)
 
-| Risk | Impact | Mitigation |
-|------|--------|------------|
-| @analogjs/vite-plugin-angular not yet Angular 21 compatible | High | Check releases before starting; may need beta version |
-| ngx-markdown SANITIZE change breaks markdown | Medium | Documented migration; test note editor thoroughly |
-| Vitest 4 mock changes cause test failures | Medium | vi.resetAllMocks() + vi.restoreAllMocks() pattern |
-| Angular Material 21 component API changes | Low | No custom Material overrides in codebase |
+| Risk | Impact | Outcome |
+|------|--------|---------|
+| @analogjs/vite-plugin-angular not yet Angular 21 compatible | High | Resolved: v2.3.1 supports Angular 21 |
+| ngx-markdown SANITIZE change breaks markdown | Medium | Resolved: Moved to lazy-loaded route providers |
+| Vitest 4 mock changes cause test failures | Medium | Resolved: Handled via vitest config options |
+| Angular Material 21 component API changes | Low | No issues encountered |
 
 ---
 
 ### Future: Zoneless Migration (Deferred)
 
 Angular 21 defaults to zoneless for new apps. This codebase will continue using zone.js for now due to:
-- 33 `detectChanges()` calls across 9 components (heavy in DFD/collaboration)
-- 4 NgZone usages for performance optimization (activity tracking, session timers)
+- 58 `detectChanges()` calls across 13 files (heavy in DFD/collaboration, dashboard, triage, inline-edit)
+- 17 NgZone usages across 6 files for performance optimization (activity tracking, session management, token validity)
 - AntV/X6 graph events fire outside Angular context
 - Test infrastructure depends on zone.js
 
@@ -375,7 +303,7 @@ Angular 21 defaults to zoneless for new apps. This codebase will continue using 
 
 ## Related Documentation
 
-- [Getting Started with Development](Getting-Started-with-Development) - Development environment setup
-- [Testing](Testing) - Testing strategies and tools
-- [Architecture and Design](Architecture-and-Design) - System architecture overview
-- [Contributing](Contributing) - Contribution guidelines
+- [[Getting-Started-with-Development]] - Development environment setup
+- [[Testing]] - Testing strategies and tools
+- [[Architecture-and-Design]] - System architecture overview
+- [[Contributing]] - Contribution guidelines

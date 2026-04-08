@@ -1,6 +1,6 @@
 # Performance Troubleshooting
 
-This guide helps identify and resolve performance bottlenecks in TMI deployments, covering server, database, network, and client-side performance issues.
+This guide helps you identify and resolve performance bottlenecks in TMI deployments, covering server, database, network, and client-side performance issues.
 
 ## Identifying Bottlenecks
 
@@ -22,7 +22,7 @@ Key metrics to monitor:
 top -b -n 1 | grep tmiserver
 
 # Check response time
-time curl http://localhost:8080/api/v1/threat-models
+time curl http://localhost:8080/threat_models
 
 # Check database connections
 psql -d tmi -c "SELECT count(*) FROM pg_stat_activity WHERE datname='tmi'"
@@ -39,22 +39,26 @@ netstat -an | grep ESTABLISHED | wc -l
 
 ### Performance Profiling
 
-**Enable pprof endpoints** (development only):
+> **Note:** TMI does not currently expose pprof endpoints. If you need runtime profiling, you
+> would need to build a custom binary with `net/http/pprof` imported and a debug listener
+> enabled. The examples below assume such a build is available.
+
+**Enable pprof endpoints** (custom development build only):
 ```bash
 # CPU profile
-curl http://localhost:8080/debug/pprof/profile?seconds=30 > cpu.prof
+curl http://localhost:6060/debug/pprof/profile?seconds=30 > cpu.prof
 go tool pprof cpu.prof
 
 # Memory profile
-curl http://localhost:8080/debug/pprof/heap > mem.prof
+curl http://localhost:6060/debug/pprof/heap > mem.prof
 go tool pprof mem.prof
 
 # Goroutine profile (check for leaks)
-curl http://localhost:8080/debug/pprof/goroutine > goroutine.prof
+curl http://localhost:6060/debug/pprof/goroutine > goroutine.prof
 go tool pprof goroutine.prof
 
 # Blocking profile
-curl http://localhost:8080/debug/pprof/block > block.prof
+curl http://localhost:6060/debug/pprof/block > block.prof
 go tool pprof block.prof
 ```
 
@@ -84,12 +88,12 @@ go tool pprof -pdf cpu.prof > cpu_profile.pdf
 # Check CPU usage by process
 top -o %CPU
 
-# Profile CPU usage
-curl http://localhost:8080/debug/pprof/profile?seconds=30 > cpu.prof
-go tool pprof -top cpu.prof
+# Profile CPU usage (requires custom pprof-enabled build, see Performance Profiling section)
+# curl http://localhost:6060/debug/pprof/profile?seconds=30 > cpu.prof
+# go tool pprof -top cpu.prof
 
-# Check for CPU-intensive queries
-grep '"duration":[0-9][0-9][0-9][0-9]' logs/tmi.log | head -20
+# Check for slow requests in structured JSON logs (duration is in Go duration format, e.g. "1.234s")
+grep '"duration":"[0-9]*\.[0-9]*s"' logs/tmi.log | head -20
 ```
 
 **Common causes and solutions**:
@@ -101,9 +105,9 @@ grep '"duration":[0-9][0-9][0-9][0-9]' logs/tmi.log | head -20
 
 2. **Too many goroutines**:
    ```bash
-   # Check goroutine count
-   curl http://localhost:8080/debug/pprof/goroutine > goroutine.prof
-   go tool pprof -top goroutine.prof
+   # Check goroutine count (requires custom pprof-enabled build)
+   # curl http://localhost:6060/debug/pprof/goroutine > goroutine.prof
+   # go tool pprof -top goroutine.prof
    ```
 
 3. **JSON serialization overhead**:
@@ -139,15 +143,15 @@ grep '"duration":[0-9][0-9][0-9][0-9]' logs/tmi.log | head -20
 free -h
 ps aux --sort=-%mem | head -10
 
-# Memory profile
-curl http://localhost:8080/debug/pprof/heap > mem.prof
-go tool pprof -top mem.prof
+# Memory profile (requires custom pprof-enabled build)
+# curl http://localhost:6060/debug/pprof/heap > mem.prof
+# go tool pprof -top mem.prof
 
-# Check for memory leaks
-curl http://localhost:8080/debug/pprof/heap > mem1.prof
+# Check for memory leaks (requires custom pprof-enabled build)
+# curl http://localhost:6060/debug/pprof/heap > mem1.prof
 # Wait 10 minutes
-curl http://localhost:8080/debug/pprof/heap > mem2.prof
-go tool pprof -base=mem1.prof mem2.prof
+# curl http://localhost:6060/debug/pprof/heap > mem2.prof
+# go tool pprof -base=mem1.prof mem2.prof
 ```
 
 **Common causes**:
@@ -182,7 +186,7 @@ go tool pprof -base=mem1.prof mem2.prof
 2. **Implement pagination**:
    ```bash
    # Use limit and offset
-   GET /api/v1/threat-models?limit=50&offset=0
+   GET /threat_models?limit=50&offset=0
    ```
 
 3. **Optimize caching**:
@@ -212,13 +216,13 @@ go tool pprof -base=mem1.prof mem2.prof
 **Diagnosis**:
 ```bash
 # Measure endpoint response times
-time curl http://localhost:8080/api/v1/threat-models
+time curl http://localhost:8080/threat_models
 
-# Find slow requests in logs
-grep '"duration":[5-9][0-9][0-9]' logs/tmi.log | head -20
+# Find slow requests in structured JSON logs (slog duration format)
+grep '"duration":"[0-9]*\.[0-9]*s"' logs/tmi.log | head -20
 
-# Profile request handling
-curl http://localhost:8080/debug/pprof/profile?seconds=30 > cpu.prof
+# Profile request handling (requires custom pprof-enabled build)
+# curl http://localhost:6060/debug/pprof/profile?seconds=30 > cpu.prof
 ```
 
 **Common causes**:
@@ -348,9 +352,9 @@ SELECT * FROM threat_models WHERE owner = 'user123';
 
 4. **Use connection pooling**:
    ```bash
-   # Configure connection pool size
-   export DB_MAX_CONNECTIONS=25
-   export DB_MAX_IDLE_CONNECTIONS=5
+   # Configure connection pool size (defaults: MaxOpen=10, MaxIdle=2)
+   export TMI_DB_MAX_OPEN_CONNS=25
+   export TMI_DB_MAX_IDLE_CONNS=5
    ```
 
 ### High Database CPU
@@ -433,8 +437,9 @@ WHERE datname = 'tmi';
 
 1. **Increase connection pool size** (carefully):
    ```bash
-   # Application side
-   export DB_MAX_CONNECTIONS=50
+   # Application side (defaults: MaxOpen=10, MaxIdle=2, MaxLifetime=240s, MaxIdleTime=30s)
+   export TMI_DB_MAX_OPEN_CONNS=50
+   export TMI_DB_MAX_IDLE_CONNS=10
 
    # Database side
    # Edit postgresql.conf
@@ -470,7 +475,9 @@ WHERE datname = 'tmi';
 
 4. **Reduce connection lifetime**:
    ```bash
-   export DB_MAX_CONNECTION_LIFETIME=5m
+   # Value is in seconds (default: 240 = 4 minutes)
+   export TMI_DB_CONN_MAX_LIFETIME=300
+   export TMI_DB_CONN_MAX_IDLE_TIME=30
    ```
 
 ### Database Disk I/O
@@ -553,7 +560,7 @@ ping api.example.com
 traceroute api.example.com
 
 # Test HTTP latency
-time curl -w "@curl-format.txt" -o /dev/null -s http://api.example.com/health
+time curl -w "@curl-format.txt" -o /dev/null -s http://api.example.com/
 
 # curl-format.txt:
 # time_namelookup: %{time_namelookup}\n
@@ -587,10 +594,8 @@ time curl -w "@curl-format.txt" -o /dev/null -s http://api.example.com/health
    - Reduce DNS lookups
 
 4. **Enable compression**:
-   ```bash
-   # Enable gzip compression
-   export COMPRESSION_ENABLED=true
-   ```
+   - Configure gzip compression at the reverse proxy or load balancer level
+   - TMI does not currently have a built-in compression toggle
 
 5. **Use connection pooling**:
    - Reuse connections
@@ -615,7 +620,7 @@ speedtest-cli
 nethogs
 
 # Check API response sizes
-curl -w "Size: %{size_download} bytes\n" -o /dev/null -s http://api.example.com/api/v1/threat-models
+curl -w "Size: %{size_download} bytes\n" -o /dev/null -s http://api.example.com/threat_models
 ```
 
 **Solutions**:
@@ -626,11 +631,8 @@ curl -w "Size: %{size_download} bytes\n" -o /dev/null -s http://api.example.com/
 
 2. **Optimize response payloads**:
    ```bash
-   # Return only necessary fields
-   GET /api/v1/threat-models?fields=id,name,owner
-
-   # Use pagination
-   GET /api/v1/threat-models?limit=20&offset=0
+   # Use pagination to limit response size
+   GET /threat_models?limit=20&offset=0
    ```
 
 3. **Implement caching**:
@@ -810,7 +812,13 @@ redis-cli INFO commandstats
 
 3. **Cache aggressively**:
    - Cache at multiple layers
-   - Use appropriate TTLs
+   - TMI uses the following default cache TTLs in Redis:
+     - ThreatModel: 10 minutes
+     - Diagram: 2 minutes
+     - SubResource (threats, documents, notes, repositories, assets): 5 minutes
+     - Authorization data: 15 minutes
+     - Metadata: 7 minutes
+     - Paginated lists: 5 minutes
    - Invalidate stale cache
 
 4. **Scale horizontally**:
@@ -826,9 +834,9 @@ redis-cli INFO commandstats
 ### Performance Checklist
 
 **Server**:
-- [ ] pprof profiling enabled (development)
-- [ ] Structured logging with performance metrics
-- [ ] Connection pooling configured
+- [ ] Structured JSON logging via slog enabled (production mode; text format in dev mode)
+- [ ] Log output going to `logs/tmi.log` with rotation configured
+- [ ] Connection pooling configured (`TMI_DB_MAX_OPEN_CONNS`, `TMI_DB_MAX_IDLE_CONNS`, `TMI_DB_CONN_MAX_LIFETIME`, `TMI_DB_CONN_MAX_IDLE_TIME`)
 - [ ] Graceful shutdown implemented
 - [ ] Resource limits set (memory, CPU)
 

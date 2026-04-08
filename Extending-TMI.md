@@ -41,20 +41,23 @@ Addons are webhook-based services that:
 
 #### 1. Register Webhook
 
-First, create a webhook subscription:
+First, have a TMI administrator create a webhook subscription:
 
 ```bash
-POST /webhooks
-Authorization: Bearer {jwt}
+POST /admin/webhooks/subscriptions
+Authorization: Bearer {admin_jwt}
 Content-Type: application/json
 
 {
   "name": "My Addon Service",
   "url": "https://my-service.example.com/webhooks/tmi",
-  "events": [],
-  "secret": "your-hmac-secret-128-chars-minimum"
+  "events": ["addon.invoked"],
+  "secret": "your-hmac-secret-min-16-chars"
 }
 ```
+
+The `events` array must contain at least one event type. For addons, use `"addon.invoked"`.
+The `secret` field is optional (auto-generated if omitted); if provided, it must be between 16 and 128 characters.
 
 Save the `webhook_id` from response.
 
@@ -72,9 +75,14 @@ Content-Type: application/json
   "webhook_id": "{webhook_id_from_step_1}",
   "description": "Automated STRIDE threat analysis",
   "icon": "material-symbols:security",
-  "objects": ["threat_model", "asset"]
+  "objects": ["threat_model", "asset"],
+  "threat_model_id": "optional-uuid-to-scope-to-a-specific-threat-model"
 }
 ```
+
+The `objects` field accepts: `threat_model`, `diagram`, `asset`, `threat`, `document`, `note`, `repository`, `metadata`, `survey`, `survey_response`.
+The optional `threat_model_id` scopes the addon to a specific threat model.
+The optional `parameters` array declares typed parameter definitions for client UI generation (max 20).
 
 #### 3. Implement Webhook Endpoint
 
@@ -95,25 +103,29 @@ POST /webhooks/tmi
 Content-Type: application/json
 X-Webhook-Event: addon.invoked
 X-Webhook-Delivery-Id: 550e8400-e29b-41d4-a716-446655440000
+X-Webhook-Subscription-Id: 660e8400-e29b-41d4-a716-446655440001
 X-Webhook-Signature: sha256=abc123...
 User-Agent: TMI-Webhook/1.0
 
 {
   "event_type": "addon.invoked",
-  "delivery_id": "550e8400-e29b-41d4-a716-446655440000",
   "threat_model_id": "789e0123-e45b-67c8-d901-234567890abc",
   "object_type": "asset",
   "object_id": "def01234-5678-90ab-cdef-1234567890ab",
   "timestamp": "2025-11-08T12:00:00Z",
   "data": {
     "addon_id": "123e4567-e89b-12d3-a456-426614174000",
-    "payload": {
+    "user_data": {
       "user_param_1": "value1",
       "user_param_2": "value2"
     }
   }
 }
 ```
+
+Note: The `delivery_id` is sent in the `X-Webhook-Delivery-Id` header, not in the JSON body.
+The `X-Webhook-Subscription-Id` header identifies the webhook subscription.
+User-provided invocation data appears under `data.user_data` (not `data.payload`).
 
 #### Step 2: Verify HMAC Signature
 
@@ -169,18 +181,22 @@ def handle_invocation():
         return 'Invalid signature', 401
 
     payload = request.json
-    delivery_id = payload['delivery_id']
+    delivery_id = request.headers.get('X-Webhook-Delivery-Id')
 
     # Queue for async processing
-    task_queue.enqueue(process_invocation, payload)
+    task_queue.enqueue(process_invocation, delivery_id, payload)
 
-    # Respond immediately (TMI marks as in_progress)
-    return '', 200
+    # Respond immediately
+    # Return X-TMI-Callback: async header to tell TMI this will be handled asynchronously
+    return '', 200, {'X-TMI-Callback': 'async'}
 ```
+
+If you return the `X-TMI-Callback: async` header, TMI marks the delivery as `in_progress` and waits for your status callbacks. Without this header, a 2xx response marks the delivery as `delivered` immediately.
 
 #### Step 4: Update Status During Processing
 
-Call back to TMI:
+Call back to TMI using the `POST /webhook-deliveries/{delivery_id}/status` endpoint.
+Authentication is via HMAC signature over the request body (no JWT required):
 
 ```python
 import requests
@@ -209,9 +225,7 @@ def update_status(delivery_id, status, percent, message):
     return response.status_code == 200
 
 # During processing
-def process_invocation(payload):
-    delivery_id = payload['delivery_id']
-
+def process_invocation(delivery_id, payload):
     # Started
     update_status(delivery_id, "in_progress", 10, "Starting analysis...")
 
@@ -224,16 +238,14 @@ def process_invocation(payload):
     # More work
     generate_report(payload)
 
-    # Completed
+    # Completed (maps to "delivered" internally)
     update_status(delivery_id, "completed", 100, "Analysis complete")
 ```
 
 #### Step 5: Handle Failures
 
 ```python
-def process_invocation(payload):
-    delivery_id = payload['delivery_id']
-
+def process_invocation(delivery_id, payload):
     try:
         analyze_threats(payload)
         update_status(delivery_id, "completed", 100, "Success")
@@ -250,7 +262,8 @@ def process_invocation(payload):
 
 **Endpoint**: `POST /webhook-deliveries/{delivery_id}/status`
 
-**Authentication**: HMAC signature (no JWT required)
+**Authentication**: HMAC signature over the request body using the webhook subscription secret (no JWT required).
+The signature must be sent in the `X-Webhook-Signature` header.
 
 **Request**:
 ```json
@@ -261,20 +274,28 @@ def process_invocation(payload):
 }
 ```
 
-**Valid Statuses**:
+**Callback Statuses** (what you send):
 - `in_progress` (0-99%)
-- `completed` (100%)
+- `completed` (100%) - mapped to `delivered` internally
 - `failed` (0%)
+
+**Internal Delivery Statuses** (what GET returns):
+- `pending` - queued, not yet sent
+- `in_progress` - acknowledged by receiver, processing
+- `delivered` - completed successfully
+- `failed` - permanently failed
 
 **Status Transitions**:
 ```
-pending → in_progress → completed
+pending → in_progress → delivered (via "completed" callback)
                       → failed
 ```
 
-**Invalid transitions** (return 409):
-- `completed → in_progress`
-- `failed → in_progress`
+**Invalid transitions** (return 409 Conflict):
+- `delivered → *` (terminal state)
+- `failed → *` (terminal state)
+
+**Checking Delivery Status**: `GET /webhook-deliveries/{delivery_id}` supports dual authentication: JWT (for admins, subscription owners, or addon invokers) or HMAC signature over the delivery ID string.
 
 ### Complete Example (Python Flask)
 
@@ -286,7 +307,7 @@ import json
 import requests
 
 app = Flask(__name__)
-WEBHOOK_SECRET = "your-128-char-secret"
+WEBHOOK_SECRET = "your-webhook-secret"  # 16-128 characters, or auto-generated
 TMI_BASE_URL = "https://tmi.example.com"
 
 def verify_signature(payload_bytes, signature, secret):
@@ -330,17 +351,16 @@ def handle_invocation():
 
     # Parse payload
     data = request.json
-    delivery_id = data['delivery_id']
+    delivery_id = request.headers.get('X-Webhook-Delivery-Id')
 
     # Queue for async processing
-    task_queue.enqueue(process_invocation, data)
+    task_queue.enqueue(process_invocation, delivery_id, data)
 
-    # Respond immediately
-    return '', 200
+    # Respond immediately with async callback header
+    return '', 200, {'X-TMI-Callback': 'async'}
 
-def process_invocation(data):
-    delivery_id = data['delivery_id']
-    user_payload = data['payload']
+def process_invocation(delivery_id, data):
+    user_payload = data.get('data', {}).get('user_data', {})
 
     try:
         # Start
@@ -366,14 +386,12 @@ if __name__ == '__main__':
 
 #### 1. Idempotency
 
-Handle duplicate invocations:
+Handle duplicate invocations using the delivery ID from the header:
 
 ```python
 cache = {}
 
-def process_invocation(payload):
-    delivery_id = payload['delivery_id']
-
+def process_invocation(delivery_id, payload):
     # Check if already processed
     if delivery_id in cache:
         logger.info(f"Duplicate invocation: {delivery_id}")
@@ -450,12 +468,15 @@ def process_invocation(payload):
 ngrok http 8000
 ```
 
-2. Register webhook with ngrok URL:
+2. Register webhook with ngrok URL (admin only):
 ```bash
-POST /webhooks
+POST /admin/webhooks/subscriptions
+Authorization: Bearer {admin_jwt}
+
 {
+  "name": "Dev Addon",
   "url": "https://abc123.ngrok.io/webhooks/tmi",
-  ...
+  "events": ["addon.invoked"]
 }
 ```
 
@@ -494,21 +515,28 @@ curl -X POST https://tmi.example.com/webhook-deliveries/{id}/status \
 
 ### Event Webhooks
 
-Subscribe to TMI events:
+Subscribe to TMI events. Webhook subscriptions are managed by administrators.
 
-**Available Events**:
-- `threat_model.created`
-- `threat_model.updated`
-- `threat_model.deleted`
-- `diagram.created`
-- `diagram.updated`
-- `threat.created`
-- `threat.updated`
+**Available Events** (follows `{resource}.{action}` pattern):
 
-**Register Webhook**:
+| Resource | Events |
+|----------|--------|
+| Threat Model | `threat_model.created`, `threat_model.updated`, `threat_model.deleted` |
+| Diagram | `diagram.created`, `diagram.updated`, `diagram.deleted` |
+| Document | `document.created`, `document.updated`, `document.deleted` |
+| Note | `note.created`, `note.updated`, `note.deleted` |
+| Repository | `repository.created`, `repository.updated`, `repository.deleted` |
+| Asset | `asset.created`, `asset.updated`, `asset.deleted` |
+| Threat | `threat.created`, `threat.updated`, `threat.deleted` |
+| Metadata | `metadata.created`, `metadata.updated`, `metadata.deleted` |
+| Survey | `survey.created`, `survey.updated`, `survey.deleted` |
+| Survey Response | `survey_response.created`, `survey_response.updated`, `survey_response.deleted` |
+| Addon | `addon.invoked` |
+
+**Register Webhook** (admin only):
 ```bash
-POST /webhooks
-Authorization: Bearer {jwt}
+POST /admin/webhooks/subscriptions
+Authorization: Bearer {admin_jwt}
 Content-Type: application/json
 
 {
@@ -519,21 +547,26 @@ Content-Type: application/json
 }
 ```
 
+The `secret` is optional (auto-generated if omitted); if provided, must be 16-128 characters.
+You can optionally include `threat_model_id` to scope the subscription to a single threat model.
+
 **Receive Event**:
 ```http
-POST /webhooks
+POST /your-webhook-endpoint
 Content-Type: application/json
 X-Webhook-Event: threat_model.created
+X-Webhook-Delivery-Id: 550e8400-e29b-41d4-a716-446655440000
+X-Webhook-Subscription-Id: 660e8400-e29b-41d4-a716-446655440001
 X-Webhook-Signature: sha256=...
+User-Agent: TMI-Webhook/1.0
 
 {
-  "event": "threat_model.created",
+  "event_type": "threat_model.created",
+  "threat_model_id": "789e0123-e45b-67c8-d901-234567890abc",
+  "object_type": "threat_model",
+  "object_id": "789e0123-e45b-67c8-d901-234567890abc",
   "timestamp": "2025-11-08T12:00:00Z",
-  "data": {
-    "id": "uuid",
-    "name": "New Threat Model",
-    "owner": "alice@example.com"
-  }
+  "data": { ... }
 }
 ```
 
@@ -736,8 +769,8 @@ See `https://github.com/ericfitz/tmi-clients` for:
 
 ### Documentation
 
-- [API Integration Guide](API-Integration.md) - REST and WebSocket APIs
-- [Architecture](Architecture-and-Design.md) - System design
+- [[API-Integration]] - REST and WebSocket APIs
+- [[Architecture-and-Design]] - System design
 - Developer docs in `/docs/developer/` of repositories
 
 ### Support
@@ -747,6 +780,6 @@ See `https://github.com/ericfitz/tmi-clients` for:
 
 ## Next Steps
 
-- [API Integration](API-Integration.md) - Learn the APIs
-- [Architecture and Design](Architecture-and-Design.md) - Understand the system
-- [Getting Started](Getting-Started-with-Development.md) - Set up development environment
+- [[API-Integration]] - Learn the APIs
+- [[Architecture-and-Design]] - Understand the system
+- [[Getting-Started-with-Development]] - Set up your development environment

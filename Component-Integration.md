@@ -69,15 +69,27 @@ The web application needs to know where to find the API server.
 Edit `src/environments/environment.prod.ts`:
 
 ```typescript
-export const environment = {
+export const environment: Environment = {
   production: true,
-  apiUrl: 'https://api.tmi.example.com',  // Your TMI API server URL
   logLevel: 'ERROR',
+  apiUrl: 'https://api.tmi.example.com/v1',  // Your TMI API server URL
   authTokenExpiryMinutes: 60,
   operatorName: 'TMI Operator',
   operatorContact: 'support@example.com',
+  operatorJurisdiction: '',
+  securityConfig: {
+    enableHSTS: true,
+    hstsMaxAge: 31536000,
+    hstsIncludeSubDomains: true,
+    hstsPreload: false,
+    frameOptions: 'DENY',
+    referrerPolicy: 'strict-origin-when-cross-origin',
+    permissionsPolicy: 'camera=(), microphone=(), geolocation=()',
+  },
 };
 ```
+
+The `apiUrl` can also be overridden at runtime via the `TMI_API_URL` environment variable when running the containerized web application.
 
 **Important**: The `apiUrl` must be accessible from users' browsers. Options:
 
@@ -98,7 +110,12 @@ export const environment = {
 
 If web app and API are on different domains, configure CORS in TMI server.
 
-**Environment Variable**:
+**Environment Variable** (for general HTTP CORS):
+```bash
+TMI_CORS_ALLOWED_ORIGINS="https://tmi.example.com,https://www.tmi.example.com"
+```
+
+**Environment Variable** (for WebSocket origin checking, separate from HTTP CORS):
 ```bash
 WEBSOCKET_ALLOWED_ORIGINS="https://tmi.example.com,https://www.tmi.example.com"
 ```
@@ -107,14 +124,13 @@ WEBSOCKET_ALLOWED_ORIGINS="https://tmi.example.com,https://www.tmi.example.com"
 ```yaml
 server:
   cors:
-    allowed_origins:
-      - "https://tmi.example.com"
-      - "https://www.tmi.example.com"
-  websocket:
+    # Env: TMI_CORS_ALLOWED_ORIGINS (comma-separated)
     allowed_origins:
       - "https://tmi.example.com"
       - "https://www.tmi.example.com"
 ```
+
+**Note**: `TMI_CORS_ALLOWED_ORIGINS` controls HTTP CORS headers for REST API requests. `WEBSOCKET_ALLOWED_ORIGINS` is a separate setting that controls which origins may establish WebSocket connections. In production, both should typically be set to the same value(s).
 
 ### Step 2: Configure OAuth Flow
 
@@ -132,19 +148,23 @@ This is where users land after authenticating with the provider.
 
 Configure the OAuth callback URL that TMI server uses:
 
-**Environment Variable**:
-```bash
-OAUTH_CALLBACK_URL="https://api.tmi.example.com/oauth2/callback"
-```
-
-**Configuration File**:
+**Configuration File** (`config-production.yml`):
 ```yaml
 auth:
   oauth:
     callback_url: "https://api.tmi.example.com/oauth2/callback"
+    providers:
+      google:
+        enabled: true
+        client_id: ""    # Set via env var OAUTH_PROVIDERS_GOOGLE_CLIENT_ID
+        client_secret: "" # Set via env var OAUTH_PROVIDERS_GOOGLE_CLIENT_SECRET
+      github:
+        enabled: true
+        client_id: ""    # Set via env var OAUTH_PROVIDERS_GITHUB_CLIENT_ID
+        client_secret: "" # Set via env var OAUTH_PROVIDERS_GITHUB_CLIENT_SECRET
 ```
 
-**Important**: The web app handles the user-facing callback, then sends the authorization code to the TMI server's token exchange endpoint.
+**Important**: OAuth client IDs and secrets should be set via environment variables (e.g., `OAUTH_PROVIDERS_GOOGLE_CLIENT_ID`), not committed in configuration files. The web app handles the user-facing callback, then sends the authorization code to the TMI server's token exchange endpoint.
 
 #### OAuth Flow Integration
 
@@ -170,16 +190,13 @@ Ensure TMI server can connect to PostgreSQL and Redis.
 psql -h postgres-host -U tmi_user -d tmi -c "SELECT version();"
 ```
 
-**Configure TMI server**:
+**Configure TMI server** (connection URL, required):
 
 ```bash
-POSTGRES_HOST=postgres.example.com
-POSTGRES_PORT=5432
-POSTGRES_USER=tmi_user
-POSTGRES_PASSWORD=secure_password
-POSTGRES_DATABASE=tmi
-POSTGRES_SSL_MODE=require
+TMI_DATABASE_URL="postgres://tmi_user:secure_password@postgres.example.com:5432/tmi?sslmode=require"
 ```
+
+The `TMI_DATABASE_URL` environment variable is required and uses the standard connection URL format. The URL scheme determines the database type automatically. Supported schemes include `postgres://`, `mysql://`, `sqlserver://`, `sqlite:///`, and `oracle://`.
 
 **Verify migrations**:
 
@@ -200,14 +217,24 @@ redis-cli -h redis-host -p 6379 -a redis_password ping
 # Expected: PONG
 ```
 
-**Configure TMI server**:
+**Configure TMI server** (connection URL):
 
 ```bash
-REDIS_HOST=redis.example.com
-REDIS_PORT=6379
-REDIS_PASSWORD=redis_password
-REDIS_DB=0
+TMI_REDIS_URL="redis://redis_password@redis.example.com:6379/0"
 ```
+
+Alternatively, configure individual fields in `config-production.yml`:
+
+```yaml
+database:
+  redis:
+    host: "redis.example.com"
+    port: "6379"
+    password: "redis_password"
+    db: 0
+```
+
+If `TMI_REDIS_URL` is set, it takes precedence over individual fields.
 
 #### Network Configuration
 
@@ -446,14 +473,23 @@ nslookup api.tmi.example.com
 ### Step 1: Test API Server
 
 ```bash
-# Health check
-curl https://api.tmi.example.com/version
+# Health/info check (root endpoint)
+curl https://api.tmi.example.com/
 
-# Expected response:
+# Expected response (JSON when called without browser Accept header):
 {
-  "version": "1.0.0",
-  "build": "2025-11-12",
-  "go_version": "1.24"
+  "status": {
+    "code": "OK",
+    "time": "2025-11-12T12:00:00Z"
+  },
+  "service": {
+    "build": "1.4.0-abc1234 (production)",
+    "name": "TMI"
+  },
+  "api": {
+    "specification": "https://github.com/ericfitz/tmi/blob/main/api-schema/tmi-openapi.json",
+    "version": "1.4.0"
+  }
 }
 
 # Check OAuth providers
@@ -462,11 +498,13 @@ curl https://api.tmi.example.com/oauth2/providers
 # Expected response:
 {
   "providers": [
-    {"id": "google", "name": "Google", "icon": "google"},
-    {"id": "github", "name": "GitHub", "icon": "github"}
+    {"id": "google", "name": "Google", "icon": "fa-brands fa-google"},
+    {"id": "github", "name": "GitHub", "icon": "fa-brands fa-github"}
   ]
 }
 ```
+
+**Note**: The root endpoint (`/`) serves as both the health check and API info endpoint. When accessed from a browser (with `Accept: text/html`), it returns an HTML page. When the system is degraded, the response includes a `health` object with database and Redis status details.
 
 ### Step 2: Test Web Application
 
@@ -511,15 +549,30 @@ Should return threat models (empty array if none created yet).
 
 ### Step 5: Test WebSocket Connection
 
+TMI uses ticket-based authentication for WebSocket connections. The flow is:
+
+1. **Obtain a ticket** via an authenticated REST call:
 ```javascript
 // In browser console (after login)
-const ws = new WebSocket('wss://api.tmi.example.com/ws/diagrams/test-id');
+const sessionId = crypto.randomUUID();
+const response = await fetch(
+  `https://api.tmi.example.com/ws/ticket?session_id=${sessionId}`,
+  { headers: { 'Authorization': 'Bearer ' + localStorage.getItem('tmi_access_token') } }
+);
+const { ticket } = await response.json();
+```
+
+2. **Connect to WebSocket** using the ticket:
+```javascript
+const ws = new WebSocket(
+  `wss://api.tmi.example.com/ws/diagrams/${diagramId}?ticket=${ticket}&session_id=${sessionId}`
+);
 ws.onopen = () => console.log('WebSocket connected');
 ws.onerror = (error) => console.error('WebSocket error:', error);
 ws.onclose = () => console.log('WebSocket closed');
 ```
 
-**Note**: This will fail with 401 if not properly authenticated, but confirms WebSocket endpoint is accessible.
+**Note**: Tickets are single-use and expire after 30 seconds. The `GET /ws/ticket` endpoint requires a valid JWT (Bearer token or session cookie). The WebSocket connection itself authenticates via the `?ticket=` query parameter, not via headers.
 
 ## Common Integration Issues
 
@@ -528,7 +581,7 @@ ws.onclose = () => console.log('WebSocket closed');
 **Symptom**: Browser console shows CORS errors when calling API.
 
 **Solution**:
-1. Verify `WEBSOCKET_ALLOWED_ORIGINS` includes web app domain
+1. Verify `TMI_CORS_ALLOWED_ORIGINS` includes web app domain
 2. Check API server CORS configuration
 3. Ensure preflight requests are handled
 
@@ -568,11 +621,16 @@ curl -H "Origin: https://tmi.example.com" \
 
 **Test WebSocket**:
 ```bash
-# Test WebSocket endpoint (requires wscat)
+# First obtain a ticket (requires a valid JWT)
+TICKET=$(curl -s -H "Authorization: Bearer YOUR_TOKEN" \
+  "https://api.tmi.example.com/ws/ticket?session_id=test-session-id" | jq -r '.ticket')
+
+# Then connect using the ticket (requires wscat)
 npm install -g wscat
-wscat -c wss://api.tmi.example.com/ws/diagrams/test-id \
-  -H "Authorization: Bearer YOUR_TOKEN"
+wscat -c "wss://api.tmi.example.com/ws/diagrams/test-id?ticket=${TICKET}&session_id=test-session-id"
 ```
+
+**Note**: The ticket expires after 30 seconds and is single-use, so obtain it immediately before connecting.
 
 ### Issue 4: Database Connection Timeouts
 
@@ -690,8 +748,8 @@ if ! curl -f -s https://tmi.example.com > /dev/null; then
     exit 1
 fi
 
-# Check API
-if ! curl -f -s https://api.tmi.example.com/version > /dev/null; then
+# Check API (root endpoint serves as health check)
+if ! curl -f -s https://api.tmi.example.com/ > /dev/null; then
     echo "ERROR: API not responding"
     exit 1
 fi
@@ -752,14 +810,14 @@ Before going live:
 
 ## Next Steps
 
-- [Post-Deployment](Post-Deployment) - Final verification and testing
-- [Monitoring and Health](Monitoring-and-Health) - Set up ongoing monitoring
-- [Security Best Practices](Security-Best-Practices) - Additional hardening
+- [[Post-Deployment]] - Final verification and testing
+- [[Monitoring-and-Health]] - Set up ongoing monitoring
+- [[Security-Best-Practices]] - Additional hardening
 
 ## Related Pages
 
-- [Deploying TMI Server](Deploying-TMI-Server)
-- [Deploying TMI Web Application](Deploying-TMI-Web-Application)
-- [Setting Up Authentication](Setting-Up-Authentication)
-- [Database Setup](Database-Setup)
-- [Configuration Reference](Configuration-Reference)
+- [[Deploying-TMI-Server]]
+- [[Deploying-TMI-Web-Application]]
+- [[Setting-Up-Authentication]]
+- [[Database-Setup]]
+- [[Configuration-Reference]]

@@ -68,27 +68,23 @@ The relevant code is in `src/app/pages/tm/services/threat-model-authorization.se
 # Verify OAuth configuration
 grep -i oauth config-*.yml
 
-# Check environment variables
-echo $GITHUB_CLIENT_ID
-echo $GITHUB_CLIENT_SECRET
+# Check environment variables (provider-specific, e.g., for GitHub)
+env | grep OAUTH_PROVIDERS_GITHUB
 
 # Test provider reachability
 curl -I https://github.com/login/oauth/authorize
 
 # Check TMI OAuth endpoints
-curl http://localhost:8080/auth/github/login
+curl http://localhost:8080/oauth2/providers
 ```
 
 **Configuration Fix**:
-```yaml
-# In config-production.yml
-oauth:
-  providers:
-    - name: github
-      client_id: "your_client_id_here"
-      client_secret: "your_client_secret_here"
-      callback_url: "https://yourdomain.com/auth/github/callback"
-      enabled: true
+```bash
+# Set OAuth provider via environment variables (TMI_ prefix)
+export OAUTH_PROVIDERS_GITHUB_ENABLED=true
+export OAUTH_PROVIDERS_GITHUB_CLIENT_ID="your_client_id_here"
+export OAUTH_PROVIDERS_GITHUB_CLIENT_SECRET="your_client_secret_here"
+# Callback URL defaults to <base_url>/oauth2/callback
 ```
 
 See [[Setting-Up-Authentication]] for complete OAuth setup.
@@ -117,7 +113,7 @@ echo "YOUR_TOKEN" | cut -d'.' -f2 | base64 -d 2>/dev/null | jq .exp
 curl -H "Authorization: Bearer YOUR_TOKEN" http://localhost:8080/api/v1/threat-models
 
 # Re-authenticate to get new token
-curl http://localhost:8080/auth/github/login
+curl http://localhost:8080/oauth2/authorize?idp=github
 ```
 
 **Prevention**:
@@ -132,21 +128,19 @@ curl http://localhost:8080/auth/github/login
 - "Invalid signature" errors
 - Previously valid tokens rejected
 
-**Cause**: JWT_SECRET changed or not set consistently
+**Cause**: TMI_JWT_SECRET changed or not set consistently
 
 **Solution**:
 ```bash
-# Ensure JWT_SECRET is set consistently
-export JWT_SECRET="your-long-random-secret-256-bits"
+# Ensure TMI_JWT_SECRET is set consistently
+export TMI_JWT_SECRET="your-long-random-secret-256-bits"
 
-# Or set in config
-echo "jwt_secret: your-long-random-secret-256-bits" >> config-production.yml
-
+# Or set in config YAML under auth.jwt.secret
 # Restart server
 ./bin/tmiserver
 ```
 
-**Important**: Changing JWT_SECRET invalidates all existing tokens. Users must re-authenticate.
+**Important**: Changing TMI_JWT_SECRET invalidates all existing tokens. Users must re-authenticate.
 
 ## Connection Issues
 
@@ -166,10 +160,10 @@ pg_isready -h localhost -p 5432
 psql -h localhost -U postgres -d tmi
 
 # Check TMI database configuration
-grep -i db_ config-*.yml
+echo $TMI_DATABASE_URL
 
 # View database logs
-docker logs tmi-postgres  # if using Docker
+docker logs tmi-postgresql  # if using Docker
 tail -f /var/log/postgresql/postgresql-*.log
 ```
 
@@ -178,20 +172,18 @@ tail -f /var/log/postgresql/postgresql-*.log
 1. **PostgreSQL not running**:
    ```bash
    # Start PostgreSQL
-   make start-postgres
+   make start-database
    # Or with Docker
-   docker start tmi-postgres
+   docker start tmi-postgresql
    ```
 
-2. **Wrong credentials**:
+2. **Wrong credentials or connection string**:
    ```bash
-   # Verify environment variables
-   echo $DB_USERNAME
-   echo $DB_PASSWORD
+   # Verify database URL environment variable
+   echo $TMI_DATABASE_URL
 
-   # Update configuration
-   export DB_USERNAME=postgres
-   export DB_PASSWORD=your_password
+   # Update configuration (12-factor app pattern)
+   export TMI_DATABASE_URL="postgres://user:pass@localhost:5432/tmi?sslmode=disable"
    ```
 
 3. **Wrong host/port**:
@@ -199,9 +191,8 @@ tail -f /var/log/postgresql/postgresql-*.log
    # Check database is listening
    netstat -an | grep 5432
 
-   # Update configuration
-   export DB_HOST=localhost
-   export DB_PORT=5432
+   # Update the host/port in TMI_DATABASE_URL
+   export TMI_DATABASE_URL="postgres://user:pass@localhost:5432/tmi?sslmode=disable"
    ```
 
 4. **Database doesn't exist**:
@@ -246,14 +237,12 @@ grep -i redis config-*.yml
 
 2. **Wrong host/port**:
    ```bash
-   # Update configuration
-   export REDIS_HOST=localhost
-   export REDIS_PORT=6379
+   # Update configuration via URL (preferred)
+   export TMI_REDIS_URL="redis://localhost:6379"
 
-   # Or in config file
-   redis:
-     host: localhost
-     port: 6379
+   # Or via individual environment variables
+   export TMI_REDIS_HOST=localhost
+   export TMI_REDIS_PORT=6379
    ```
 
 3. **Redis requires password**:
@@ -261,8 +250,11 @@ grep -i redis config-*.yml
    # Test with password
    redis-cli -a yourpassword ping
 
-   # Configure in TMI
-   export REDIS_PASSWORD=yourpassword
+   # Configure in TMI via URL (preferred)
+   export TMI_REDIS_URL="redis://:yourpassword@localhost:6379"
+
+   # Or via individual environment variable
+   export TMI_REDIS_PASSWORD=yourpassword
    ```
 
 See [[Configuration-Reference]] for Redis configuration options.
@@ -295,7 +287,7 @@ ps aux | grep tmiserver
 2. **Change TMI port**:
    ```bash
    # Use different port
-   export SERVER_PORT=9090
+   export TMI_SERVER_PORT=9090
    ./bin/tmiserver
    ```
 
@@ -352,7 +344,7 @@ ps aux | grep tmiserver
    websocat wss://api.example.com/ws
 
    # Check server logs
-   grep -i websocket logs/tmi.log
+   grep -i websocket logs/server.log
    ```
 
 4. **Verify Redis**:
@@ -364,7 +356,7 @@ ps aux | grep tmiserver
    redis-cli CLIENT LIST | grep websocket
    ```
 
-See [[Debugging-Guide#websocket-debugging]] for detailed WebSocket troubleshooting.
+See [[Debugging-Guide#debugging-websocket-issues]] for detailed WebSocket troubleshooting.
 
 ### WebSocket Disconnects Frequently
 
@@ -542,8 +534,8 @@ redis-cli INFO memory
 3. **Database connection pool**:
    ```bash
    # Reduce connection pool size
-   export DB_MAX_CONNECTIONS=10
-   export DB_MAX_IDLE_CONNECTIONS=5
+   export TMI_DB_MAX_OPEN_CONNS=10
+   export TMI_DB_MAX_IDLE_CONNS=5
    ```
 
 See [[Performance-Troubleshooting]] for comprehensive performance tuning.
@@ -561,7 +553,7 @@ See [[Performance-Troubleshooting]] for comprehensive performance tuning.
 time curl http://localhost:8080/api/v1/threat-models
 
 # Check server logs for slow queries
-grep "duration=[5-9][0-9][0-9]" logs/tmi.log
+grep "duration=[5-9][0-9][0-9]" logs/server.log
 
 # Profile API endpoints
 curl http://localhost:8080/debug/pprof/profile?seconds=30 > profile.out
@@ -590,25 +582,19 @@ See [[Performance-and-Scaling]] for scaling strategies.
 # Check config file location
 ls -la config-*.yml
 
-# Verify environment variables
-env | grep TMI
-env | grep DB_
-env | grep REDIS_
+# Verify environment variables (all use TMI_ prefix)
+env | grep TMI_
 
 # Check server startup logs
-grep -i "loading configuration" logs/tmi.log
+grep -i "loading configuration\|config" logs/server.log
 ```
 
 **Solutions**:
 
 1. **Specify config file**:
    ```bash
-   # Set config file path
-   export CONFIG_FILE=config-production.yml
-   ./bin/tmiserver
-
-   # Or use flag
-   ./bin/tmiserver -config config-production.yml
+   # Use --config flag
+   ./bin/tmiserver --config=config-production.yml
    ```
 
 2. **Environment variable precedence**:
@@ -638,8 +624,8 @@ See [[Configuration-Reference]] for complete configuration guide.
 ```bash
 # Check TLS configuration
 grep -i tls config-*.yml
-echo $TLS_ENABLED
-echo $TLS_CERT_FILE
+echo $TMI_SERVER_TLS_ENABLED
+echo $TMI_SERVER_TLS_CERT_FILE
 
 # Verify certificate files exist
 ls -la /path/to/cert.pem
@@ -656,9 +642,9 @@ curl -v https://localhost:8443
 
 1. **Enable TLS**:
    ```bash
-   export TLS_ENABLED=true
-   export TLS_CERT_FILE=/etc/tmi/cert.pem
-   export TLS_KEY_FILE=/etc/tmi/key.pem
+   export TMI_SERVER_TLS_ENABLED=true
+   export TMI_SERVER_TLS_CERT_FILE=/etc/tmi/cert.pem
+   export TMI_SERVER_TLS_KEY_FILE=/etc/tmi/key.pem
    ```
 
 2. **Certificate issues**:
@@ -715,8 +701,8 @@ docker ps | grep 8080
 2. **Environment variables**:
    ```bash
    # Pass environment variables
-   docker run -e DB_HOST=host.docker.internal \
-              -e REDIS_HOST=host.docker.internal \
+   docker run -e TMI_DATABASE_URL="postgres://user:pass@host.docker.internal:5432/tmi" \
+              -e TMI_REDIS_URL="redis://host.docker.internal:6379" \
               tmi-server
    ```
 
@@ -746,7 +732,10 @@ docker ps | grep 8080
    # Run containers on same network
    docker run --network tmi-network --name postgres postgres:15
    docker run --network tmi-network --name redis redis:7
-   docker run --network tmi-network -e DB_HOST=postgres -e REDIS_HOST=redis tmi-server
+   docker run --network tmi-network \
+     -e TMI_DATABASE_URL="postgres://user:pass@postgres:5432/tmi" \
+     -e TMI_REDIS_URL="redis://redis:6379" \
+     tmi-server
    ```
 
 2. **Use host networking** (Linux only):
@@ -756,8 +745,8 @@ docker ps | grep 8080
 
 3. **Use host.docker.internal** (Mac/Windows):
    ```bash
-   docker run -e DB_HOST=host.docker.internal \
-              -e REDIS_HOST=host.docker.internal \
+   docker run -e TMI_DATABASE_URL="postgres://user:pass@host.docker.internal:5432/tmi" \
+              -e TMI_REDIS_URL="redis://host.docker.internal:6379" \
               tmi-server
    ```
 
@@ -775,8 +764,8 @@ make db-ping
 # Redis connectivity
 redis-cli ping
 
-# Server health endpoint
-curl http://localhost:8080/health
+# Server health endpoint (root path, not /health)
+curl http://localhost:8080/
 
 # Check all services
 docker ps
@@ -786,7 +775,7 @@ docker ps
 
 ```bash
 # Server logs
-tail -f logs/tmi.log
+tail -f logs/server.log
 
 # PostgreSQL logs
 tail -f /var/log/postgresql/postgresql-*.log
@@ -796,7 +785,7 @@ tail -f /var/log/redis/redis-server.log
 
 # Docker logs
 docker logs tmi-server
-docker logs tmi-postgres
+docker logs tmi-postgresql
 docker logs tmi-redis
 ```
 
@@ -824,7 +813,7 @@ make build-container-redis   # Redis only
 ./bin/migrate up
 ```
 
-## Related Documentation
+## Related Pages
 
 - [[Getting-Help]] - How to get support
 - [[Debugging-Guide]] - Systematic debugging procedures

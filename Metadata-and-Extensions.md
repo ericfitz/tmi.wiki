@@ -4,7 +4,7 @@ Extend TMI with custom metadata on threat models, diagrams, threats, and other o
 
 ## Overview
 
-TMI supports extensible metadata on all major objects, allowing you to customize the platform for your workflows and requirements.
+TMI supports extensible metadata on all major entity types, allowing you to customize the platform for your workflows and requirements. Metadata is stored as key-value pairs in a dedicated `metadata` table, keyed by entity type and entity ID.
 
 ## What is Metadata?
 
@@ -13,22 +13,34 @@ Metadata consists of custom key-value pairs that you can add to:
 - Diagrams
 - Threats
 - Notes
-- Components (future)
+- Documents
+- Repositories
+- Assets
+- Cells (diagram elements)
+- Surveys
+- Survey responses
+- Teams
+- Projects
 
 ## Adding Metadata
 
 ### Via User Interface
 
-1. Select the object (threat model, diagram, threat, etc.)
-2. Find the "Metadata" section
-3. Click "Add Metadata" or "+"
-4. Enter key and value
-5. Save
+The UI provides a metadata dialog for managing key-value pairs on supported entities. The dialog is available for threat models, diagrams, threats, notes, documents, repositories, assets, teams, and projects.
 
-### Metadata Format
+1. Open the entity (threat model, diagram, threat, etc.)
+2. Click the metadata icon button (a kebab/more menu item on teams and projects, or a direct button on other entities)
+3. In the metadata dialog, click "Add Metadata" to add a new row
+4. Enter the key and value in the inline table fields
+5. Click "Save" to persist changes
 
-- **Key**: String identifier (e.g., `compliance`, `owner`, `priority`)
-- **Value**: String value (e.g., `PCI-DSS`, `security-team`, `high`)
+The dialog supports read-only mode for users without edit permissions. Entries with empty keys or values are automatically filtered out on save.
+
+### Metadata Constraints
+
+- **Key**: 1-256 characters. Allowed characters: alphanumeric, hyphens (`-`), underscores (`_`), dots (`.`), and colons (`:`). Must match `^[a-zA-Z0-9._\-:]{1,256}$`.
+- **Value**: String value up to 1024 bytes (UTF-8 encoded). HTML content is sanitized (tags stripped, injection patterns rejected).
+- **Bulk limit**: A maximum of 20 metadata entries per bulk operation.
 
 ## Common Metadata Uses
 
@@ -77,8 +89,9 @@ business-criticality: critical
 
 ### Consistent Naming
 
-- Use kebab-case or snake_case
-- Avoid spaces in keys
+- Use kebab-case, snake_case, or dot-separated keys (all are valid)
+- Keys may contain only alphanumeric characters, hyphens, underscores, dots, and colons
+- Spaces are not allowed in keys
 - Be consistent across objects
 - Document your schema
 
@@ -88,6 +101,8 @@ For multiple values, use delimiters:
 - Comma-separated: `PCI-DSS,HIPAA,SOC2`
 - Pipe-separated: `team-a|team-b|team-c`
 
+Note: Values are plain strings (max 1024 bytes). HTML tags are stripped by the server.
+
 ### Documentation
 
 Document your metadata schema:
@@ -96,52 +111,155 @@ Document your metadata schema:
 - What they mean
 - When to use them
 
-## Filtering and Searching
-
-### Filter by Metadata
-
-Use metadata to filter:
-- Show only threats with `priority: high`
-- Filter threat models by `compliance: PCI-DSS`
-- View diagrams for `environment: production`
-
-### Search by Metadata
-
-Search for objects with specific metadata values.
-
 ## API Integration
+
+Metadata is managed through dedicated sub-resource endpoints, not embedded in entity PATCH operations. Each entity type that supports metadata exposes the same set of endpoints.
+
+### Endpoint Pattern
+
+For a given entity, metadata endpoints follow this pattern (example for threat models):
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/threat_models/{id}/metadata` | List all metadata for an entity |
+| `POST` | `/threat_models/{id}/metadata` | Create a single metadata entry |
+| `GET` | `/threat_models/{id}/metadata/{key}` | Get a specific metadata entry by key |
+| `PUT` | `/threat_models/{id}/metadata/{key}` | Update a specific metadata entry by key |
+| `DELETE` | `/threat_models/{id}/metadata/{key}` | Delete a specific metadata entry by key |
+| `POST` | `/threat_models/{id}/metadata/bulk` | Bulk create metadata entries (max 20) |
+| `PUT` | `/threat_models/{id}/metadata/bulk` | Bulk replace all metadata for an entity |
+| `PATCH` | `/threat_models/{id}/metadata/bulk` | Bulk upsert (create or update) metadata entries |
+
+The same pattern applies to all supported entity types:
+- `/threat_models/{threat_model_id}/diagrams/{diagram_id}/metadata`
+- `/threat_models/{threat_model_id}/threats/{threat_id}/metadata`
+- `/threat_models/{threat_model_id}/notes/{note_id}/metadata`
+- `/threat_models/{threat_model_id}/documents/{document_id}/metadata`
+- `/threat_models/{threat_model_id}/repositories/{repository_id}/metadata`
+- `/threat_models/{threat_model_id}/assets/{asset_id}/metadata`
+- `/teams/{team_id}/metadata`
+- `/projects/{project_id}/metadata`
+- `/admin/surveys/{survey_id}/metadata`
+- `/intake/survey_responses/{survey_response_id}/metadata`
 
 ### Reading Metadata
 
-Metadata is included in API responses:
+Metadata is included as an array in entity responses:
 
 ```json
 {
-  "id": "tm-123",
+  "id": "550e8400-e29b-41d4-a716-446655440000",
   "name": "Payment System",
-  "metadata": {
-    "compliance": "PCI-DSS",
-    "owner": "security-team",
-    "review-date": "2025-06-01"
-  }
+  "metadata": [
+    { "key": "compliance", "value": "PCI-DSS" },
+    { "key": "owner", "value": "security-team" },
+    { "key": "review-date", "value": "2025-06-01" }
+  ]
 }
 ```
 
-### Writing Metadata
+Listing metadata via the sub-resource endpoint returns the same array format:
 
-Update metadata via API:
+```
+GET /threat_models/550e8400-e29b-41d4-a716-446655440000/metadata
+```
 
 ```json
-PATCH /threatmodels/tm-123
-{
-  "metadata": {
-    "status": "reviewed",
-    "reviewer": "john.doe"
-  }
-}
+[
+  { "key": "compliance", "value": "PCI-DSS" },
+  { "key": "owner", "value": "security-team" }
+]
 ```
 
-See [API Integration](API-Integration) for details.
+### Creating Metadata
+
+Create a single entry:
+
+```
+POST /threat_models/550e8400-e29b-41d4-a716-446655440000/metadata
+Content-Type: application/json
+
+{ "key": "status", "value": "reviewed" }
+```
+
+Returns `201 Created`. Returns `409 Conflict` if the key already exists.
+
+### Updating Metadata
+
+Update an existing entry by key (the request body contains only the value):
+
+```
+PUT /threat_models/550e8400-e29b-41d4-a716-446655440000/metadata/status
+Content-Type: application/json
+
+{ "value": "approved" }
+```
+
+### Bulk Operations
+
+Bulk create (all keys must be new):
+
+```
+POST /threat_models/{id}/metadata/bulk
+Content-Type: application/json
+
+[
+  { "key": "priority", "value": "high" },
+  { "key": "reviewer", "value": "john.doe" }
+]
+```
+
+Bulk upsert (creates new keys, updates existing):
+
+```
+PATCH /threat_models/{id}/metadata/bulk
+Content-Type: application/json
+
+[
+  { "key": "priority", "value": "critical" },
+  { "key": "new-key", "value": "new-value" }
+]
+```
+
+Bulk replace (deletes all existing metadata and replaces with provided set; an empty array clears all metadata):
+
+```
+PUT /threat_models/{id}/metadata/bulk
+Content-Type: application/json
+
+[
+  { "key": "only-key", "value": "only-value" }
+]
+```
+
+### Error Responses
+
+Metadata operations return structured error responses:
+
+| Status | Condition |
+|--------|-----------|
+| `400 Bad Request` | Invalid key format, value too large, HTML injection detected, or empty request body |
+| `404 Not Found` | Parent entity or metadata key not found |
+| `409 Conflict` | Key already exists (on create) |
+| `500 Internal Server Error` | Database or server failure |
+
+See [[API-Integration]] for general API error format details.
+
+## Storage
+
+Metadata is stored in a dedicated `metadata` database table with the following columns:
+
+| Column | Type | Description |
+|--------|------|-------------|
+| `id` | varchar(36) | Primary key (UUID) |
+| `entity_type` | varchar(50) | Entity type (e.g., `threat_model`, `threat`, `diagram`) |
+| `entity_id` | varchar(36) | UUID of the parent entity |
+| `key` | varchar(256) | Metadata key |
+| `value` | varchar(1024) | Metadata value |
+| `created_at` | timestamp | Creation timestamp |
+| `modified_at` | timestamp | Last modification timestamp |
+
+A unique composite index on (`entity_type`, `entity_id`, `key`) enforces that each key is unique per entity. Additional indexes support lookups by entity, by key, and by key-value combinations.
 
 ## Advanced Uses
 
@@ -152,19 +270,12 @@ Generate reports based on metadata:
 - Threat models by compliance requirement
 - Items requiring review by date
 
-### Automation
-
-Use metadata for automation:
-- Auto-assign based on `owner` field
-- Trigger workflows based on `status`
-- Generate notifications for `review-date`
-
 ### Integration with External Systems
 
-Map metadata to external systems:
-- `jira-project` → Jira project key
-- `servicenow-ci` → ServiceNow CI
-- `repository-url` → GitHub repo
+Map metadata to external systems using well-known keys:
+- `jira-project` -- Jira project key
+- `servicenow-ci` -- ServiceNow configuration item
+- `repository-url` -- GitHub repository URL
 
 ## Examples
 
@@ -247,17 +358,17 @@ Potential future features:
 - Metadata validation and schemas
 - Required metadata fields
 - Metadata templates
-- Bulk metadata updates
 - Metadata inheritance
+- Filtering and searching entities by metadata values
 
 ## Next Steps
 
-- Learn about [Issue Tracker Integration](Issue-Tracker-Integration)
-- Explore [API Integration](API-Integration)
-- Review [Webhook Integration](Webhook-Integration)
+- [[Issue-Tracker-Integration]] -- Link threats to external issue trackers
+- [[API-Integration]] -- General API integration guide
+- [[Webhook-Integration]] -- Webhook setup and event handling
 
 ## Related Topics
 
-- [Creating Your First Threat Model](Creating-Your-First-Threat-Model)
-- [Managing Threats](Managing-Threats)
-- [API Overview](API-Overview)
+- [[Creating-Your-First-Threat-Model]] -- Build your first threat model
+- [[Managing-Threats]] -- Work with threats in TMI
+- [[API-Overview]] -- TMI API overview

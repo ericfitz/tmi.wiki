@@ -1,10 +1,10 @@
 # Configuration Reference
 
-This page documents all server and web application configuration options for TMI.
+This page documents all server and web application configuration options for TMI. For deployment guidance, see [[Deploying-TMI-Server]] and [[Deploying-TMI-Web-Application]].
 
 ## Server Configuration (Go Backend)
 
-The TMI server can be configured via environment variables, YAML configuration files, or `.env` files.
+You can configure the TMI server through environment variables, YAML configuration files, or `.env` files.
 
 ### Quick Start
 
@@ -12,28 +12,26 @@ The TMI server can be configured via environment variables, YAML configuration f
 # Copy and customize the example configuration
 cp config-example.yml config-development.yml
 
-# Start the server with custom config
-./bin/tmiserver --env=/path/to/config.yml
+# Start the server with a custom config file
+./bin/tmiserver --config=/path/to/config.yml
 ```
 
 ### Environment Variable Conventions
 
-All TMI environment variables use the `TMI_` prefix:
-
-| Pattern | Example |
-|---------|---------|
-| `TMI_*` prefix | `TMI_DATABASE_URL`, `TMI_JWT_SECRET` |
+All TMI server environment variables use the `TMI_` prefix (for example, `TMI_DATABASE_URL`, `TMI_JWT_SECRET`).
 
 ### Database Configuration
 
-#### DATABASE_URL (Required)
+For full database setup instructions, see [[Database-Setup]].
 
-TMI uses the 12-factor app pattern with a single connection URL:
+#### Database URL (Required)
+
+TMI follows the [12-factor app](https://12factor.net/) pattern, using a single connection URL for database access.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TMI_DATABASE_URL` | | Connection URL (required) |
-| `TMI_ORACLE_WALLET_LOCATION` | | Path to Oracle wallet directory (Oracle ADB only) |
+| `TMI_DATABASE_URL` | _(none)_ | Database connection URL (required) |
+| `TMI_ORACLE_WALLET_LOCATION` | _(none)_ | Path to Oracle wallet directory (Oracle Autonomous Database only) |
 
 **Supported URL Formats:**
 ```
@@ -57,19 +55,21 @@ oracle://user:pass@host:1521/service_name
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TMI_DB_MAX_OPEN_CONNS` | 10 | Maximum open connections |
-| `TMI_DB_MAX_IDLE_CONNS` | 2 | Maximum idle connections |
-| `TMI_DB_CONN_MAX_LIFETIME` | 240 | Max connection lifetime in seconds |
-| `TMI_DB_CONN_MAX_IDLE_TIME` | 30 | Max idle time in seconds |
+| `TMI_DB_MAX_OPEN_CONNS` | 10 | Maximum number of open connections |
+| `TMI_DB_MAX_IDLE_CONNS` | 2 | Maximum number of idle connections |
+| `TMI_DB_CONN_MAX_LIFETIME` | 240 | Maximum connection lifetime (seconds) |
+| `TMI_DB_CONN_MAX_IDLE_TIME` | 30 | Maximum idle time before a connection is closed (seconds) |
 
 #### Redis
 
+If you provide `TMI_REDIS_URL`, it takes precedence over the individual host, port, password, and database fields.
+
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TMI_REDIS_URL` | | Connection URL (takes precedence over individual fields) |
+| `TMI_REDIS_URL` | _(none)_ | Full Redis connection URL |
 | `TMI_REDIS_HOST` | localhost | Redis server host |
 | `TMI_REDIS_PORT` | 6379 | Redis server port |
-| `TMI_REDIS_PASSWORD` | | Redis password |
+| `TMI_REDIS_PASSWORD` | _(none)_ | Redis password |
 | `TMI_REDIS_DB` | 0 | Redis database number |
 
 ### Server Settings
@@ -77,47 +77,92 @@ oracle://user:pass@host:1521/service_name
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `TMI_SERVER_PORT` | 8080 | HTTP/HTTPS server port |
-| `TMI_SERVER_INTERFACE` | 0.0.0.0 | Network interface |
-| `TMI_SERVER_BASE_URL` | | Public base URL for callbacks (auto-inferred if empty) |
+| `TMI_SERVER_INTERFACE` | 0.0.0.0 | Network interface to bind to |
+| `TMI_SERVER_BASE_URL` | _(none)_ | Public base URL for callbacks (auto-inferred if not set) |
 | `TMI_SERVER_READ_TIMEOUT` | 5s | HTTP read timeout |
 | `TMI_SERVER_WRITE_TIMEOUT` | 10s | HTTP write timeout |
 | `TMI_SERVER_IDLE_TIMEOUT` | 60s | HTTP idle timeout |
 
 ### TLS/HTTPS Configuration
 
+For certificate automation, see [[Certificate-Automation]].
+
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `TMI_SERVER_TLS_ENABLED` | false | Enable HTTPS/TLS |
-| `TMI_SERVER_TLS_CERT_FILE` | | Path to TLS certificate |
-| `TMI_SERVER_TLS_KEY_FILE` | | Path to TLS private key |
+| `TMI_SERVER_TLS_CERT_FILE` | _(none)_ | Path to the TLS certificate file |
+| `TMI_SERVER_TLS_KEY_FILE` | _(none)_ | Path to the TLS private key file |
 | `TMI_SERVER_TLS_SUBJECT_NAME` | hostname | Certificate subject name |
-| `TMI_SERVER_HTTP_TO_HTTPS_REDIRECT` | true | Redirect HTTP to HTTPS |
+| `TMI_SERVER_HTTP_TO_HTTPS_REDIRECT` | true | Redirect HTTP requests to HTTPS |
 
 ### JWT Authentication
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TMI_JWT_SECRET` | | JWT signing secret (**required, change for production!**) |
+| `TMI_JWT_SECRET` | _(none)_ | JWT signing secret (**required -- you must change this for production**) |
 | `TMI_JWT_EXPIRATION_SECONDS` | 3600 | JWT expiration in seconds |
 | `TMI_JWT_SIGNING_METHOD` | HS256 | JWT signing method |
+| `TMI_REFRESH_TOKEN_DAYS` | 7 | Refresh token TTL in days |
+| `TMI_SESSION_LIFETIME_DAYS` | 7 | Absolute session lifetime in days |
+
+### Cookie Configuration
+
+TMI uses HttpOnly session cookies to protect against XSS attacks in browser clients.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TMI_COOKIE_ENABLED` | true | Enable HttpOnly cookie-based authentication |
+| `TMI_COOKIE_DOMAIN` | _(none)_ | Cookie domain (auto-inferred from `TMI_SERVER_BASE_URL` if not set) |
+| `TMI_COOKIE_SECURE` | _(none)_ | Require HTTPS for cookies (auto-derived from `TMI_SERVER_TLS_ENABLED` if not set) |
+
+### Auth Behavior
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TMI_AUTH_AUTO_PROMOTE_FIRST_USER` | false | Automatically promote the first user to administrator |
+| `TMI_AUTH_EVERYONE_IS_A_REVIEWER` | false | Automatically add all users to the Security Reviewers group at first login |
+| `TMI_BUILD_MODE` | _(none)_ | Build mode: `dev`, `test`, or `production` |
 
 ### OAuth Configuration
 
+For step-by-step OAuth setup, see [[Setting-Up-Authentication]].
+
 | Variable | Description |
 |----------|-------------|
-| `TMI_OAUTH_CALLBACK_URL` | OAuth callback URL |
-| `OAUTH_PROVIDERS_GITHUB_CLIENT_ID` | GitHub OAuth client ID |
-| `OAUTH_PROVIDERS_GITHUB_CLIENT_SECRET` | GitHub OAuth client secret |
-| `OAUTH_PROVIDERS_GOOGLE_CLIENT_ID` | Google OAuth client ID |
-| `OAUTH_PROVIDERS_GOOGLE_CLIENT_SECRET` | Google OAuth client secret |
-| `OAUTH_PROVIDERS_MICROSOFT_CLIENT_ID` | Microsoft/Azure OAuth client ID |
-| `OAUTH_PROVIDERS_MICROSOFT_CLIENT_SECRET` | Microsoft/Azure OAuth client secret |
+| `TMI_OAUTH_CALLBACK_URL` | OAuth callback URL (default: `http://localhost:8080/oauth2/callback`) |
 
-See [[Setting-Up-Authentication]] for detailed OAuth setup instructions.
+You configure OAuth providers through environment variables following the pattern `OAUTH_PROVIDERS_{PROVIDER_ID}_{FIELD}`. Note that these variables do **not** use the `TMI_` prefix.
+
+TMI discovers providers dynamically: any provider with `OAUTH_PROVIDERS_{ID}_ENABLED=true` is registered automatically.
+
+#### Per-Provider Settings
+
+For each OAuth provider, replace `{ID}` with your provider identifier (e.g., `GITHUB`, `GOOGLE`, `MICROSOFT`):
+
+| Variable Pattern | Description |
+|------------------|-------------|
+| `OAUTH_PROVIDERS_{ID}_ENABLED` | Whether provider is enabled (`true`/`false`) |
+| `OAUTH_PROVIDERS_{ID}_NAME` | Display name |
+| `OAUTH_PROVIDERS_{ID}_ICON` | Icon (Font Awesome class, URL, or path) |
+| `OAUTH_PROVIDERS_{ID}_CLIENT_ID` | OAuth client ID |
+| `OAUTH_PROVIDERS_{ID}_CLIENT_SECRET` | OAuth client secret |
+| `OAUTH_PROVIDERS_{ID}_AUTHORIZATION_URL` | Authorization endpoint URL |
+| `OAUTH_PROVIDERS_{ID}_TOKEN_URL` | Token endpoint URL |
+| `OAUTH_PROVIDERS_{ID}_USERINFO_URL` | UserInfo endpoint URL |
+| `OAUTH_PROVIDERS_{ID}_ISSUER` | Token issuer |
+| `OAUTH_PROVIDERS_{ID}_JWKS_URL` | JWKS endpoint URL |
+| `OAUTH_PROVIDERS_{ID}_SCOPES` | Comma-separated scopes (e.g., `openid,profile,email`) |
+
+**YAML-only OAuth settings:** When you configure providers through YAML, the following additional fields are available (these are not exposed as environment variables):
+
+- `additional_params` -- map of extra query parameters
+- `auth_header_format` -- custom Authorization header format
+- `accept_header` -- custom Accept header
+- `userinfo` -- array of endpoints with per-endpoint claim mappings
 
 ### SAML Configuration
 
-TMI supports SAML 2.0 authentication with dynamic provider discovery. SAML providers are configured via environment variables with the pattern `SAML_PROVIDERS_{PROVIDER_ID}_{FIELD}`.
+TMI supports SAML 2.0 authentication with dynamic provider discovery. You configure SAML providers through environment variables following the pattern `SAML_PROVIDERS_{PROVIDER_ID}_{FIELD}`. For general authentication setup, see [[Setting-Up-Authentication]].
 
 #### Global SAML Settings
 
@@ -134,26 +179,33 @@ For each SAML provider, replace `{ID}` with your provider identifier (e.g., `ENT
 | `SAML_PROVIDERS_{ID}_ID` | Provider ID (e.g., "entra-saml") |
 | `SAML_PROVIDERS_{ID}_NAME` | Display name |
 | `SAML_PROVIDERS_{ID}_ENABLED` | Whether provider is enabled |
+| `SAML_PROVIDERS_{ID}_ICON` | Icon (Font Awesome class, URL, or path) |
 | `SAML_PROVIDERS_{ID}_ENTITY_ID` | Service Provider entity ID |
+| `SAML_PROVIDERS_{ID}_METADATA_URL` | SP metadata URL |
+| `SAML_PROVIDERS_{ID}_METADATA_XML` | SP metadata XML |
 | `SAML_PROVIDERS_{ID}_ACS_URL` | Assertion Consumer Service URL |
 | `SAML_PROVIDERS_{ID}_SLO_URL` | Single Logout URL |
 | `SAML_PROVIDERS_{ID}_IDP_METADATA_URL` | IdP metadata URL (preferred) |
 | `SAML_PROVIDERS_{ID}_IDP_METADATA_B64XML` | Base64-encoded IdP metadata XML (fallback) |
-| `SAML_PROVIDERS_{ID}_SP_CERTIFICATE` | SP certificate (PEM format) |
-| `SAML_PROVIDERS_{ID}_SP_PRIVATE_KEY` | SP private key (PEM format) |
+| `SAML_PROVIDERS_{ID}_SP_CERTIFICATE` | SP certificate (PEM format, inline) |
+| `SAML_PROVIDERS_{ID}_SP_CERTIFICATE_PATH` | Path to SP certificate file (PEM format) |
+| `SAML_PROVIDERS_{ID}_SP_PRIVATE_KEY` | SP private key (PEM format, inline) |
+| `SAML_PROVIDERS_{ID}_SP_PRIVATE_KEY_PATH` | Path to SP private key file (PEM format) |
 | `SAML_PROVIDERS_{ID}_ALLOW_IDP_INITIATED` | Allow IdP-initiated SSO |
+| `SAML_PROVIDERS_{ID}_FORCE_AUTHN` | Force re-authentication |
 | `SAML_PROVIDERS_{ID}_SIGN_REQUESTS` | Sign authentication requests |
+| `SAML_PROVIDERS_{ID}_NAME_ID_ATTRIBUTE` | SAML attribute for NameID |
 | `SAML_PROVIDERS_{ID}_EMAIL_ATTRIBUTE` | SAML attribute for email |
 | `SAML_PROVIDERS_{ID}_NAME_ATTRIBUTE` | SAML attribute for display name |
 | `SAML_PROVIDERS_{ID}_GROUPS_ATTRIBUTE` | SAML attribute for groups |
 
 #### IdP Metadata Options
 
-TMI supports two methods for providing IdP metadata:
+TMI supports two methods for providing IdP metadata. Use whichever suits your identity provider.
 
-1. **Metadata URL** (Recommended): Set `IDP_METADATA_URL` to the IdP's metadata endpoint. The server fetches fresh metadata at startup, automatically handling certificate rotation.
+1. **Metadata URL** (recommended): Set `IDP_METADATA_URL` to your IdP's metadata endpoint. The server fetches fresh metadata at startup and automatically handles certificate rotation.
 
-2. **Base64-encoded XML**: For IdPs without metadata URLs, base64-encode the XML to avoid shell escaping issues with XML namespace prefixes:
+2. **Base64-encoded XML**: For IdPs that do not expose a metadata URL, base64-encode the XML to avoid shell escaping issues with XML namespace prefixes:
    ```bash
    # Linux
    IDP_METADATA_B64XML=$(base64 -w0 < idp-metadata.xml)
@@ -162,25 +214,27 @@ TMI supports two methods for providing IdP metadata:
    IDP_METADATA_B64XML=$(base64 < idp-metadata.xml)
    ```
 
-**Note:** If both `IDP_METADATA_URL` and `IDP_METADATA_B64XML` are set, the URL takes precedence.
+> **Note:** If you set both `IDP_METADATA_URL` and `IDP_METADATA_B64XML`, the URL takes precedence.
 
 ### Logging Configuration
 
+For cloud-specific logging setup, see [[Cloud-Logging]]. For log-based monitoring, see [[Monitoring-and-Health]].
+
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TMI_LOG_LEVEL` | info | Log level (debug/info/warn/error) |
-| `TMI_LOG_IS_DEV` | true | Development mode logging |
-| `TMI_LOG_IS_TEST` | false | Test mode logging |
-| `TMI_LOG_DIR` | logs | Log directory |
-| `TMI_LOG_MAX_AGE_DAYS` | 7 | Max log file age in days |
-| `TMI_LOG_MAX_SIZE_MB` | 100 | Max log file size in MB |
-| `TMI_LOG_MAX_BACKUPS` | 10 | Max log file backups |
-| `TMI_LOG_ALSO_LOG_TO_CONSOLE` | true | Also log to console |
-| `TMI_LOG_API_REQUESTS` | false | Log API requests |
-| `TMI_LOG_API_RESPONSES` | false | Log API responses |
+| `TMI_LOG_LEVEL` | info | Log level (`debug`, `info`, `warn`, or `error`) |
+| `TMI_LOG_IS_DEV` | true | Enable development mode logging |
+| `TMI_LOG_IS_TEST` | false | Enable test mode logging |
+| `TMI_LOG_DIR` | logs | Log file directory |
+| `TMI_LOG_MAX_AGE_DAYS` | 7 | Maximum log file age (days) |
+| `TMI_LOG_MAX_SIZE_MB` | 100 | Maximum log file size (MB) |
+| `TMI_LOG_MAX_BACKUPS` | 10 | Maximum number of rotated log file backups |
+| `TMI_LOG_ALSO_LOG_TO_CONSOLE` | true | Write log output to the console in addition to log files |
+| `TMI_LOG_API_REQUESTS` | false | Log incoming API requests |
+| `TMI_LOG_API_RESPONSES` | false | Log outgoing API responses |
 | `TMI_LOG_WEBSOCKET_MESSAGES` | false | Log WebSocket messages |
-| `TMI_LOG_REDACT_AUTH_TOKENS` | false | Redact tokens in logs |
-| `TMI_LOG_SUPPRESS_UNAUTH_LOGS` | true | Suppress unauthenticated request logs |
+| `TMI_LOG_REDACT_AUTH_TOKENS` | false | Redact authentication tokens in log output |
+| `TMI_LOG_SUPPRESS_UNAUTH_LOGS` | true | Suppress logs for unauthenticated requests |
 
 ### Operator Information
 
@@ -189,29 +243,57 @@ TMI supports two methods for providing IdP metadata:
 | `TMI_OPERATOR_NAME` | Operator/maintainer name |
 | `TMI_OPERATOR_CONTACT` | Contact email or URL |
 
-### WebSocket Configuration
+### Webhook Configuration
+
+For webhook setup and event types, see [[Webhook-Integration]].
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TMI_WEBSOCKET_INACTIVITY_TIMEOUT_SECONDS` | 300 | Inactivity timeout in seconds (minimum 15) |
+| `TMI_WEBHOOK_ALLOW_HTTP_TARGETS` | false | Allow non-HTTPS webhook target URLs (for example, for intra-cluster communication) |
 
-When TLS is enabled, clients must use secure WebSocket URLs:
-- Use `wss://` instead of `ws://` for WebSocket connections
-- Example: `wss://your-server.com:8080/ws/diagrams/123`
+### CORS Configuration
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TMI_CORS_ALLOWED_ORIGINS` | _(none)_ | Comma-separated list of allowed origins for cross-origin requests. Required in production; in dev mode, any origin is allowed. |
+
+### WebSocket Configuration
+
+For the WebSocket protocol reference, see [[WebSocket-API-Reference]]. For collaborative editing, see [[Collaborative-Threat-Modeling]].
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TMI_WEBSOCKET_INACTIVITY_TIMEOUT_SECONDS` | 300 | Inactivity timeout in seconds (minimum: 15) |
+
+When TLS is enabled, clients must use secure WebSocket URLs (`wss://` instead of `ws://`). For example: `wss://your-server.com:8080/ws/diagrams/123`.
+
+### Heroku PORT Compatibility
+
+TMI automatically reads the Heroku-provided `PORT` environment variable as a fallback when `TMI_SERVER_PORT` is not set. This allows seamless deployment on Heroku without additional configuration.
 
 ## Secret Management
 
-TMI supports external secret providers for production deployments where secrets should not be stored in environment variables.
+TMI supports external secret providers for production deployments where you should not store secrets in environment variables. For related security guidance, see [[Security-Best-Practices]].
 
-### Configuration
+### Provider Selection
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TMI_SECRETS_PROVIDER` | env | Provider: `env`, `aws`, `oci` |
+| `TMI_SECRETS_PROVIDER` | env | Secret provider to use: `env`, `aws`, `oci`, `vault`, `azure`, or `gcp` |
+
+### HashiCorp Vault (Not Yet Implemented)
+
+> **Note:** Vault integration fields exist in the configuration struct, but the implementation is deferred. These fields are reserved for future use.
+
+| Variable | Description |
+|----------|-------------|
+| `TMI_VAULT_ADDRESS` | Vault server address |
+| `TMI_VAULT_TOKEN` | Vault authentication token |
+| `TMI_VAULT_PATH` | Secret path in Vault |
 
 ### AWS Secrets Manager
 
-Store secrets as a JSON object in AWS Secrets Manager:
+Store your secrets as a JSON object in AWS Secrets Manager:
 
 ```json
 {
@@ -225,11 +307,11 @@ Store secrets as a JSON object in AWS Secrets Manager:
 | `TMI_AWS_REGION` | AWS region (e.g., `us-west-2`) |
 | `TMI_AWS_SECRET_NAME` | Secret name in AWS Secrets Manager |
 
-Uses AWS SDK default credential chain (environment variables, IAM role, `~/.aws/credentials`).
+TMI uses the AWS SDK default credential chain (environment variables, IAM role, or `~/.aws/credentials`).
 
 ### OCI Vault Secrets
 
-Supports both single JSON secret (like AWS) and multiple individual secrets.
+OCI Vault supports both a single JSON secret (like AWS) and multiple individual secrets.
 
 | Variable | Description |
 |----------|-------------|
@@ -237,17 +319,34 @@ Supports both single JSON secret (like AWS) and multiple individual secrets.
 | `TMI_OCI_VAULT_ID` | OCI vault OCID |
 | `TMI_OCI_SECRET_NAME` | Single JSON secret name (optional) |
 
-If `TMI_OCI_SECRET_NAME` is empty, retrieves individual secrets by key name.
+If `TMI_OCI_SECRET_NAME` is empty, TMI retrieves individual secrets by key name.
 
-Uses OCI SDK default config (`~/.oci/config` or instance principal).
+TMI uses the OCI SDK default configuration (`~/.oci/config` or instance principal).
+
+### Azure Key Vault (Not Yet Implemented)
+
+> **Note:** Azure Key Vault integration fields exist in the configuration struct, but the implementation is deferred. These fields are reserved for future use.
+
+| Variable | Description |
+|----------|-------------|
+| `TMI_AZURE_VAULT_URL` | Azure Key Vault URL |
+
+### GCP Secret Manager (Not Yet Implemented)
+
+> **Note:** GCP Secret Manager integration fields exist in the configuration struct, but the implementation is deferred. These fields are reserved for future use.
+
+| Variable | Description |
+|----------|-------------|
+| `TMI_GCP_PROJECT_ID` | GCP project ID |
+| `TMI_GCP_SECRET_NAME` | Secret name in GCP Secret Manager |
 
 ## System Settings (Database-Stored)
 
-Some configuration can be stored in the database for runtime modification without restarts.
+Some configuration values are stored in the database, allowing you to modify them at runtime without restarting the server. For database schema details, see [[Database-Schema-Reference]].
 
 ### Admin Settings API
 
-**Endpoints (Admin Only):**
+The following endpoints are available to administrators only:
 - `GET /admin/settings` - List all settings
 - `GET /admin/settings/{key}` - Get a specific setting
 - `PUT /admin/settings/{key}` - Update a setting
@@ -277,7 +376,7 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" \
 
 ## Client Configuration Endpoint
 
-The `GET /config` endpoint provides configuration for client applications (public, no auth required):
+The `GET /config` endpoint provides configuration for client applications. This endpoint is public and does not require authentication. For the full API reference, see [[REST-API-Reference]].
 
 ```json
 {
@@ -302,7 +401,7 @@ The `GET /config` endpoint provides configuration for client applications (publi
 
 ## Web Application Configuration (Angular Frontend)
 
-The TMI UX web application is configured through environment files located in `src/environments/`.
+The TMI web application is configured through environment files located in `src/environments/`. For deployment instructions, see [[Deploying-TMI-Web-Application]].
 
 ### Environment Files
 
@@ -312,7 +411,9 @@ The TMI UX web application is configured through environment files located in `s
 - `environment.staging.ts` - Staging environment
 - `environment.test.ts` - Test environment
 - `environment.local.ts` - Local development (git-ignored)
-- `environment.hosted-container.ts` - Containerized deployment
+- `environment.container.ts` - Generic container deployment (production defaults)
+- `environment.hosted-container.ts` - Hosted container deployment
+- `environment.oci.ts` - Oracle Cloud Infrastructure container deployment
 - `environment.example.ts` - Template with documentation
 - `environment.interface.ts` - TypeScript interface definition
 
@@ -327,10 +428,16 @@ The TMI UX web application is configured through environment files located in `s
 | `authTokenExpiryMinutes` | 60 | Token validity in minutes |
 | `operatorName` | TMI Operator | Name of service operator |
 | `operatorContact` | contact@example.com | Contact information |
+| `operatorJurisdiction` | (empty) | Legal jurisdiction of the operator (e.g., "United States", "European Union") |
 | `serverPort` | 4200 | Server listening port |
 | `serverInterface` | 0.0.0.0 | Server listening interface |
 | `enableTLS` | false | Enable HTTPS |
+| `tlsKeyPath` | undefined | Path to TLS private key file (used when `enableTLS` is true) |
+| `tlsCertPath` | undefined | Path to TLS certificate file (used when `enableTLS` is true) |
+| `tlsSubjectName` | system hostname | TLS subject name for certificate validation |
 | `defaultAuthProvider` | undefined | Default authentication provider |
+| `enableConfidentialThreatModels` | false | Allow users to mark threat models as confidential (excludes Security Reviewers from automatic access) |
+| `defaultThreatModelFramework` | STRIDE | Default framework for new threat models (STRIDE, CIA, LINDDUN, DIE, PLOT4ai) |
 | `suppressAboutLink` | false | Hide the About link in the footer |
 | `suppressPrivacyTosLinks` | false | Hide the Privacy Policy and Terms of Service links in the footer |
 
@@ -342,14 +449,16 @@ The TMI UX web application is configured through environment files located in `s
 | `hstsMaxAge` | 31536000 | HSTS max-age in seconds (1 year) |
 | `hstsIncludeSubDomains` | true | Include subdomains in HSTS policy |
 | `hstsPreload` | false | Enable HSTS preload |
+| `cspReportUri` | undefined | CSP report URI for violation reporting |
 | `frameOptions` | DENY | X-Frame-Options header |
 | `referrerPolicy` | strict-origin-when-cross-origin | Referrer-Policy header |
+| `permissionsPolicy` | camera=(), microphone=(), geolocation=() | Permissions-Policy header |
 
 ### Component-Specific Debug Logging
 
-The `debugComponents` configuration allows fine-grained control over debug logging by component.
+The `debugComponents` setting gives you fine-grained control over debug logging on a per-component basis. For general debugging guidance, see [[Debugging-Guide]].
 
-**Example: Debugging Collaboration Issues:**
+**Example -- debugging collaboration issues:**
 ```typescript
 export const environment = {
   logLevel: 'DEBUG',
@@ -361,6 +470,29 @@ export const environment = {
   ],
 };
 ```
+
+### Container Runtime Overrides
+
+When you deploy the frontend in a container, its `server.js` serves a `GET /config.json` endpoint. This endpoint maps `TMI_*` environment variables to override compiled-in defaults at runtime. Only variables that you explicitly set will override the defaults. For container deployment details, see [[OCI-Container-Deployment]].
+
+| Environment Variable | Maps to | Description |
+|----------------------|---------|-------------|
+| `TMI_API_URL` | `apiUrl` | API server URL |
+| `TMI_LOG_LEVEL` | `logLevel` | Logging verbosity |
+| `TMI_OPERATOR_NAME` | `operatorName` | Operator name |
+| `TMI_OPERATOR_CONTACT` | `operatorContact` | Operator contact info |
+| `TMI_OPERATOR_JURISDICTION` | `operatorJurisdiction` | Operator legal jurisdiction |
+| `TMI_AUTH_TOKEN_EXPIRY_MINUTES` | `authTokenExpiryMinutes` | Token expiry (integer) |
+| `TMI_DEFAULT_AUTH_PROVIDER` | `defaultAuthProvider` | Default auth provider |
+| `TMI_DEFAULT_THREAT_MODEL_FRAMEWORK` | `defaultThreatModelFramework` | Default threat model framework |
+| `TMI_ENABLE_CONFIDENTIAL_THREAT_MODELS` | `enableConfidentialThreatModels` | Enable confidential threat models (true/false) |
+| `TMI_SUPPRESS_ABOUT_LINK` | `suppressAboutLink` | Hide About link (true/false) |
+| `TMI_SUPPRESS_PRIVACY_TOS_LINKS` | `suppressPrivacyTosLinks` | Hide Privacy/ToS links (true/false) |
+| `TMI_SECURITY_ENABLE_HSTS` | `securityConfig.enableHSTS` | Enable HSTS (true/false) |
+| `TMI_SECURITY_HSTS_MAX_AGE` | `securityConfig.hstsMaxAge` | HSTS max-age (integer) |
+| `TMI_SECURITY_FRAME_OPTIONS` | `securityConfig.frameOptions` | X-Frame-Options header |
+| `TMI_SECURITY_REFERRER_POLICY` | `securityConfig.referrerPolicy` | Referrer-Policy header |
+| `TMI_SECURITY_PERMISSIONS_POLICY` | `securityConfig.permissionsPolicy` | Permissions-Policy header |
 
 ### Running with Different Environments
 
@@ -375,17 +507,25 @@ pnpm run dev:prod
 
 ## Configuration Files
 
-### Server Configuration File Format
+### Server Configuration File Format (YAML)
 
-The server uses YAML configuration files:
+The server accepts YAML configuration files. The following example shows all available options with their defaults:
 
 ```yaml
 server:
   port: "8080"
   interface: "0.0.0.0"
+  base_url: ""  # Public base URL (auto-inferred if empty)
+  read_timeout: 5s
+  write_timeout: 10s
+  idle_timeout: 60s
   tls_enabled: false
   tls_cert_file: ""
   tls_key_file: ""
+  tls_subject_name: ""  # defaults to hostname
+  http_to_https_redirect: true
+  cors:
+    allowed_origins: []  # Comma-separated list or YAML array
 
 database:
   # DATABASE_URL is required (12-factor app pattern)
@@ -407,11 +547,23 @@ auth:
     secret: "CHANGE_ME"
     expiration_seconds: 3600
     signing_method: "HS256"
+    refresh_token_days: 7
+    session_lifetime_days: 7
   oauth:
     callback_url: "http://localhost:8080/oauth2/callback"
+  cookie:
+    enabled: true
+    domain: ""      # Auto-inferred from base_url
+    secure: false   # Auto-derived from tls_enabled
+  auto_promote_first_user: false
+  everyone_is_a_reviewer: false
+  build_mode: ""    # dev, test, or production
 
 websocket:
   inactivity_timeout_seconds: 300
+
+webhooks:
+  allow_http_targets: false  # Allow non-HTTPS webhook URLs
 
 logging:
   level: "info"
@@ -424,7 +576,7 @@ operator:
 
 # Secret management (optional)
 secrets:
-  provider: "env"  # env, aws, or oci
+  provider: "env"  # env, aws, oci (vault, azure, gcp reserved for future use)
   aws:
     region: ""
     secret_name: ""
@@ -432,6 +584,13 @@ secrets:
     compartment_id: ""
     vault_id: ""
     secret_name: ""
+  # Reserved for future use:
+  # vault_address: ""
+  # vault_token: ""
+  # vault_path: ""
+  # azure_vault_url: ""
+  # gcp_project_id: ""
+  # gcp_secret_name: ""
 
 # Administrators (optional)
 administrators:
@@ -440,11 +599,11 @@ administrators:
     subject_type: "user"
 ```
 
-See `config-example.yml` in the tmi repository for complete configuration examples.
+See `config-example.yml` in the [TMI repository](https://github.com/ericfitz/tmi) for complete configuration examples.
 
 ## Administrator Configuration
 
-Administrators can be configured via YAML or environment variables.
+You can configure administrators through YAML or environment variables.
 
 ### YAML Configuration
 
@@ -459,9 +618,9 @@ administrators:
     subject_type: "group"
 ```
 
-### Environment Variables (Heroku-friendly)
+### Environment Variables (Heroku-Friendly)
 
-For single administrator via environment:
+You can configure a single administrator through environment variables:
 
 | Variable | Description |
 |----------|-------------|
@@ -473,7 +632,7 @@ For single administrator via environment:
 
 ## Heroku Deployment
 
-For Heroku deployments, the setup script automatically configures TMI_ prefixed variables:
+For Heroku deployments, the setup script automatically configures `TMI_`-prefixed variables. For the full deployment guide, see [[Deploying-TMI-Server]].
 
 ```bash
 # Run the setup script
@@ -485,9 +644,13 @@ uv run scripts/setup-heroku-env.py
 # - Configure TMI_* prefixed environment variables
 ```
 
-## Related Documentation
+## Related Pages
 
-- [[Database-Setup]] - Configure PostgreSQL and Redis
-- [[Setting-Up-Authentication]] - Configure OAuth providers
-- [[Deploying-TMI-Server]] - Production deployment guide
-- [Development Setup](https://github.com/ericfitz/tmi/blob/master/docs/developer/setup/development-setup.md)
+- [[Database-Setup]] -- Configure PostgreSQL and Redis
+- [[Setting-Up-Authentication]] -- Configure OAuth and SAML providers
+- [[Deploying-TMI-Server]] -- Production server deployment guide
+- [[Deploying-TMI-Web-Application]] -- Frontend deployment guide
+- [[Security-Best-Practices]] -- Security hardening recommendations
+- [[Monitoring-and-Health]] -- Health checks and monitoring setup
+- [[Common-Issues]] -- Troubleshooting common configuration problems
+- [Development Setup](https://github.com/ericfitz/tmi/blob/master/docs/developer/setup/development-setup.md) -- Local development environment
