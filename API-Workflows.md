@@ -1,6 +1,6 @@
 # API Workflows
 
-This page provides common API workflow patterns with complete code examples in multiple programming languages.
+This page provides common API workflow patterns with complete code examples in multiple languages.
 
 ## Workflow Specifications
 
@@ -11,24 +11,28 @@ This page provides common API workflow patterns with complete code examples in m
 
 ## Authentication Workflow
 
-### OAuth 2.0 Authorization Code Flow
+### OAuth 2.0 Authorization Code Flow with PKCE
 
-Complete authentication workflow to obtain JWT token.
+Complete authentication workflow to obtain JWT token. TMI requires the Authorization Code flow with PKCE (Proof Key for Code Exchange).
 
 **Flow**:
 ```
 1. GET /oauth2/providers → List available providers
-2. GET /oauth2/authorize → Initiate OAuth flow
-3. User authenticates with provider
-4. GET /oauth2/callback → Receive authorization code
-5. POST /oauth2/token → Exchange code for JWT token
-6. GET /oauth2/userinfo → Verify authentication
+2. Generate PKCE code_verifier and code_challenge
+3. GET /oauth2/authorize → Initiate OAuth flow (with PKCE challenge)
+4. User authenticates with provider
+5. GET /oauth2/callback → Receive authorization code
+6. POST /oauth2/token → Exchange code for JWT token (with PKCE verifier)
+7. GET /oauth2/userinfo → Verify authentication
 ```
 
 **Python Example**:
 
 ```python
 import requests
+import hashlib
+import base64
+import os
 from urllib.parse import urlencode
 
 # Configuration
@@ -36,30 +40,43 @@ BASE_URL = 'https://api.tmi.dev'
 CLIENT_ID = 'your-client-id'
 REDIRECT_URI = 'https://your-app.com/callback'
 
+def generate_pkce():
+    """Generate PKCE code verifier and challenge"""
+    code_verifier = base64.urlsafe_b64encode(os.urandom(96)).rstrip(b'=').decode('ascii')
+    code_challenge = base64.urlsafe_b64encode(
+        hashlib.sha256(code_verifier.encode('ascii')).digest()
+    ).rstrip(b'=').decode('ascii')
+    return code_verifier, code_challenge
+
 def authenticate():
-    """Complete OAuth authentication flow"""
+    """Complete OAuth authentication flow with PKCE"""
 
     # 1. List providers
     providers = requests.get(f'{BASE_URL}/oauth2/providers').json()
     print('Available providers:', providers)
 
-    # 2. Build authorization URL
+    # 2. Generate PKCE parameters
+    code_verifier, code_challenge = generate_pkce()
+
+    # 3. Build authorization URL with PKCE challenge
     auth_params = {
         'response_type': 'code',
         'client_id': CLIENT_ID,
         'redirect_uri': REDIRECT_URI,
         'scope': 'openid email profile',
-        'state': 'random-state-string'
+        'state': 'random-state-string',
+        'code_challenge': code_challenge,
+        'code_challenge_method': 'S256'
     }
     auth_url = f'{BASE_URL}/oauth2/authorize?{urlencode(auth_params)}'
 
     print('Visit this URL to authenticate:')
     print(auth_url)
 
-    # 3. User authenticates (browser flow)
+    # 4. User authenticates (browser flow)
     # Provider redirects to: {REDIRECT_URI}?code={auth_code}&state={state}
 
-    # 4. Exchange authorization code for token
+    # 5. Exchange authorization code for token (with PKCE verifier)
     auth_code = input('Enter authorization code: ')
 
     token_response = requests.post(
@@ -68,14 +85,15 @@ def authenticate():
             'grant_type': 'authorization_code',
             'code': auth_code,
             'redirect_uri': REDIRECT_URI,
-            'client_id': CLIENT_ID
+            'client_id': CLIENT_ID,
+            'code_verifier': code_verifier
         }
     )
 
     tokens = token_response.json()
     access_token = tokens['access_token']
 
-    # 5. Verify token by getting user info
+    # 6. Verify token by getting user info
     user_info = requests.get(
         f'{BASE_URL}/oauth2/userinfo',
         headers={'Authorization': f'Bearer {access_token}'}
@@ -229,13 +247,13 @@ def list_threat_models():
         headers=headers,
         params={
             'limit': 50,
-            'sort': '-created_at'
+            'offset': 0
         }
     )
 
     data = response.json()
     print(f"Found {data['total']} threat models")
-    return data['items']
+    return data['threat_models']
 
 def get_threat_model(threat_model_id):
     """Get specific threat model with details"""
@@ -246,22 +264,22 @@ def get_threat_model(threat_model_id):
 
     threat_model = response.json()
     print(f"Threat Model: {threat_model['name']}")
-    print(f"  Diagrams: {threat_model.get('diagram_count', 0)}")
-    print(f"  Threats: {threat_model.get('threat_count', 0)}")
+    print(f"  Diagrams: {len(threat_model.get('diagrams', []))}")
+    print(f"  Threats: {len(threat_model.get('threats', []))}")
     return threat_model
 
 def update_threat_model(threat_model_id):
-    """Update threat model (partial)"""
+    """Update threat model using RFC 6902 JSON Patch"""
     response = requests.patch(
         f'{BASE_URL}/threat_models/{threat_model_id}',
         headers=headers,
-        json={
-            'description': 'Updated description with new scope',
-            'metadata': {
-                'project': 'API-Gateway',
-                'compliance': 'GDPR,HIPAA'
+        json=[
+            {
+                'op': 'replace',
+                'path': '/description',
+                'value': 'Updated description with new scope'
             }
-        }
+        ]
     )
 
     updated = response.json()
@@ -376,13 +394,13 @@ func listThreatModels() ([]ThreatModel, error) {
     defer resp.Body.Close()
 
     var data struct {
-        Items []ThreatModel `json:"items"`
-        Total int           `json:"total"`
+        ThreatModels []ThreatModel `json:"threat_models"`
+        Total        int           `json:"total"`
     }
     json.NewDecoder(resp.Body).Decode(&data)
 
     fmt.Printf("Found %d threat models\n", data.Total)
-    return data.Items, nil
+    return data.ThreatModels, nil
 }
 
 func main() {
@@ -406,56 +424,24 @@ func main() {
 ```python
 def create_diagram(threat_model_id):
     """Create a data flow diagram"""
+    # Step 1: Create the diagram shell
     response = requests.post(
         f'{BASE_URL}/threat_models/{threat_model_id}/diagrams',
         headers=headers,
         json={
-            'title': 'System Architecture',
-            'diagram_type': 'data_flow',
-            'diagram_json': {
-                'cells': [
-                    {
-                        'id': 'process-1',
-                        'type': 'process',
-                        'position': {'x': 100, 'y': 100},
-                        'size': {'width': 120, 'height': 60},
-                        'attrs': {
-                            'label': {'text': 'API Gateway'}
-                        }
-                    },
-                    {
-                        'id': 'datastore-1',
-                        'type': 'datastore',
-                        'position': {'x': 300, 'y': 100},
-                        'size': {'width': 100, 'height': 60},
-                        'attrs': {
-                            'label': {'text': 'Database'}
-                        }
-                    },
-                    {
-                        'id': 'link-1',
-                        'type': 'link',
-                        'source': {'id': 'process-1'},
-                        'target': {'id': 'datastore-1'},
-                        'attrs': {
-                            'label': {'text': 'SQL Query'}
-                        }
-                    }
-                ],
-                'assets': [
-                    {
-                        'cell_id': 'datastore-1',
-                        'name': 'User Database',
-                        'sensitivity': 'high',
-                        'description': 'Contains PII'
-                    }
-                ]
-            }
+            'name': 'System Architecture',
+            'type': 'dfd_v2'
         }
     )
 
     diagram = response.json()
-    print(f"Created diagram: {diagram['id']}")
+    diagram_id = diagram['id']
+    print(f"Created diagram: {diagram_id}")
+
+    # Step 2: Add cells to the diagram via PUT (full diagram update)
+    # Cells, assets, and other diagram content are managed through
+    # PUT /threat_models/{id}/diagrams/{diagram_id} with the full
+    # DfdDiagram schema including the cells array.
     return diagram
 ```
 
@@ -469,70 +455,60 @@ def create_diagram(threat_model_id):
 def identify_threats(threat_model_id):
     """Create multiple threats for a threat model"""
 
+    # Threats are sub-resources of threat models:
+    # POST /threat_models/{threat_model_id}/threats
     threats = [
         {
-            'threat_model_id': threat_model_id,
-            'title': 'SQL Injection Vulnerability',
+            'name': 'SQL Injection Vulnerability',
             'description': 'User input not sanitized before SQL queries',
-            'category': 'injection',
-            'severity': 'high',
-            'likelihood': 'medium',
-            'impact': 'Data breach, unauthorized access',
-            'mitigation': 'Use parameterized queries and input validation',
-            'status': 'open',
-            'affected_assets': ['User Database']
+            'mitigation': 'Use parameterized queries and input validation'
         },
         {
-            'threat_model_id': threat_model_id,
-            'title': 'Insufficient Logging',
+            'name': 'Insufficient Logging',
             'description': 'Security events not logged adequately',
-            'category': 'logging',
-            'severity': 'medium',
-            'likelihood': 'high',
-            'impact': 'Delayed incident detection',
-            'mitigation': 'Implement comprehensive logging',
-            'status': 'open'
+            'mitigation': 'Implement comprehensive logging'
         },
         {
-            'threat_model_id': threat_model_id,
-            'title': 'Missing Authentication',
+            'name': 'Missing Authentication',
             'description': 'API endpoint lacks authentication',
-            'category': 'authentication',
-            'severity': 'critical',
-            'likelihood': 'high',
-            'impact': 'Unauthorized access to sensitive data',
-            'mitigation': 'Add OAuth 2.0 authentication',
-            'status': 'open'
+            'mitigation': 'Add OAuth 2.0 authentication'
         }
     ]
 
     created_threats = []
     for threat_data in threats:
         response = requests.post(
-            f'{BASE_URL}/threats',
+            f'{BASE_URL}/threat_models/{threat_model_id}/threats',
             headers=headers,
             json=threat_data
         )
         threat = response.json()
         created_threats.append(threat)
-        print(f"Created threat: {threat['title']}")
+        print(f"Created threat: {threat['name']}")
 
     return created_threats
 
-def update_threat_status(threat_id, status, resolution_notes):
-    """Update threat status to mitigated/resolved"""
+def update_threat(threat_model_id, threat_id):
+    """Update threat using RFC 6902 JSON Patch"""
     response = requests.patch(
-        f'{BASE_URL}/threats/{threat_id}',
+        f'{BASE_URL}/threat_models/{threat_model_id}/threats/{threat_id}',
         headers=headers,
-        json={
-            'status': status,
-            'resolution_notes': resolution_notes,
-            'resolved_at': '2025-01-15T10:00:00Z'
-        }
+        json=[
+            {
+                'op': 'replace',
+                'path': '/mitigated',
+                'value': True
+            },
+            {
+                'op': 'replace',
+                'path': '/mitigation',
+                'value': 'Parameterized queries implemented and validated'
+            }
+        ]
     )
 
     updated = response.json()
-    print(f"Updated threat status: {updated['status']}")
+    print(f"Updated threat: {updated['name']}, mitigated: {updated['mitigated']}")
     return updated
 ```
 
@@ -544,11 +520,14 @@ def update_threat_status(threat_id, status, resolution_notes):
 
 ```python
 def setup_webhook_integration():
-    """Complete webhook setup workflow"""
+    """Complete webhook setup workflow (requires admin privileges)"""
+
+    # Webhook management is an admin-only feature.
+    # Endpoints are under /admin/webhooks/*.
 
     # 1. Create webhook subscription
     response = requests.post(
-        f'{BASE_URL}/webhook/subscriptions',
+        f'{BASE_URL}/admin/webhooks/subscriptions',
         headers=headers,
         json={
             'name': 'Slack Notifications',
@@ -572,7 +551,7 @@ def setup_webhook_integration():
 
     # 3. Check subscription status
     response = requests.get(
-        f"{BASE_URL}/webhook/subscriptions/{subscription['id']}",
+        f"{BASE_URL}/admin/webhooks/subscriptions/{subscription['id']}",
         headers=headers
     )
 
@@ -581,15 +560,15 @@ def setup_webhook_integration():
 
     # 4. Monitor deliveries
     response = requests.get(
-        f'{BASE_URL}/webhook/deliveries',
+        f'{BASE_URL}/admin/webhooks/deliveries',
         headers=headers,
         params={'subscription_id': subscription['id']}
     )
 
     deliveries = response.json()
-    print(f"Delivery count: {len(deliveries['items'])}")
+    print(f"Delivery count: {len(deliveries['deliveries'])}")
 
-    for delivery in deliveries['items']:
+    for delivery in deliveries['deliveries']:
         print(f"  {delivery['event_type']}: {delivery['status']}")
 
     return subscription
@@ -610,18 +589,15 @@ def batch_create_resources(threat_model_id):
 
     threat_templates = [
         {
-            'title': f'Threat {i}',
-            'description': f'Description for threat {i}',
-            'category': 'other',
-            'severity': 'medium',
-            'threat_model_id': threat_model_id
+            'name': f'Threat {i}',
+            'description': f'Description for threat {i}'
         }
         for i in range(10)
     ]
 
     def create_single_threat(threat_data):
         response = requests.post(
-            f'{BASE_URL}/threats',
+            f'{BASE_URL}/threat_models/{threat_model_id}/threats',
             headers=headers,
             json=threat_data
         )
@@ -651,18 +627,18 @@ def generate_threat_report(threat_model_id):
         headers=headers
     ).json()
 
-    # 2. Get all threats
+    # 2. Get all threats (sub-resource of threat model)
     threats = requests.get(
-        f'{BASE_URL}/threats',
+        f'{BASE_URL}/threat_models/{threat_model_id}/threats',
         headers=headers,
-        params={'threat_model_id': threat_model_id, 'limit': 500}
-    ).json()['items']
+        params={'limit': 100}
+    ).json()['threats']
 
     # 3. Get all diagrams
     diagrams = requests.get(
         f'{BASE_URL}/threat_models/{threat_model_id}/diagrams',
         headers=headers
-    ).json()['items']
+    ).json()['diagrams']
 
     # 4. Build report
     report = {
@@ -674,22 +650,12 @@ def generate_threat_report(threat_model_id):
         },
         'statistics': {
             'total_threats': len(threats),
-            'critical_threats': len([t for t in threats if t['severity'] == 'critical']),
-            'high_threats': len([t for t in threats if t['severity'] == 'high']),
-            'open_threats': len([t for t in threats if t['status'] == 'open']),
-            'mitigated_threats': len([t for t in threats if t['status'] == 'mitigated'])
+            'mitigated_threats': len([t for t in threats if t.get('mitigated')]),
+            'unmitigated_threats': len([t for t in threats if not t.get('mitigated')])
         },
-        'threats_by_category': {},
         'diagrams': len(diagrams),
         'threats': threats
     }
-
-    # Group threats by category
-    for threat in threats:
-        category = threat.get('category', 'other')
-        if category not in report['threats_by_category']:
-            report['threats_by_category'][category] = []
-        report['threats_by_category'][category].append(threat)
 
     # 5. Export report
     import json
@@ -746,9 +712,9 @@ def api_call_with_retry(method, url, **kwargs):
                     time.sleep(delay)
                     continue
 
-            # Other errors
+            # Other errors - TMI returns { "error": "...", "error_description": "..." }
             error = response.json()
-            raise Exception(f"API Error: {error.get('message', 'Unknown error')}")
+            raise Exception(f"API Error [{error.get('error', 'unknown')}]: {error.get('error_description', 'Unknown error')}")
 
         except RequestException as e:
             if attempt < max_retries - 1:
@@ -801,7 +767,7 @@ For each object (e.g., "threat_model", "diagram"):
 For each method:
 
 - List the sequence, in order of prerequisite calls, starting from OAuth flow
-- Example: To modify the name property of a diagram object, one must perform: OAuth authentication -> PUT /threat_model -> PUT /threat_model/{threat_model_id}/diagram -> PATCH /threat_model/{threat_model_id}/diagram/{diagram_id}/name.
+- Example: To modify the name property of a diagram object, one must perform: OAuth authentication (with PKCE) -> POST /threat_models -> POST /threat_models/{threat_model_id}/diagrams -> PATCH /threat_models/{threat_model_id}/diagrams/{diagram_id} with JSON Patch array.
 
 Cover all properties: For PATCH/PUT, include sequences per property if dependencies differ.
 
@@ -818,10 +784,11 @@ Write the json file to the project root directory.
 
 ### Key Concepts for Workflow Generation
 
-1. **Hierarchical Dependencies**: Diagrams are children of threat models, threats are children of threat models, etc.
-2. **Authentication First**: All protected endpoints require OAuth authentication via PKCE flow
+1. **Hierarchical Dependencies**: Diagrams and threats are children of threat models (e.g., `/threat_models/{threat_model_id}/threats`)
+2. **Authentication First**: All protected endpoints require OAuth 2.0 Authorization Code flow with PKCE
 3. **State Prerequisites**: Create operations must precede update/delete operations
 4. **Path Parameters**: Child endpoints require parent IDs (e.g., `/threat_models/{threat_model_id}/diagrams`)
+5. **PATCH Format**: All PATCH endpoints use RFC 6902 JSON Patch (array of operations), not merge-patch
 
 ### Output Format
 
