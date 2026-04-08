@@ -6,12 +6,12 @@ TMI supports cloud-native logging to send application logs directly to cloud pro
 
 The cloud logging feature provides:
 
-- **Provider-agnostic interface** - `CloudLogWriter` interface supports multiple cloud providers
+- **Provider-agnostic interface** - The `CloudLogWriter` interface supports multiple cloud providers
 - **OCI Logging implementation** - First-class support for Oracle Cloud Infrastructure Logging
 - **Asynchronous buffered writes** - Non-blocking log delivery with configurable batching
-- **Health tracking** - Monitor cloud logging connectivity
-- **Graceful shutdown** - Flush pending logs before application exit
-- **Dual logging** - Logs go to both local files and cloud simultaneously
+- **Health tracking** - Monitors cloud logging connectivity
+- **Graceful shutdown** - Flushes pending logs before application exit
+- **Dual logging** - Sends logs to both local files and cloud simultaneously
 
 ## Architecture
 
@@ -41,7 +41,8 @@ The cloud logging feature provides:
 | `TMI_LOG_DIR` | Directory for local log files | `logs/` |
 | `TMI_CLOUD_LOG_ENABLED` | Enable cloud logging | `false` |
 | `TMI_CLOUD_LOG_LEVEL` | Minimum level for cloud logs | Same as `TMI_LOG_LEVEL` |
-| `TMI_CLOUD_LOG_BUFFER_SIZE` | Async write buffer size | `1000` |
+
+Note: The async write buffer size (default: 1000) is configured programmatically via `Config.CloudLogBufferSize`, not through an environment variable.
 
 ### OCI-Specific Variables
 
@@ -49,7 +50,6 @@ The cloud logging feature provides:
 |----------|-------------|----------|
 | `TMI_CLOUD_LOG_PROVIDER` | Cloud provider (`oci`) | Yes |
 | `TMI_OCI_LOG_ID` | OCI Log OCID | Yes |
-| `TMI_OCI_LOG_SOURCE` | Log source identifier | No (default: `tmi-server`) |
 
 ## OCI Logging Setup
 
@@ -58,11 +58,20 @@ The cloud logging feature provides:
 1. OCI Logging service enabled in your tenancy
 2. Log Group created in OCI Console
 3. Custom Log created within the Log Group
-4. IAM policy allowing container instances to write logs
+4. IAM policy allowing OKE worker nodes (or other compute) to write logs
+
+### OCI Authentication
+
+The OCI cloud writer uses the following authentication priority:
+
+1. **Explicit ConfigProvider** - If provided in `OCICloudWriterConfig`
+2. **Resource Principal** - For OCI Container Instances and Functions
+3. **Instance Principal** - For OCI VMs
+4. **Default config** (`~/.oci/config`) - For local development
 
 ### Terraform Configuration
 
-The Terraform logging module creates the required OCI resources:
+The Terraform logging module creates the required OCI resources. It supports OKE control plane logs (SERVICE type) and container stdout/stderr log collection via the OCI Unified Monitoring Agent:
 
 ```hcl
 module "logging" {
@@ -73,17 +82,25 @@ module "logging" {
   name_prefix              = var.name_prefix
   object_storage_namespace = data.oci_objectstorage_namespace.ns.namespace
 
+  # OKE control plane log (SERVICE log)
+  create_oke_log = true
+  oke_cluster_id = var.oke_cluster_id
+
+  # Container stdout/stderr log collection via Unified Monitoring Agent
+  create_container_log = true
+
   retention_days         = 30
-  archive_retention_days = 90
+  archive_retention_days = 365
   create_archive_bucket  = true
   create_alert_topic     = true
   alert_email            = "alerts@example.com"
   create_alarms          = true
-  create_dynamic_group   = true
 
   tags = local.tags
 }
 ```
+
+Note: Setting `create_container_log = true` also creates the dynamic group and IAM policy for OKE worker nodes to ship logs. Application logs **must** be in JSON format (use `slog.NewJSONHandler`, not `TextHandler`) for the Unified Monitoring Agent parser to extract structured fields.
 
 ### Manual OCI Setup
 
@@ -107,7 +124,8 @@ oci logging log create \
 
 3. **Create IAM Policy:**
 ```
-Allow dynamic-group tmi-containers to use log-content in compartment id <compartment-ocid>
+Allow dynamic-group tmi-oke-workers to use log-content in compartment id <compartment-ocid>
+Allow dynamic-group tmi-oke-workers to manage log-groups in compartment id <compartment-ocid>
 ```
 
 ## CloudLogWriter Interface
@@ -142,7 +160,7 @@ type LogEntry struct {
     Timestamp time.Time
     Level     slog.Level
     Message   string
-    Attrs     map[string]interface{}
+    Attrs     map[string]any
     Source    string // file:line if available
 }
 ```
@@ -251,32 +269,33 @@ if err := logger.CloudLogLastError(); err != nil {
 
 ## OCI Logging Module Resources
 
-The Terraform logging module creates:
+The Terraform logging module creates (resources are conditional based on input variables):
 
-| Resource | Description |
-|----------|-------------|
-| Log Group | Container for related logs |
-| Custom Log | Application log stream |
-| Object Storage Bucket | Archive storage (Archive tier) |
-| Service Connector | Automated log archival |
-| Notification Topic | Alert delivery channel |
-| Monitoring Alarms | Error rate alerts |
-| Dynamic Group | IAM for container access |
-| IAM Policy | Logging permissions |
+| Resource | Description | Condition |
+|----------|-------------|-----------|
+| Log Group | Container for related logs | Always created |
+| OKE Control Plane Log | SERVICE log for kube-apiserver, controller manager, scheduler | `create_oke_log = true` |
+| Container Custom Log | Custom log for container stdout/stderr | `create_container_log = true` |
+| Unified Monitoring Agent | Fluentd-based agent that tails `/var/log/containers/*.log` on OKE workers | `create_container_log = true` |
+| Dynamic Group | IAM group matching OKE worker node instances | `create_container_log = true` |
+| IAM Policy | Permissions for worker nodes to ship logs | `create_container_log = true` |
+| Object Storage Bucket | Archive storage (Archive tier) | `create_archive_bucket = true` |
+| Service Connector | Automated log archival to Object Storage | `create_archive_bucket = true` and `create_oke_log = true` |
+| Notification Topic | Alert delivery channel | `create_alert_topic = true` |
+| Monitoring Alarm | Error rate alarm | `create_alarms = true` and `create_oke_log = true` |
 
 ### Log Retention
 
 | Tier | Retention | Cost |
 |------|-----------|------|
-| Live Logs | 30 days (configurable) | Standard |
-| Archive | 90 days (configurable) | Archive tier pricing |
+| Live Logs | 30 days (configurable, 1-180 days) | Standard |
+| Archive | 365 days (configurable) | Archive tier pricing |
 
 ### Alarms
 
-The module can create monitoring alarms:
+The module can create a monitoring alarm:
 
-- **Error Rate Alarm** - Triggers when error count exceeds threshold
-- **Container Health Alarm** - Monitors container instance health
+- **Error Rate Alarm** - Triggers when error count exceeds the configured threshold (default: 10 errors in 1 minute) with a 5-minute pending duration. Notifications are sent to the alert topic if configured.
 
 ## Querying Logs
 
@@ -415,7 +434,7 @@ If logs are being dropped:
 
 ## Related Documentation
 
-- [Terraform Deployment](Terraform-Deployment)
-- [Monitoring and Health](Monitoring-and-Health)
-- [Configuration Reference](Configuration-Reference)
+- [[Terraform-Deployment]] - Infrastructure provisioning with Terraform
+- [[Monitoring-and-Health]] - Monitoring and health checks
+- [[Configuration-Reference]] - Server and application configuration
 - [OCI Logging Documentation](https://docs.oracle.com/en-us/iaas/Content/Logging/home.htm)
