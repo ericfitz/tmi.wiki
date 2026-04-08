@@ -27,7 +27,7 @@ TMI uses a **tiered rate limiting approach** with six distinct tiers:
 
 | Tier | Name | Scope | Configurable | Endpoint Count |
 |------|------|-------|--------------|----------------|
-| 1 | Public Discovery | IP | No | 4 |
+| 1 | Public Discovery | IP | Yes | 4 |
 | 2 | Auth Flows | Multi-scope | No | 9 |
 | 3 | Resource Operations | User | Yes | 112 |
 | 4 | Webhooks | User | Yes | 7 |
@@ -65,7 +65,8 @@ tier: public-discovery
 limits:
   - type: requests_per_minute
     default: 10
-    configurable: false
+    configurable: true
+    env_var: TMI_RATELIMIT_PUBLIC_RPM
     tracking_method: Source IP address
 ```
 
@@ -763,6 +764,27 @@ async function makeRequestWithRetry(
 - Prevents credential stuffing and auth flow abuse
 - Disabled when `TMI_BUILD_MODE=test` to avoid false failures during integration tests
 - Needs completion: see ericfitz/tmi#234
+
+### Trusted Proxy Configuration
+
+TMI supports configurable trusted proxies for accurate client IP extraction when deployed behind load balancers or reverse proxies.
+
+**Configuration:** `TMI_TRUSTED_PROXIES` (comma-separated CIDRs/IPs)
+
+**Behavior:**
+- **When set:** Gin validates the `X-Forwarded-For` header chain against the trusted proxy list. Only the rightmost untrusted IP is used for rate limiting, preventing clients from spoofing their IP via the header.
+- **When not set (default):** The first IP in `X-Forwarded-For` is used directly, falling back to `X-Real-IP`, then `RemoteAddr`. This is backward-compatible but allows IP spoofing.
+
+**Common configurations:**
+
+| Environment | Trusted Proxies |
+|------------|-----------------|
+| AWS ALB | ALB subnet CIDRs (e.g., `10.0.0.0/16`) |
+| Kubernetes | Pod network CIDR (e.g., `10.244.0.0/16`) |
+| Cloudflare | [Cloudflare IP ranges](https://www.cloudflare.com/ips/) |
+| Local dev | Not needed (direct connections) |
+
+**Security note:** If your deployment uses a reverse proxy and you do not configure `TMI_TRUSTED_PROXIES`, clients can bypass IP-based rate limiting by setting a fake `X-Forwarded-For` header. For production deployments behind a proxy, always configure this setting.
 
 ### Technology Stack
 

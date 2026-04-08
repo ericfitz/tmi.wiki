@@ -83,6 +83,34 @@ If you provide `TMI_REDIS_URL`, it takes precedence over the individual host, po
 | `TMI_SERVER_WRITE_TIMEOUT` | 10s | HTTP write timeout |
 | `TMI_SERVER_IDLE_TIMEOUT` | 60s | HTTP idle timeout |
 
+### Rate Limiting
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TMI_TRUSTED_PROXIES` | _(none)_ | Comma-separated list of trusted proxy CIDRs or IP addresses for `X-Forwarded-For` validation (e.g., `10.0.0.0/8,172.16.0.0/12`) |
+| `TMI_RATELIMIT_PUBLIC_RPM` | 10 | Maximum requests per minute per IP address for public discovery endpoints (Tier 1) |
+
+**Trusted Proxy Behavior:**
+
+When `TMI_TRUSTED_PROXIES` is set, TMI uses Gin's trusted proxy validation to verify the `X-Forwarded-For` header chain. Only requests forwarded through listed proxies will have their `X-Forwarded-For` headers trusted for IP extraction. This prevents IP spoofing when TMI is deployed behind a load balancer or reverse proxy.
+
+When not set (default), TMI extracts the client IP directly from request headers without validation. This is the backward-compatible behavior and is acceptable for defense-in-depth since the Tier 1 rate limit (10 req/min) is lenient.
+
+**Example configurations:**
+
+```yaml
+# YAML configuration
+server:
+  trusted_proxies:
+    - "10.0.0.0/8"
+    - "172.16.0.0/12"
+  ratelimit_public_rpm: 20
+
+# Environment variables
+TMI_TRUSTED_PROXIES=10.0.0.0/8,172.16.0.0/12
+TMI_RATELIMIT_PUBLIC_RPM=20
+```
+
 ### TLS/HTTPS Configuration
 
 For certificate automation, see [[Certificate-Automation]].
