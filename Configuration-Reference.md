@@ -299,6 +299,91 @@ When TLS is enabled, clients must use secure WebSocket URLs (`wss://` instead of
 
 TMI automatically reads the Heroku-provided `PORT` environment variable as a fallback when `TMI_SERVER_PORT` is not set. This allows seamless deployment on Heroku without additional configuration.
 
+### Timmy AI Assistant
+
+Timmy is TMI's conversational AI assistant for threat model analysis. See [[Timmy-AI-Assistant]] for feature details.
+
+#### Feature Toggle
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TMI_TIMMY_ENABLED` | false | Enable the Timmy AI assistant feature |
+
+When disabled, all Timmy chat endpoints return 404.
+
+#### LLM (Inference) Configuration
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TMI_TIMMY_LLM_PROVIDER` | _(none)_ | LLM provider (e.g., `openai`) |
+| `TMI_TIMMY_LLM_MODEL` | _(none)_ | LLM model name (e.g., `gpt-4`, `gpt-3.5-turbo`) |
+| `TMI_TIMMY_LLM_API_KEY` | _(none)_ | LLM provider API key |
+| `TMI_TIMMY_LLM_BASE_URL` | _(none)_ | Custom base URL for self-hosted LLM endpoints |
+| `TMI_TIMMY_LLM_TIMEOUT_SECONDS` | 120 | LLM request timeout in seconds |
+| `TMI_TIMMY_OPERATOR_SYSTEM_PROMPT` | _(none)_ | Additional system prompt appended to Timmy's base prompt |
+
+#### Text Embedding Configuration (Required)
+
+Text embeddings are used for all non-code entity types: assets, threats, diagrams, documents, and notes.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TMI_TIMMY_TEXT_EMBEDDING_PROVIDER` | _(none)_ | Text embedding provider (e.g., `openai`) |
+| `TMI_TIMMY_TEXT_EMBEDDING_MODEL` | _(none)_ | Text embedding model (e.g., `text-embedding-3-small`) |
+| `TMI_TIMMY_TEXT_EMBEDDING_API_KEY` | _(none)_ | Text embedding provider API key |
+| `TMI_TIMMY_TEXT_EMBEDDING_BASE_URL` | _(none)_ | Custom base URL for self-hosted text embedding endpoints |
+| `TMI_TIMMY_TEXT_RETRIEVAL_TOP_K` | 10 | Number of text chunks retrieved per vector search |
+
+#### Code Embedding Configuration (Optional)
+
+Code embeddings are used for repository entity types. If not configured, repositories are included in Tier 1 context (entity overview) but are not vector-searchable.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TMI_TIMMY_CODE_EMBEDDING_PROVIDER` | _(none)_ | Code embedding provider |
+| `TMI_TIMMY_CODE_EMBEDDING_MODEL` | _(none)_ | Code embedding model |
+| `TMI_TIMMY_CODE_EMBEDDING_API_KEY` | _(none)_ | Code embedding provider API key |
+| `TMI_TIMMY_CODE_EMBEDDING_BASE_URL` | _(none)_ | Custom base URL for self-hosted code embedding endpoints |
+| `TMI_TIMMY_CODE_RETRIEVAL_TOP_K` | 10 | Number of code chunks retrieved per vector search |
+
+#### Rate Limiting and Resource Budgets
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TMI_TIMMY_MAX_MESSAGES_PER_USER_PER_HOUR` | 60 | Per-user message rate limit (sliding 1-hour window) |
+| `TMI_TIMMY_MAX_SESSIONS_PER_THREAT_MODEL` | 50 | Maximum active chat sessions per threat model |
+| `TMI_TIMMY_MAX_CONCURRENT_LLM_REQUESTS` | 10 | System-wide concurrent LLM request limit |
+| `TMI_TIMMY_MAX_MEMORY_MB` | 256 | Memory budget for in-memory vector indexes (shared across all index types) |
+| `TMI_TIMMY_INACTIVITY_TIMEOUT_SECONDS` | 3600 | Evict idle vector indexes after this many seconds |
+| `TMI_TIMMY_MAX_CONVERSATION_HISTORY` | 50 | Maximum messages included in LLM conversation context |
+
+#### Chunking Configuration
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TMI_TIMMY_CHUNK_SIZE` | 512 | Maximum characters per text chunk for embedding |
+| `TMI_TIMMY_CHUNK_OVERLAP` | 50 | Character overlap between adjacent chunks |
+
+#### Minimum Configuration
+
+Timmy requires the LLM provider and text embedding provider to be configured. Code embedding is optional.
+
+```bash
+# Required
+TMI_TIMMY_ENABLED=true
+TMI_TIMMY_LLM_PROVIDER=openai
+TMI_TIMMY_LLM_MODEL=gpt-4
+TMI_TIMMY_LLM_API_KEY=sk-...
+TMI_TIMMY_TEXT_EMBEDDING_PROVIDER=openai
+TMI_TIMMY_TEXT_EMBEDDING_MODEL=text-embedding-3-small
+TMI_TIMMY_TEXT_EMBEDDING_API_KEY=sk-...
+
+# Optional: enable code-aware vector search for repositories
+TMI_TIMMY_CODE_EMBEDDING_PROVIDER=openai
+TMI_TIMMY_CODE_EMBEDDING_MODEL=text-embedding-3-small
+TMI_TIMMY_CODE_EMBEDDING_API_KEY=sk-...
+```
+
 ## Secret Management
 
 TMI supports external secret providers for production deployments where you should not store secrets in environment variables. For related security guidance, see [[Security-Best-Practices]].
@@ -619,6 +704,33 @@ secrets:
   # azure_vault_url: ""
   # gcp_project_id: ""
   # gcp_secret_name: ""
+
+# Timmy AI Assistant (optional)
+timmy:
+  enabled: false
+  llm_provider: ""           # e.g., "openai"
+  llm_model: ""              # e.g., "gpt-4"
+  llm_api_key: ""
+  llm_base_url: ""           # For self-hosted models
+  llm_timeout_seconds: 120
+  text_embedding_provider: ""  # e.g., "openai"
+  text_embedding_model: ""     # e.g., "text-embedding-3-small"
+  text_embedding_api_key: ""
+  text_embedding_base_url: ""
+  text_retrieval_top_k: 10
+  code_embedding_provider: ""  # Optional: for repository vector search
+  code_embedding_model: ""
+  code_embedding_api_key: ""
+  code_embedding_base_url: ""
+  code_retrieval_top_k: 10
+  max_memory_mb: 256
+  inactivity_timeout_seconds: 3600
+  max_messages_per_user_per_hour: 60
+  max_sessions_per_threat_model: 50
+  max_concurrent_llm_requests: 10
+  chunk_size: 512
+  chunk_overlap: 50
+  operator_system_prompt: ""
 
 # Administrators (optional)
 administrators:

@@ -2,7 +2,7 @@
 
 Timmy is TMI's planned conversational AI assistant for threat model analysis. Timmy operates within the scope of a single threat model and reasons over its data -- assets, threats, diagrams, documents, repositories, and notes -- to help you understand, analyze, and improve your threat models.
 
-> **Status:** Timmy is under active development on the `dev/1.4.0` branch. The data model foundations and backend infrastructure are in place, but the chat API endpoints, LLM integration, and frontend chat UI are not yet implemented. See [Implementation Status](#implementation-status) below for details.
+> **Status:** Timmy is under active development on the `dev/1.4.0` branch. The backend is functional: chat API endpoints, LLM integration via LangChainGo, vector embedding pipeline, content providers, and streaming responses are all implemented. The frontend chat UI is not yet implemented. See [Implementation Status](#implementation-status) below for details.
 
 [Development demo video](https://youtu.be/CXW6PCrnZ1Q) (YouTube)
 
@@ -48,24 +48,40 @@ Previous chat sessions will be preserved and can be resumed.
 - **`timmy_enabled` field** on all threat model sub-entity types: diagrams, assets, threats, documents, notes, and repositories. Defaults to `true`. Also present on team notes and project notes
 - **Database models** for chat sessions, messages, embeddings, and usage tracking (`TimmySession`, `TimmyMessage`, `TimmyEmbedding`, `TimmyUsage`)
 - **Database schema definitions** for the four Timmy tables with proper indexes and foreign key constraints
-- **Server configuration** (`TimmyConfig`) with settings for LLM provider/model, embedding provider/model, retrieval parameters, rate limits, memory budgets, and chunking. Timmy is disabled by default
-- **Content provider abstraction** (`ContentProvider` interface and `ContentProviderRegistry`) for extracting plain text from source entities for embedding
+- **Server configuration** (`TimmyConfig`) with settings for LLM provider/model, dual embedding providers (text + code), retrieval parameters, rate limits, memory budgets, and chunking. See [[Configuration-Reference#timmy-ai-assistant]] for all variables. Timmy is disabled by default
+- **Chat API endpoints** -- REST endpoints for creating sessions (with SSE progress), sending messages (with SSE token streaming), listing sessions, and listing message history
+- **LLM integration** via LangChainGo -- provider-agnostic chat completion and embedding with OpenTelemetry instrumentation
+- **Dual-index vector embedding pipeline** -- text index for assets, threats, diagrams, documents, and notes; code index for repositories (optional, requires separate code embedding model). In-memory brute-force cosine similarity search with LRU eviction and memory budgeting
+- **Content provider abstraction** (`ContentProvider` interface and `ContentProviderRegistry`) for extracting plain text from source entities for embedding, including:
+  - Direct text extraction from database-resident entities (assets, threats, notes, repositories)
+  - JSON semantic extraction from DFD diagrams
+  - HTTP/HTML content extraction with SSRF protection
+  - PDF content extraction
+  - Content pipeline with pluggable sources and extractors (Google Drive, general HTTP)
+- **Two-tier context building** -- Tier 1 (entity overview) and Tier 2 (vector search results) assembled into LLM prompts
+- **Rate limiting** -- per-user message rate limiting (sliding window) and system-wide LLM concurrency control
 - **SSRF validator** for safely fetching external document URLs during content extraction
 - **Import/export support** in the frontend for the `timmy_enabled` field
-- **Chat API endpoints** -- no REST routes for creating sessions, sending messages, or listing history
-- **LLM integration** -- no LangChainGo integration or provider adapters
-- **Vector store / embedding pipeline** -- the data model exists, but no code to compute, store, or query embeddings
-- **Frontend chat UI** -- no Angular components for the chat page, source sidebar, or session management
+
+### In Progress (dev/1.4.0)
+
+- **Dual-index RAG with external embedding ingestion** ([#241](https://github.com/ericfitz/tmi/issues/241)) -- external embedding APIs, query decomposition, and cross-encoder reranking
+- **Additional content providers** ([#249](https://github.com/ericfitz/tmi/issues/249)) -- Confluence, OneDrive/SharePoint, and Google Workspace delegated access
+
+### Not Yet Implemented
+
+- **Frontend chat UI** -- Angular components for the chat page, source sidebar, and session management
 
 ### Architecture Decisions
 
 Key decisions from the [backend design discussion](https://github.com/ericfitz/tmi/blob/dev/1.4.0/docs/timmy-backend-design-discussion.md):
 
 1. **LLM integration:** Provider-agnostic via LangChainGo, allowing operators to choose their LLM provider.
-2. **Vector store:** In-memory HNSW index with database-serialized embeddings (rows-per-embedding). No separate vector database required.
+2. **Vector store:** In-memory brute-force cosine similarity search with database-serialized embeddings (rows-per-embedding). No separate vector database required. Dual indexes (text + code) with composite keys per threat model.
 3. **Conversation storage:** Normal relational tables in the existing threat model database.
-4. **Memory management:** Explicit budget with LRU eviction and session admission control under memory pressure.
-5. **Scope:** One vector index per threat model, loaded on demand, evicted after inactivity.
+4. **Memory management:** Explicit budget with LRU eviction and session admission control under memory pressure. Single shared memory pool across both index types.
+5. **Scope:** Two vector indexes per threat model (text + code), loaded on demand, evicted independently after inactivity.
+6. **Entity-to-index mapping:** Strict -- repositories go to the code index, all other entity types go to the text index.
 
 ## Related Pages
 
