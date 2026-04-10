@@ -63,9 +63,13 @@ Previous chat sessions will be preserved and can be resumed.
 - **SSRF validator** for safely fetching external document URLs during content extraction
 - **Import/export support** in the frontend for the `timmy_enabled` field
 
+- **Dual-index RAG** ([#241](https://github.com/ericfitz/tmi/issues/241)) -- text and code vector indexes with separate embedding models, external embedding ingestion API, optional query decomposition and cross-encoder reranking
+- **Embedding automation API** -- `embedding-automation` built-in group, `/automation/embeddings/` endpoints for external tools to push pre-computed embeddings
+- **Optional query decomposition** -- LLM-driven splitting of user queries into index-specific sub-queries (off by default)
+- **Optional cross-encoder reranking** -- API-based reranker rescores merged results from both indexes for higher-precision context
+
 ### In Progress (dev/1.4.0)
 
-- **Dual-index RAG with external embedding ingestion** ([#241](https://github.com/ericfitz/tmi/issues/241)) -- external embedding APIs, query decomposition, and cross-encoder reranking
 - **Additional content providers** ([#249](https://github.com/ericfitz/tmi/issues/249)) -- Confluence, OneDrive/SharePoint, and Google Workspace delegated access
 
 ### Not Yet Implemented
@@ -82,6 +86,35 @@ Key decisions from the [backend design discussion](https://github.com/ericfitz/t
 4. **Memory management:** Explicit budget with LRU eviction and session admission control under memory pressure. Single shared memory pool across both index types.
 5. **Scope:** Two vector indexes per threat model (text + code), loaded on demand, evicted independently after inactivity.
 6. **Entity-to-index mapping:** Strict -- repositories go to the code index, all other entity types go to the text index.
+7. **Query pipeline:** Optional two-stage enhancement -- LLM-driven query decomposition splits user questions into index-specific sub-queries (off by default), and cross-encoder reranking rescores merged results for higher precision (requires separate reranker model). Both degrade gracefully when not configured.
+
+### Query Pipeline Architecture
+
+```mermaid
+flowchart TD
+    A[User Message] --> B{Query Decomposer\nconfigured?}
+    B -->|yes| C[LLM Decompose:\ntext_query + code_query]
+    B -->|no| D[Use original query\nfor both indexes]
+    C --> E[Embed text_query\nwith text model]
+    C --> F[Embed code_query\nwith code model]
+    D --> E
+    D --> F
+    E --> G[Search Text Index\ntop-K results]
+    F --> H{Code Index\nconfigured?}
+    H -->|yes| I[Search Code Index\ntop-K results]
+    H -->|no| J[Skip]
+    G --> K[Merge Candidates]
+    I --> K
+    J --> K
+    K --> L{Reranker\nconfigured?}
+    L -->|yes| M[Cross-Encoder Rerank\nwith original query]
+    L -->|no| N[Use merged results\nas-is]
+    M --> O[Apply Rerank top-K\ncutoff]
+    O --> P[Format Tier 2 Context]
+    N --> P
+    P --> Q[Assemble Full Prompt:\nBase + Tier 1 + Tier 2]
+    Q --> R[LLM Synthesis\nstreaming response]
+```
 
 ## Related Pages
 

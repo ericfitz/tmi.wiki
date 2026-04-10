@@ -364,9 +364,29 @@ Code embeddings are used for repository entity types. If not configured, reposit
 | `TMI_TIMMY_CHUNK_SIZE` | 512 | Maximum characters per text chunk for embedding |
 | `TMI_TIMMY_CHUNK_OVERLAP` | 50 | Character overlap between adjacent chunks |
 
+#### Query Decomposition (Optional)
+
+When enabled, Timmy uses the inference LLM to split user queries into index-specific sub-queries before searching. This can improve retrieval quality for mixed questions that span text content and code repositories, at the cost of an additional LLM call per message.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TMI_TIMMY_QUERY_DECOMPOSITION_ENABLED` | false | Enable LLM-driven query decomposition for dual-index search |
+
+#### Cross-Encoder Reranking (Optional)
+
+Reranking uses a cross-encoder model to rescore search results after retrieval, improving precision by selecting the most relevant chunks for the LLM context. Results from both text and code indexes are merged and reranked together using the original user query.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TMI_TIMMY_RERANK_PROVIDER` | _(none)_ | Reranker provider name |
+| `TMI_TIMMY_RERANK_MODEL` | _(none)_ | Reranker model name (e.g., `jinaai/jina-reranker-v3-mlx`) |
+| `TMI_TIMMY_RERANK_API_KEY` | _(none)_ | Reranker API key |
+| `TMI_TIMMY_RERANK_BASE_URL` | _(none)_ | Reranker API base URL (include version prefix, e.g., `http://localhost:1234/v1`) |
+| `TMI_TIMMY_RERANK_TOP_K` | 10 | Number of results to keep after reranking |
+
 #### Minimum Configuration
 
-Timmy requires the LLM provider and text embedding provider to be configured. Code embedding is optional.
+Timmy requires the LLM provider and text embedding provider to be configured. Code embedding, query decomposition, and reranking are optional.
 
 ```bash
 # Required
@@ -382,6 +402,14 @@ TMI_TIMMY_TEXT_EMBEDDING_API_KEY=sk-...
 TMI_TIMMY_CODE_EMBEDDING_PROVIDER=openai
 TMI_TIMMY_CODE_EMBEDDING_MODEL=text-embedding-3-small
 TMI_TIMMY_CODE_EMBEDDING_API_KEY=sk-...
+
+# Optional: enable cross-encoder reranking
+TMI_TIMMY_RERANK_PROVIDER=jina
+TMI_TIMMY_RERANK_MODEL=jinaai/jina-reranker-v3-mlx
+TMI_TIMMY_RERANK_BASE_URL=http://localhost:1234/v1
+
+# Optional: enable query decomposition
+TMI_TIMMY_QUERY_DECOMPOSITION_ENABLED=true
 ```
 
 ## Secret Management
@@ -731,6 +759,12 @@ timmy:
   chunk_size: 512
   chunk_overlap: 50
   operator_system_prompt: ""
+  query_decomposition_enabled: false  # Optional: LLM-driven query splitting
+  rerank_provider: ""        # Optional: cross-encoder reranking
+  rerank_model: ""           # e.g., "jinaai/jina-reranker-v3-mlx"
+  rerank_api_key: ""
+  rerank_base_url: ""        # e.g., "http://localhost:1234/v1"
+  rerank_top_k: 10
 
 # Administrators (optional)
 administrators:
