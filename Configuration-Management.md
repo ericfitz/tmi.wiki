@@ -65,4 +65,4 @@ When a setting is retrieved via the API, the response includes the `source` fiel
 
 - [[Configuration-Reference]] -- Full list of all configuration keys and their defaults
 - [[Config-Migration-Guide]] -- Step-by-step guide for migrating config file settings to the database
-- [[Seed-Tool-Reference]] -- Reference for the `tmi-seed` CLI tool
+- [[Database-Tool-Reference]] -- Reference for the `tmi-dbtool` CLI tool

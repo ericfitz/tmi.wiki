@@ -1375,11 +1375,11 @@ GROUP BY f.name"
 ### CATS Test Data Setup
 
 <!-- Migrated from: docs/developer/testing/cats-test-data-setup.md on 2026-01-24 -->
-<!-- Updated 2026-04-10: cats-seed replaced by tmi-seed unified seeder -->
+<!-- Updated 2026-04-10: cats-seed replaced by tmi-dbtool -->
 
 CATS fuzzing can report false positives when testing endpoints that require prerequisite objects (e.g., testing `GET /threat_models/{id}/threats/{threat_id}` fails with 404 when no threat model exists). TMI addresses this by pre-creating a complete object hierarchy before fuzzing.
 
-Test data is defined declaratively in `test/seeds/cats-seed-data.json` (a JSON seed file) rather than being hardcoded in Go source. The unified `tmi-seed` tool processes this file in data mode to create all required entities. See [[Seed-Tool-Reference]] for full documentation of the seed tool and seed file format.
+Test data is defined declaratively in `test/seeds/cats-seed-data.json` (a JSON seed file) rather than being hardcoded in Go source. The `tmi-dbtool` processes this file in import test data mode to create all required entities. See [[Database-Tool-Reference]] for full documentation of the tool and seed file format.
 
 #### Object Hierarchy
 
@@ -1413,16 +1413,16 @@ client_credentials (independent root)
 Test data is created automatically when running `make cats-fuzz`:
 
 ```bash
-# Full fuzzing (includes test data creation via tmi-seed)
+# Full fuzzing (includes test data creation via tmi-dbtool)
 make cats-fuzz
 
 # Or seed test data separately
 make cats-seed
 ```
 
-The `make cats-seed` target (backward compatible) internally calls `tmi-seed --mode=data` with the CATS seed file. It:
+The `make cats-seed` target internally calls `tmi-dbtool --import-test-data` with the CATS seed file. It:
 
-1. Builds `tmi-seed` if needed
+1. Builds `tmi-dbtool` if needed
 2. Starts the OAuth callback stub
 3. Authenticates via OAuth as the configured user
 4. Creates one of each object type via the TMI API or direct DB writes

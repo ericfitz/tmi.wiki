@@ -1,74 +1,113 @@
-# Seed Tool Reference
+# Database Tool Reference
 
-`tmi-seed` is the unified command-line tool for seeding TMI databases with system data, test data, and configuration settings.
+`tmi-dbtool` is the command-line tool for TMI database administration: schema migration, system data seeding, configuration import, and test data import.
 
 ## Installation
 
 ```bash
 # Standard build (PostgreSQL)
-make build-seed
+make build-dbtool
 
 # Oracle Autonomous Database build
-make build-seed-oci
+make build-dbtool-oci
 ```
 
-The binary is written to `bin/tmi-seed`.
+The binary is written to `bin/tmi-dbtool`.
+
+## Startup Banner and Exit Summary
+
+On startup, `tmi-dbtool` prints a banner to stderr with version, commit hash, build timestamp, and the number of schema models. On exit, it prints a JSON summary to stdout with the operation result:
+
+```json
+{
+  "tool": "tmi-dbtool",
+  "version": "0.14.0",
+  "commit": "abc1234",
+  "built_at": "2026-04-10T00:00:00Z",
+  "schema_models": 25,
+  "arguments": { "schema": true, "dry_run": false },
+  "status": "success",
+  "error": ""
+}
+```
+
+The exit summary enables scripted workflows to parse the result without scraping log output.
 
 ## Modes
 
-`tmi-seed` operates in one of three modes, selected with the `--mode` flag.
+`tmi-dbtool` operates in one of four modes, depending on which operation flag is specified.
 
-### System Mode
+### Health Check Mode (no operation flags)
 
-Seeds built-in groups (e.g., the administrators group) and the webhook deny list. This is the same seed logic that runs automatically during server startup.
-
-```bash
-tmi-seed --mode=system --config=config-development.yml
-```
-
-Use this when setting up a new database or after a database reset.
-
-### Data Mode
-
-Seeds entities from a declarative JSON seed file. Entities are created via direct database writes or the TMI REST API, depending on the entity kind.
+When no operation flag is given, `tmi-dbtool` connects to the database and reports a health summary: database type and version, schema status (current or needs migration), and system data health (built-in groups, webhook deny list).
 
 ```bash
-tmi-seed --mode=data --input=test/seeds/cats-seed-data.json \
-         --config=config-development.yml \
-         --server=http://localhost:8080 \
-         --user=charlie --provider=tmi
+tmi-dbtool --config=config-development.yml
 ```
 
-Data mode requires:
-- A running TMI server (for API-created entities)
-- The OAuth callback stub running (`make start-oauth-stub`)
-- A valid config file for database access
+Use this to verify a database is correctly set up before deploying the server, or to diagnose schema issues after an upgrade.
 
-### Config Mode
+### Schema Mode (`--schema` / `-s`)
+
+Runs GORM AutoMigrate to create or update all database tables, applies post-migration data fixups (e.g., normalizing enum values), and seeds built-in system data (groups, webhook deny list). This is the same schema and seed logic that runs automatically during server startup when the server has DDL permissions.
+
+```bash
+tmi-dbtool --schema --config=config-development.yml
+```
+
+Use `--dry-run` to preview what changes would be made without writing:
+
+```bash
+tmi-dbtool --schema --config=config-development.yml --dry-run
+```
+
+Use this when setting up a new database, after a database reset, or when upgrading the server in a [[Database-Security-Strategies|least-privilege deployment]] where the server does not have DDL permissions.
+
+### Import Config Mode (`--import-config` / `-c`)
 
 Migrates configuration file settings to the database. Infrastructure keys stay in the config file; all other settings are written to the `system_settings` table.
 
 ```bash
-tmi-seed --mode=config --input=config-production.yml \
-         --output=config-production-migrated.yml
+tmi-dbtool --import-config --input-file=config-production.yml \
+           --output=config-production-migrated.yml
 ```
 
-See [[Config-Migration-Guide]] for the full workflow.
+If `--config` is not specified, the `--input-file` value is also used for the database connection. See [[Config-Migration-Guide]] for the full workflow.
+
+### Import Test Data Mode (`--import-test-data` / `-t`)
+
+Seeds entities from a declarative JSON seed file. Entities are created via direct database writes or the TMI REST API, depending on the entity kind.
+
+```bash
+tmi-dbtool --import-test-data --input-file=test/seeds/cats-seed-data.json \
+           --config=config-development.yml \
+           --server=http://localhost:8080 \
+           --user=charlie --provider=tmi
+```
+
+Import test data mode requires:
+- A running TMI server (for API-created entities)
+- The OAuth callback stub running (`make start-oauth-stub`)
+- A valid config file for database access
 
 ## CLI Flags
 
-| Flag | Default | Description |
-|------|---------|-------------|
-| `--mode` | _(required)_ | Seed mode: `system`, `data`, or `config` |
-| `--config` | _(none)_ | Path to TMI configuration file (provides DB connection). For `config` mode, defaults to `--input` if not set. |
-| `--input` | _(none)_ | Path to seed data file (`data` mode) or config YAML (`config` mode). Required for `data` and `config` modes. |
-| `--output` | _(auto)_ | Path for migrated config YAML (`config` mode only). If omitted, appends `-migrated` to the input filename. |
-| `--server` | `http://localhost:8080` | TMI server URL for API calls (`data` mode) |
-| `--user` | `charlie` | OAuth user ID for API authentication (`data` mode) |
-| `--provider` | `tmi` | OAuth provider name (`data` mode) |
-| `--overwrite` | `false` | Overwrite existing DB settings (`config` mode) |
-| `--dry-run` | `false` | Show what would happen without writing |
-| `--verbose` | `false` | Enable debug logging |
+| Flag | Short | Default | Description |
+|------|-------|---------|-------------|
+| `--schema` | `-s` | `false` | Create/migrate schema and seed system data |
+| `--import-config` | `-c` | `false` | Import config file settings into database |
+| `--import-test-data` | `-t` | `false` | Import test data from a seed file |
+| `--input-file` | `-f` | _(none)_ | Input file (config YAML for `-c`, seed JSON for `-t`). Required for `-c` and `-t`. |
+| `--config` | | _(none)_ | Path to TMI configuration file (provides DB connection via `database.url`). For `-c`, defaults to `--input-file` if not set. |
+| `--output` | | _(auto)_ | Path for migrated config YAML (`-c` only). If omitted, appends `-migrated` to the input filename. |
+| `--server` | | `http://localhost:8080` | TMI server URL for API calls (`-t` only) |
+| `--user` | | `charlie` | OAuth user ID for API authentication (`-t` only) |
+| `--provider` | | `tmi` | OAuth provider name (`-t` only) |
+| `--overwrite` | | `false` | Overwrite existing DB settings (`-c` only) |
+| `--dry-run` | | `false` | Show what would happen without writing |
+| `--verbose` | `-v` | `false` | Enable debug logging |
+
+Only one operation flag (`-s`, `-c`, `-t`) can be specified at a time. If none is specified, `tmi-dbtool` runs in health check mode.
 
 ## Seed Data File Format
 
@@ -175,19 +214,19 @@ References that have not been defined yet (or are misspelled) cause a fatal erro
 
 ## CATS Integration
 
-The seed tool replaces the legacy `cats-seed` Go program. CATS test data is now defined declaratively in `test/seeds/cats-seed-data.json` instead of being hardcoded in Go source.
+CATS test data is defined declaratively in `test/seeds/cats-seed-data.json` instead of being hardcoded in Go source.
 
 ### Quick Start
 
 ```bash
-# Seed CATS test data (calls tmi-seed --mode=data internally)
+# Seed CATS test data (calls tmi-dbtool --import-test-data internally)
 make cats-seed
 
 # Seed + run CATS fuzzing
 make cats-fuzz
 ```
 
-The `make cats-seed` target is backward compatible -- it builds `tmi-seed`, starts the OAuth stub, and runs the seeder with the CATS seed file. After seeding, it generates:
+The `make cats-seed` target builds `tmi-dbtool`, starts the OAuth stub, and runs the tool with the CATS seed file. After seeding, it generates:
 
 - `test/outputs/cats/cats-test-data.json` -- JSON reference file with created entity IDs
 - `test/outputs/cats/cats-test-data.yml` -- YAML reference data for CATS `--refData` parameter
@@ -198,6 +237,7 @@ To add new entity types for fuzzing, edit `test/seeds/cats-seed-data.json` and a
 
 ## See Also
 
+- [[Database-Security-Strategies]] -- Strategies for database privilege separation
 - [[Configuration-Management]] -- Three-tier priority system and infrastructure keys
 - [[Config-Migration-Guide]] -- Step-by-step guide for config-to-database migration
 - [[Testing]] -- CATS fuzzing setup and test data documentation
