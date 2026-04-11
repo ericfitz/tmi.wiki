@@ -1375,8 +1375,11 @@ GROUP BY f.name"
 ### CATS Test Data Setup
 
 <!-- Migrated from: docs/developer/testing/cats-test-data-setup.md on 2026-01-24 -->
+<!-- Updated 2026-04-10: cats-seed replaced by tmi-seed unified seeder -->
 
 CATS fuzzing can report false positives when testing endpoints that require prerequisite objects (e.g., testing `GET /threat_models/{id}/threats/{threat_id}` fails with 404 when no threat model exists). TMI addresses this by pre-creating a complete object hierarchy before fuzzing.
+
+Test data is defined declaratively in `test/seeds/cats-seed-data.json` (a JSON seed file) rather than being hardcoded in Go source. The unified `tmi-seed` tool processes this file in data mode to create all required entities. See [[Seed-Tool-Reference]] for full documentation of the seed tool and seed file format.
 
 #### Object Hierarchy
 
@@ -1410,19 +1413,21 @@ client_credentials (independent root)
 Test data is created automatically when running `make cats-fuzz`:
 
 ```bash
-# Full fuzzing (includes test data creation via cats-seed)
+# Full fuzzing (includes test data creation via tmi-seed)
 make cats-fuzz
 
-# Or manually create test data
-make cats-create-test-data TOKEN=eyJhbGc... SERVER=http://localhost:8080 USER=alice
+# Or seed test data separately
+make cats-seed
 ```
 
-The `scripts/cats-create-test-data.sh` script:
+The `make cats-seed` target (backward compatible) internally calls `tmi-seed --mode=data` with the CATS seed file. It:
 
-1. Authenticates via OAuth (uses the OAuth callback stub)
-2. Creates one of each object type with stable IDs
-3. Stores IDs in a reference file (`test/outputs/cats/cats-test-data.json`)
-4. Generates YAML reference data for CATS (`test/outputs/cats/cats-test-data.yml`)
+1. Builds `tmi-seed` if needed
+2. Starts the OAuth callback stub
+3. Authenticates via OAuth as the configured user
+4. Creates one of each object type via the TMI API or direct DB writes
+5. Generates a JSON reference file (`test/outputs/cats/cats-test-data.json`)
+6. Generates YAML reference data for CATS (`test/outputs/cats/cats-test-data.yml`)
 
 #### CATS Reference Data Format
 

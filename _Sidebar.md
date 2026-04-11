@@ -33,6 +33,8 @@
 ## Operation
 - [Monitoring and Health](Monitoring-and-Health)
 - [Cloud Logging](Cloud-Logging)
+- [Configuration Management](Configuration-Management)
+- [Config Migration Guide](Config-Migration-Guide)
 - [Database Operations](Database-Operations)
 - [Security Operations](Security-Operations)
 - [Performance and Scaling](Performance-and-Scaling)
@@ -64,6 +66,7 @@
 ## Tools
 - [API Clients](API-Clients)
 - [API Client Maintenance](API-Client-Maintenance)
+- [Seed Tool Reference](Seed-Tool-Reference)
 - [TMI Terraform Analyzer](TMI-Terraform-Analyzer)
 - [TMI Promtail Logger](TMI-Promtail-Logger)
 - [WebSocket Test Harness](WebSocket-Test-Harness)
