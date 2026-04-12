@@ -28,11 +28,28 @@ TMI uses a **tiered rate limiting approach** with six distinct tiers:
 | Tier | Name | Scope | Configurable | Endpoint Count |
 |------|------|-------|--------------|----------------|
 | 1 | Public Discovery | IP | Yes | 4 |
-| 2 | Auth Flows | Multi-scope | No | 9 |
+| 2 | Auth Flows | Multi-scope | Yes | 9 |
 | 3 | Resource Operations | User | Yes | 112 |
 | 4 | Webhooks | User | Yes | 7 |
 | 5 | Addon Invocations | User | Yes | 3 |
 | 6 | Timmy AI Chat | Multi-scope | Yes | 6 |
+
+### Global Rate Limiting Toggle
+
+All rate limiting can be disabled for development and testing by setting:
+
+```yaml
+server:
+  disable_rate_limiting: true
+```
+
+Or via environment variable: `TMI_DISABLE_RATE_LIMITING=true`
+
+When disabled, all tiers (1-6) are bypassed and all requests are allowed through without any rate limit checks.
+
+### Loopback Address Exemption
+
+Requests originating from loopback addresses (`127.0.0.0/8` and `::1`) are exempt from IP-based rate limiting in Tier 1 (Public Discovery) and from the IP scope in Tier 2 (Auth Flows). This prevents localhost development and testing traffic from being rate limited. Session and user identifier scopes in Tier 2 still apply to loopback traffic.
 
 ### Design Principles
 
@@ -93,7 +110,7 @@ scopes:
   - name: session
     limits:
       - type: requests_per_minute
-        default: 5
+        default: 100
         configurable: false
         tracking_method: OAuth state parameter or SAML request ID
   - name: ip
@@ -104,48 +121,50 @@ scopes:
         tracking_method: Source IP address
   - name: user_identifier
     limits:
-      - type: attempts_per_hour
-        default: 10
+      - type: requests_per_minute
+        default: 100
         configurable: false
         tracking_method: login_hint parameter or email address
 enforcement: Most restrictive limit applies
+loopback_exempt: ip scope only
 ```
 
 **Multi-Scope Enforcement:**
 
 Auth flow endpoints use **three concurrent rate limit scopes**:
 
-1. **Session Scope** (5 requests/minute)
+1. **Session Scope** (100 requests/minute)
    - Prevents individual browser sessions from hammering the endpoint
    - Tracked via OAuth `state` parameter or SAML request ID
    - Protects against misconfigured clients or tight retry loops
 
-2. **IP Scope** (100 requests/minute; 20/minute for token endpoint)
+2. **IP Scope** (100 requests/minute)
    - Prevents DoS from single IP address
-   - High limit (100/min) allows large organizations (corporate NAT, universities)
-   - Token endpoint (`/oauth2/token`) uses a stricter limit of 20/min to mitigate authorization code brute force
+   - Loopback addresses (`127.0.0.0/8`, `::1`) are exempt from this scope
    - Addresses shared IP concern for multi-user applications
 
-3. **User Identifier Scope** (10 attempts/hour)
+3. **User Identifier Scope** (100 requests/minute)
    - Prevents credential stuffing attacks on specific accounts
-   - Tracked via `login_hint` parameter (OAuth) or email/username (form inputs)
+   - Tracked via `login_hint` parameter (OAuth) or `client_id` (client credentials grant)
    - Independent of session or IP for maximum protection
+   - **Resets on successful login:** After a successful token exchange (HTTP 200 on `/oauth2/token`), the user identifier counter is cleared so that prior failed or exploratory attempts don't lock out a legitimately authenticated user
 
 **Example Scenarios:**
 
 | Scenario | Session Limit | IP Limit | User Limit | Result |
 |----------|---------------|----------|------------|--------|
-| Single user, normal login | 1/min | 1/min | 1/hour | Allowed |
-| User refreshing page rapidly | 6/min | 6/min | 6/hour | Blocked (session limit) |
-| Corporate office (100 users) | 1/min each | 100/min total | 1/hour each | Allowed |
-| Attacker trying alice@example.com | 5/min | 5/min | 11/hour | Blocked (user limit) |
-| Distributed botnet | Varies | Varies | 11/hour per user | Blocked (user limit) |
+| Single user, normal login | 1/min | 1/min | 1/min | Allowed |
+| User refreshing page rapidly | 101/min | 101/min | 101/min | Blocked (all scopes) |
+| Corporate office (100 users) | 1/min each | 100/min total | 1/min each | Allowed |
+| Attacker trying alice@example.com | 100/min | 100/min | 101/min | Blocked (user limit) |
+| Localhost dev traffic | 100/min | Exempt | 100/min | IP scope skipped |
 
 **Rationale:**
 - Single IP limit alone would block legitimate users in shared environments
 - Session tracking prevents tight retry loops
 - User identifier tracking prevents account takeover attempts
 - **Most restrictive limit applies** - any scope hitting its limit blocks the request
+- **User limit reset on success** prevents development/testing lockouts from accumulated attempts
 
 ---
 
@@ -379,15 +398,17 @@ For each request to an auth flow endpoint:
    - User identifier (`login_hint`, email, or username)
 
 2. **Check all scopes** against their respective limits:
-   - Session: 5 requests/minute
-   - IP: 100 requests/minute
-   - User: 10 attempts/hour
+   - Session: 100 requests/minute
+   - IP: 100 requests/minute (loopback addresses exempt)
+   - User: 100 requests/minute (resets on successful login)
 
 3. **Enforce most restrictive limit**:
    - If ANY scope exceeds its limit -> Return 429
    - If ALL scopes are under limit -> Allow request
 
 4. **Record request** in all applicable scopes
+
+5. **Post-authentication cleanup**: On successful token exchange, the user identifier counter is reset
 
 ### Tracking Mechanisms
 
@@ -411,14 +432,14 @@ For each request to an auth flow endpoint:
 
 **Auth flow scopes:**
 ```
-# Session scope (5 requests/minute)
+# Session scope (100 requests/minute)
 auth:ratelimit:session:60s:{state_or_request_id}
 
-# IP scope (100 or 20 requests/minute)
+# IP scope (100 requests/minute)
 auth:ratelimit:ip:60s:{ip_address}
 
-# User identifier scope (10 attempts/hour)
-auth:ratelimit:user:3600s:{normalized_email}
+# User identifier scope (100 requests/minute, reset on successful login)
+auth:ratelimit:user:60s:{normalized_email}
 ```
 
 **API rate limiting (Tier 3):**
@@ -753,16 +774,21 @@ async function makeRequestWithRetry(
 **IP Rate Limit Middleware** (`api/ip_and_auth_rate_limit_middleware.go`):
 - Registered: `r.Use(api.IPRateLimitMiddleware(apiServer))`
 - Protects public endpoints from IP-based abuse
-- 10 requests/minute per IP address
+- 10 requests/minute per IP address (configurable via `TMI_RATELIMIT_PUBLIC_RPM`)
+- Loopback addresses (`127.0.0.0/8`, `::1`) are exempt
 - Uses Redis sorted sets for distributed tracking
+- Can be fully disabled via `TMI_DISABLE_RATE_LIMITING=true`
 - Needs completion: see ericfitz/tmi#235
 
 **Auth Flow Rate Limit Middleware** (`api/ip_and_auth_rate_limit_middleware.go`):
 - Registered: `r.Use(api.AuthFlowRateLimitMiddleware(apiServer))`
 - Applies to OAuth and SAML endpoints
 - Multi-scope tracking (session, IP, user identifier)
+- Loopback addresses (`127.0.0.0/8`, `::1`) are exempt from IP scope
+- Resets user identifier counter on successful token exchange (HTTP 200 on `/oauth2/token`)
 - Prevents credential stuffing and auth flow abuse
 - Disabled when `TMI_BUILD_MODE=test` to avoid false failures during integration tests
+- Can be fully disabled via `TMI_DISABLE_RATE_LIMITING=true`
 - Needs completion: see ericfitz/tmi#234
 
 ### Trusted Proxy Configuration
