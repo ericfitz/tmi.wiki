@@ -1035,10 +1035,12 @@ TMI uses OAuth 2.0 authentication in two modes:
 
 **Client Credentials Grant (CCG)** is the preferred method for integrating code with TMI. Instead of requiring an interactive login, CCG uses a pre-created `client_id` and `client_secret` to obtain a token directly.
 
-- **Security reviewers and users** can create client credentials in the **TMI-UX user preferences dialog** to build and test automation. When these credentials are used to authenticate, TMI treats the session as if it were the user associated with the credentials — same access level, same object permissions.
+- **Security reviewers and users** can create client credentials in the **TMI-UX user preferences dialog** to build and test automation. When these credentials are used to authenticate, TMI treats the session as if it were the user associated with the credentials — same access level, same object permissions, **except administrator privileges**.
 - **Administrators** can create dedicated automation accounts with their own client credentials, separate from individual users.
 
-> **Recommendation**: Use CCG for scripts, CI/CD pipelines, and service-to-service integrations. Use PKCE only when an interactive user login is required.
+> **Important**: CCG tokens never carry administrator privileges, even if the owning user is an administrator. Administrative operations (e.g., managing users, groups, or server configuration) require interactive PKCE authentication. Other roles such as Security Reviewer are preserved in CCG tokens.
+
+> **Recommendation**: Use CCG for scripts, CI/CD pipelines, and service-to-service integrations. Use PKCE only when an interactive user login is required or when administrative access is needed.
 
 ### OAuth Flow Overview (PKCE)
 
@@ -1218,7 +1220,7 @@ Client Credentials Grant allows automation to obtain tokens without interactive 
 1. An administrator or user creates client credentials in TMI-UX, receiving a `client_id` and `client_secret`.
 2. Your application sends a POST request to the token endpoint with the credentials.
 3. TMI validates the credentials and returns an access token.
-4. The token carries the same identity and permissions as the user who created the credentials.
+4. The token carries the same identity and permissions as the user who created the credentials, **except administrator privileges** (which require interactive PKCE authentication).
 
 **Token Request**:
 ```http

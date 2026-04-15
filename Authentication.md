@@ -193,7 +193,7 @@ class PKCEHelper:
 1. A user or administrator creates client credentials in TMI-UX, receiving a `client_id` and `client_secret`.
 2. The automation sends a POST request to `/oauth2/token` with `grant_type=client_credentials`.
 3. TMI validates the credentials (bcrypt comparison) and issues an access token.
-4. The token carries the same identity and permissions as the user who owns the credentials.
+4. The token carries the identity of the user who owns the credentials, with the same permissions **except administrator privileges** (see [Privilege Restrictions](#privilege-restrictions) below).
 
 ### Creating Client Credentials
 
@@ -282,6 +282,18 @@ grant_type=client_credentials&client_id=YOUR_CLIENT_ID&client_secret=YOUR_CLIENT
 ```
 
 > **Note**: CCG tokens do not include a refresh token. When the token expires, request a new one using the same client credentials.
+
+### Privilege Restrictions
+
+Client credential tokens (service accounts) **do not carry administrator privileges**, even if the owning user is a member of the Administrators group. Specifically:
+
+- The `tmi_is_administrator` JWT claim is always `false` in CCG tokens.
+- The `administrators` group is excluded from the token's `groups` claim.
+- Administrative API endpoints (under `/admin/`) will reject CCG tokens with `403 Forbidden`.
+
+**Administrative operations require interactive (PKCE) authentication.** This is a deliberate security boundary: automated systems should not be able to perform administrative actions such as managing users, groups, or server configuration. If an automation workflow needs to create client credentials for other users, a human administrator must perform that step interactively.
+
+Other group memberships and roles (such as Security Reviewers) are preserved in CCG tokens.
 
 ### CCG Helper Functions
 
