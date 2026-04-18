@@ -63,6 +63,7 @@
 - [Webhook Integration](Webhook-Integration)
 - [Addon System](Addon-System)
 - [MCP Integration](MCP-Integration)
+- [Delegated Content Providers](Delegated-Content-Providers)
 
 ## Tools
 - [API Clients](API-Clients)
