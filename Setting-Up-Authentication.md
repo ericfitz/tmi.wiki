@@ -887,13 +887,44 @@ OAUTH_PROVIDERS_<PROVIDER_ID>_USERINFO_ADDITIONAL_CLAIMS_<CLAIM_NAME>=<json_path
 
 > **Important: Non-OIDC providers MUST set `SUBJECT_CLAIM` explicitly.**
 >
-> If a provider's userinfo response is not OIDC-compliant (i.e., it does not contain a `sub` field), the default claim mapping for the user's unique identifier will silently fail to extract a value. The login attempt will then fail with HTTP 500 and the server log will contain:
->
-> ```text
-> ERROR Failed to create new user: ... error=provider and provider_user_id are required
-> ```
->
-> This affects **GitHub** (returns `id`), **Microsoft Graph `/me`** (returns `id`), and any other non-OIDC provider. For these, you must set `OAUTH_PROVIDERS_<PROVIDER_ID>_USERINFO_CLAIMS_SUBJECT_CLAIM` to the appropriate field name (typically `id`). The complete examples below for GitHub and Microsoft show the full required mappings.
+> If a provider's userinfo response is not OIDC-compliant (i.e., it does not contain a `sub` field), the default claim mapping for the user's unique identifier will silently fail to extract a value. **TMI now refuses to start at all** if an enabled provider is misconfigured this way (see "Startup Validation" below). The complete examples below for GitHub and Microsoft show the full required mappings.
+
+### Startup Validation
+
+As of TMI v1.4.0, every enabled OAuth provider is classified at startup based on whether its `<issuer>/.well-known/openid-configuration` discovery doc is reachable AND its configured userinfo URL matches the discovery doc's `userinfo_endpoint`:
+
+| Classification | Trigger | Requirement |
+|----------------|---------|-------------|
+| **OIDCCompliant** | Discovery succeeds AND userinfo URL matches | None — default `sub` mapping is safe |
+| **OIDCCustomUserinfo** | Discovery succeeds but userinfo URL differs (e.g., Microsoft Graph `/me` instead of OIDC `/userinfo`) | Explicit `SUBJECT_CLAIM` required |
+| **NonOIDC** | No issuer configured, or discovery fails | Explicit `SUBJECT_CLAIM` required |
+
+If any enabled provider fails this check, the server **refuses to start** and logs a precise error naming the env var to set, e.g.:
+
+```text
+ERROR [AUTH_CONFIG_ADAPTER] OAuth provider validation failed:
+  OAuth provider "github" is classified as NonOIDC; an explicit subject_claim
+  mapping is required. Set OAUTH_PROVIDERS_GITHUB_USERINFO_CLAIMS_SUBJECT_CLAIM
+  (or claims.subject_claim in YAML) to the field name returned by the provider's
+  primary userinfo endpoint (for example: "id" for GitHub or Microsoft Graph,
+  "sub" for an OIDC-shaped endpoint).
+ERROR oauth provider validation failed: 1 provider(s) misconfigured
+```
+
+The discovery probe has a 5-second per-request timeout and a 30-second overall startup budget, with results cached in memory for 24 hours per process. URL comparison is canonicalized (lowercase scheme/host, default ports stripped, trailing slashes normalized) so trivial variations don't cause spurious mismatches.
+
+The built-in `tmi` provider (used for local testing) is exempt because it resolves identity internally and has no external userinfo endpoint.
+
+### Runtime Backstop
+
+If claim extraction ever yields an empty subject at runtime despite startup validation (e.g., hot-deployed config changes without a restart, or a transient anomaly in a provider's response for a single user), TMI now responds **HTTP 502 Bad Gateway** (not 500) with a non-leaky generic message; the operator gets full diagnostics in the server log:
+
+```text
+ERROR Runtime backstop triggered: claim extraction produced empty user_id
+  (provider_id=github, user_email=alice@example.com,
+  subject_claim_path_default=sub). Likely cause: missing
+  OAUTH_PROVIDERS_GITHUB_USERINFO_CLAIMS_SUBJECT_CLAIM mapping. See issue #288.
+```
 
 #### Standard Claim Names
 

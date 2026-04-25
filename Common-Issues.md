@@ -89,13 +89,17 @@ export OAUTH_PROVIDERS_GITHUB_CLIENT_SECRET="your_client_secret_here"
 
 See [[Setting-Up-Authentication]] for complete OAuth setup.
 
-### OAuth Token Exchange Succeeds but New User Creation Returns 500
+### OAuth Token Exchange Succeeds but New User Creation Returns 502
+
+> **As of TMI v1.4.0**, this failure mode is caught at startup before it can affect any user: the server refuses to start if a provider lacks the required `subject_claim` mapping. If you upgraded from an earlier version and your prod env vars are missing claim mappings, your server will fail to start with a clear error (see [[Setting-Up-Authentication#startup-validation]]).
+>
+> The runtime symptom below now returns **HTTP 502** (not 500) with a non-leaky body; operators get the full diagnostic in server logs. This still happens if config is hot-deployed without a server restart, or if a provider's userinfo response is unexpectedly incomplete for a single user.
 
 **Symptoms**:
 - User completes the OAuth flow at the provider (Google/GitHub/Microsoft consent screen accepted)
-- `POST /oauth2/token` returns HTTP 500
+- `POST /oauth2/token` returns HTTP 502 (or HTTP 500 on TMI < 1.4.0)
+- Response body: `{"error": "provider_response_invalid", "error_description": "Authentication provider returned incomplete profile data..."}`
 - Affects only first-time logins for a given provider; existing users are unaffected
-- Re-trying with a different provider succeeds
 
 **Diagnostic Log Pattern**:
 
