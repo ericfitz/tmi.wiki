@@ -885,6 +885,16 @@ OAUTH_PROVIDERS_<PROVIDER_ID>_USERINFO_SECONDARY_CLAIMS_<CLAIM_NAME>=<json_path>
 OAUTH_PROVIDERS_<PROVIDER_ID>_USERINFO_ADDITIONAL_CLAIMS_<CLAIM_NAME>=<json_path>
 ```
 
+> **Important: Non-OIDC providers MUST set `SUBJECT_CLAIM` explicitly.**
+>
+> If a provider's userinfo response is not OIDC-compliant (i.e., it does not contain a `sub` field), the default claim mapping for the user's unique identifier will silently fail to extract a value. The login attempt will then fail with HTTP 500 and the server log will contain:
+>
+> ```text
+> ERROR Failed to create new user: ... error=provider and provider_user_id are required
+> ```
+>
+> This affects **GitHub** (returns `id`), **Microsoft Graph `/me`** (returns `id`), and any other non-OIDC provider. For these, you must set `OAUTH_PROVIDERS_<PROVIDER_ID>_USERINFO_CLAIMS_SUBJECT_CLAIM` to the appropriate field name (typically `id`). The complete examples below for GitHub and Microsoft show the full required mappings.
+
 #### Standard Claim Names
 
 - `SUBJECT_CLAIM` - User's unique identifier

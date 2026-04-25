@@ -89,6 +89,42 @@ export OAUTH_PROVIDERS_GITHUB_CLIENT_SECRET="your_client_secret_here"
 
 See [[Setting-Up-Authentication]] for complete OAuth setup.
 
+### OAuth Token Exchange Succeeds but New User Creation Returns 500
+
+**Symptoms**:
+- User completes the OAuth flow at the provider (Google/GitHub/Microsoft consent screen accepted)
+- `POST /oauth2/token` returns HTTP 500
+- Affects only first-time logins for a given provider; existing users are unaffected
+- Re-trying with a different provider succeeds
+
+**Diagnostic Log Pattern**:
+
+In the server logs (or `heroku logs --app tmi-server`), the failing request shows token exchange succeeded but claims extraction returned an empty `user_id`:
+
+```text
+INFO Token exchange successful provider_id=github ...
+INFO Default claim mappings applied applied_count=2 total_mappings=2
+INFO Claims extraction completed user_id= user_email=user@example.com ...
+ERROR Failed to create new user: ... error=provider and provider_user_id are required
+```
+
+The smoking gun is `user_id=` (empty) on the "Claims extraction completed" line.
+
+**Root Cause**: The provider is non-OIDC (e.g., GitHub returns `id`, Microsoft Graph returns `id`), but no explicit `SUBJECT_CLAIM` mapping is configured. The system falls back to the OIDC default `sub`, which the provider does not return.
+
+**Fix**: Set the missing claim mapping for that provider, e.g.:
+
+```bash
+heroku config:set --app=tmi-server \
+  OAUTH_PROVIDERS_GITHUB_USERINFO_CLAIMS_SUBJECT_CLAIM=id \
+  OAUTH_PROVIDERS_GITHUB_USERINFO_CLAIMS_NAME_CLAIM=name \
+  OAUTH_PROVIDERS_GITHUB_USERINFO_SECONDARY_URL=https://api.github.com/user/emails \
+  OAUTH_PROVIDERS_GITHUB_USERINFO_SECONDARY_CLAIMS_EMAIL_CLAIM='[0].email' \
+  OAUTH_PROVIDERS_GITHUB_USERINFO_SECONDARY_CLAIMS_EMAIL_VERIFIED_CLAIM='[0].verified'
+```
+
+See [[Setting-Up-Authentication#claim-mappings]] for the complete env-var reference and per-provider examples (GitHub, Microsoft).
+
 ### JWT Token Invalid or Expired
 
 **Symptoms**:
