@@ -7,7 +7,7 @@ TMI's Timmy workflow reads external documents (Google Drive, Confluence, OneDriv
 | Model | How credentials flow | Typical providers |
 |-------|----------------------|-------------------|
 | **Service content provider** | Operator configures one bot/service account. Users explicitly share docs with it. | Google Drive, OneDrive (planned) |
-| **Delegated content provider** | Each user links their own account once via OAuth. TMI stores an encrypted refresh token and makes API calls on the user's behalf. | Confluence (planned), Google Workspace delegated (planned) |
+| **Delegated content provider** | Each user links their own account once via OAuth. TMI stores an encrypted refresh token and makes API calls on the user's behalf. | Confluence Cloud, Google Workspace delegated |
 
 Service providers are described on a separate wiki page. This page covers the **delegated** model and its infrastructure.
 
@@ -41,8 +41,23 @@ content_oauth:
       token_url: "https://auth.atlassian.com/oauth/token"
       userinfo_url: "https://api.atlassian.com/me"
       revocation_url: ""     # Atlassian does not expose RFC 7009; leave empty
-      required_scopes: ["read:confluence-content.all"]
+      required_scopes:
+        - "read:confluence-content.all"
+        - "offline_access"     # required: Atlassian only issues refresh tokens with this scope
+      extra_authorize_params:
+        audience: "api.atlassian.com"   # required by Atlassian 3LO
+        prompt: "consent"               # recommended: predictable consent screen
 ```
+
+The Confluence content source is enabled separately under `content_sources`:
+
+```yaml
+content_sources:
+  confluence:
+    enabled: true
+```
+
+Equivalent env var: `TMI_CONTENT_SOURCE_CONFLUENCE_ENABLED=true`. When enabled, the OAuth provider entry above must also be enabled, otherwise the server refuses to start.
 
 Equivalent env vars:
 
@@ -58,6 +73,8 @@ Equivalent env vars:
 | `TMI_CONTENT_OAUTH_PROVIDERS_{ID}_USERINFO_URL` | Optional. Used to fetch a human-readable account label at link time. |
 | `TMI_CONTENT_OAUTH_PROVIDERS_{ID}_REVOCATION_URL` | Optional (RFC 7009). If provided, TMI revokes at the provider on disconnect. |
 | `TMI_CONTENT_OAUTH_PROVIDERS_{ID}_REQUIRED_SCOPES` | Space-separated scopes. |
+
+`extra_authorize_params` is yaml-only and lets a provider append non-standard parameters to the authorize URL (e.g. Atlassian's `audience=api.atlassian.com`). Standard OAuth + PKCE parameters always win on key collision.
 
 ## API endpoints
 
@@ -79,6 +96,19 @@ When no delegated providers are configured, these endpoints return **503 Service
 - **Refresh failure:** 4xx from the provider's token endpoint flips the row to `status=failed_refresh`. Subsequent fetches return `ErrAuthRequired` without calling the provider; the user must re-link.
 - **User deletion:** TMI sweeps the user's content tokens and attempts revocation at each provider before the database cascade removes the rows. Revocation failures are logged but do not block deletion.
 
+## Provider-specific notes
+
+### Confluence Cloud
+
+- **URL pattern matched:** `https://*.atlassian.net/wiki/spaces/{SPACE}/pages/{id}/...`. Legacy `/wiki/display/...` and `/wiki/x/...` short links are not supported and will return a clear error rather than being followed.
+- **Server / Data Center is not supported.** Only Atlassian Cloud (the `atlassian.net` host).
+- **`offline_access` is required** in `required_scopes`. Atlassian only issues refresh tokens to clients that explicitly request this scope; without it, users will need to re-link after each access-token expiry. The server logs a warning at startup if the scope is missing.
+- **`audience=api.atlassian.com` is required.** Set it via `extra_authorize_params` (see config example above). Atlassian's authorize endpoint will reject the request without this parameter.
+- **Revocation URL is empty.** Atlassian's 3LO does not expose a public RFC 7009 endpoint. `DELETE /me/content_tokens/confluence` removes the local row; users who want the OAuth grant fully revoked at Atlassian must do so via Atlassian's "Connected apps" management UI.
+- **Multi-site Atlassian users** are supported transparently. The page's URI host (e.g. `acme.atlassian.net`) is matched against the user's accessible Atlassian resources at fetch time; the matching site's `cloud_id` is used.
+- **Page content is fetched as `view` format (rendered HTML)** and processed by the standard HTML extractor.
+- **Rate limiting (429):** Atlassian rate limits are propagated as transient fetch errors. The background access poller retries on its normal cycle.
+
 ## When to use what
 
 - **Building an automation that reads a few docs on behalf of a user** → delegated provider.
@@ -98,5 +128,7 @@ When no delegated providers are configured, these endpoints return **503 Service
 ## Related
 
 - Content provider architecture overview (service + delegated model separation): see the Content Providers wiki page.
-- Spec for this subsystem: `docs/superpowers/specs/2026-04-18-delegated-content-provider-infrastructure-design.md` (in the repo).
+- Specs for this subsystem (in the repo):
+  - `docs/superpowers/specs/2026-04-18-delegated-content-provider-infrastructure-design.md` (infrastructure)
+  - `docs/superpowers/specs/2026-04-25-confluence-delegated-provider-design.md` (Confluence provider)
 - Tracking issue: [ericfitz/tmi#249](https://github.com/ericfitz/tmi/issues/249).
