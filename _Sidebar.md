@@ -64,6 +64,7 @@
 - [Addon System](Addon-System)
 - [MCP Integration](MCP-Integration)
 - [Delegated Content Providers](Delegated-Content-Providers)
+- [Setting Up Google Content Providers](Setting-Up-Google-Content-Providers)
 
 ## Tools
 - [API Clients](API-Clients)
