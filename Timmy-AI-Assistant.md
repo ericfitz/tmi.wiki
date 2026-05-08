@@ -116,6 +116,28 @@ flowchart TD
     Q --> R[LLM Synthesis\nstreaming response]
 ```
 
+## Developer Inspection Aids
+
+### Dump extracted text to a Note (`dump_extracted_text_to_note`)
+
+Verifying extractor output (PDF, DOCX, PPTX, XLSX, HTML, plain text) on real-world documents is hard from logs alone. The `timmy.dump_extracted_text_to_note` flag turns every successful run of the content-extraction pipeline into a Note on the document's parent threat model, so the extracted markdown can be inspected directly in the existing UI.
+
+| Field | Value |
+|---|---|
+| YAML key | `timmy.dump_extracted_text_to_note` |
+| Environment variable | `TMI_TIMMY_DUMP_EXTRACTED_TEXT_TO_NOTE` |
+| Default | `false` |
+| Allowed in production | **No** — the server refuses to start if the flag is on and `auth.build_mode == "production"` |
+| Note title format | `[extracted] {document.name} @ {ISO8601 timestamp}` |
+| Note body | Extracted markdown (verbatim) |
+| Trigger | Each successful extraction run by the access poller after a document transitions to accessible. Failed extractions still classify and persist diagnostics; they do **not** create a Note. |
+
+**Operator notes:**
+
+- Strictly an inspection aid. Note creation failures are logged and silently swallowed — the dump must never alter the production behavior of the pipeline.
+- The dumper is wired only when the flag is on at startup; an attempt to start with the flag enabled in a production build aborts with a clear error.
+- When enabled, the server emits a startup `WARN` log so it's visible in dev/test that "every successful extraction will be persisted as a Note".
+
 ## Related Pages
 
 - [[Architecture-and-Design]] -- System architecture and design decisions
@@ -125,3 +147,4 @@ flowchart TD
 
 - Server backend: [ericfitz/tmi#214](https://github.com/ericfitz/tmi/issues/214)
 - Client UX: [ericfitz/tmi-ux#293](https://github.com/ericfitz/tmi-ux/issues/293)
+- Dev-mode dump-to-Note hook: [ericfitz/tmi#337](https://github.com/ericfitz/tmi/issues/337)

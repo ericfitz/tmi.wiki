@@ -311,6 +311,12 @@ Timmy is TMI's conversational AI assistant for threat model analysis. See [[Timm
 
 When disabled, all Timmy chat endpoints return 404.
 
+#### Developer Inspection Aids (dev/test builds only)
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TMI_TIMMY_DUMP_EXTRACTED_TEXT_TO_NOTE` | false | Persist each successful content-extraction's markdown as a Note on the parent threat model. Refused at startup if `TMI_BUILD_MODE=production`. See [[Timmy-AI-Assistant#dump-extracted-text-to-a-note-dump_extracted_text_to_note]]. |
+
 #### LLM (Inference) Configuration
 
 | Variable | Default | Description |
