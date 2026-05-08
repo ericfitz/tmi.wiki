@@ -43,7 +43,27 @@ The SA can only read Drive files explicitly shared with its email address.
 - **Per-document:** in Drive, right-click the file → `Share` → paste the SA email → set `Viewer` (TMI only reads).
 - **Per-shared-drive:** in Drive → `Shared drives` → pick a drive → `Manage members` → add the SA email as `Viewer` or `Content Manager`.
 
-### 2c. TMI configuration
+### 2c. (Optional) Browser picker bootstrap values
+
+The service-mode `google_drive` provider can advertise the in-browser Google Picker so users can browse the SA's accessible files instead of pasting URLs. This is purely a client UX upgrade — it requires no new server credentials, no per-user OAuth, and no encryption key. If you skip this step, clients fall back to the URL-paste flow against the same SA.
+
+The Picker SDK runs entirely in the browser and needs three values, all of which Google designs as **public/browser-safe** — they identify your application but do not authorize anything on their own. The user OAuth handshake happens client-side via Google Identity Services with PKCE; **no `client_secret` is involved or surfaced**.
+
+1. **Web OAuth Client ID** — `APIs & Services` → `Credentials` → `Create Credentials` → `OAuth client ID` → **Web application**.
+   - **Authorized JavaScript origins:** add the origin(s) that host your TMI front-end (e.g. `http://localhost:4200` for local dev, `https://app.example.com` for production). The SDK rejects browser requests from any origin not on this list.
+   - **Authorized redirect URIs:** leave empty. The Picker uses Google Identity Services with PKCE and does not need a redirect target.
+   - After creation, copy the **Client ID** (looks like `1234567890-abc.apps.googleusercontent.com`).
+   - **Discard the Client Secret.** It is generated alongside the client id but is **not used** by this flow and **must not** be put anywhere TMI or its config files can see — it is not browser-safe and the PKCE flow proves possession without it.
+2. **Picker Developer Key** — `APIs & Services` → `Credentials` → `Create Credentials` → **API key**. Edit the new key:
+   - **Application restrictions:** `HTTP referrers` → add the same front-end origin(s) with a `/*` suffix (e.g. `http://localhost:4200/*`, `https://app.example.com/*`).
+   - **API restrictions:** `Restrict key` → select **Google Picker API** only.
+   - Make sure the **Google Picker API** is enabled for the project (`APIs & Services` → `Library` → `Google Picker API` → `Enable`).
+   - Copy the key (looks like `AIzaSy...`).
+3. **GCP Project Number** — `Cloud Console` → `IAM & Admin` → `Settings`. Copy the **Project number** (numeric, e.g. `675196260523`). This is **not** the project id string (e.g. `tmi-server`).
+
+These three values become `picker_config.client_id`, `picker_config.developer_key`, and `picker_config.app_id` on the `google_drive` entry of the `/config` response. The server emits `picker_config` only when **all three** are set — partial configuration is treated as unconfigured and the field is omitted.
+
+### 2d. TMI configuration
 
 YAML (under `content_sources`):
 
@@ -53,6 +73,11 @@ content_sources:
     enabled: true
     service_account_email: "tmi-content-gdrive@<project>.iam.gserviceaccount.com"
     credentials_file: "/etc/tmi/google-drive-credentials.json"
+    # Optional — enables the in-browser Google Picker UX (Step 2c).
+    # All three required to advertise picker_config; partial config is ignored.
+    browser_oauth_client_id: "<Web OAuth client id from step 2c.1>"
+    picker_developer_key: "<Picker API key from step 2c.2>"
+    picker_app_id: "<GCP project number from step 2c.3>"
 ```
 
 Or environment variables:
@@ -62,8 +87,11 @@ Or environment variables:
 | `TMI_CONTENT_SOURCE_GOOGLE_DRIVE_ENABLED` | `true` to enable. |
 | `TMI_CONTENT_SOURCE_GOOGLE_DRIVE_SERVICE_ACCOUNT_EMAIL` | The SA email from step 2a. Surfaced to users in the share-with-the-bot remediation message. |
 | `TMI_CONTENT_SOURCE_GOOGLE_DRIVE_CREDENTIALS_FILE` | Absolute path to the SA JSON key. |
+| `TMI_CONTENT_SOURCE_GOOGLE_DRIVE_BROWSER_OAUTH_CLIENT_ID` | (Optional) Web OAuth client id from step 2c.1. Surfaced to the browser via `/config`. Browser-safe. |
+| `TMI_CONTENT_SOURCE_GOOGLE_DRIVE_PICKER_DEVELOPER_KEY` | (Optional) Picker API key from step 2c.2. Surfaced to the browser via `/config`. Browser-safe. |
+| `TMI_CONTENT_SOURCE_GOOGLE_DRIVE_PICKER_APP_ID` | (Optional) GCP project number from step 2c.3. Surfaced to the browser via `/config`. Browser-safe. |
 
-That's all `google_drive` needs. There is no OAuth provider entry, no encryption key, no per-user link flow.
+That's all `google_drive` needs. There is no OAuth provider entry, no encryption key, and no per-user link flow — even with the picker enabled, the picker UX uses the user's own browser session against Google and the actual file fetch still happens via the service account.
 
 ## Step 3 — `google_workspace` (delegated + picker) setup
 
@@ -170,6 +198,14 @@ Start the server (e.g. `make start-dev`) and watch the log for:
 - `Content source enabled: google_drive` — service-account source registered.
 - `Content source enabled: google_workspace (delegated, drive.file scope)` — delegated source registered.
 
+If you configured the optional browser picker bootstrap for `google_drive` (Step 2c), confirm the round-trip:
+
+```bash
+curl -s http://localhost:8080/config | jq '.content_providers[] | select(.id=="google_drive")'
+```
+
+Expect a `picker_config` object with `client_id`, `developer_key`, and `app_id`. If `picker_config` is absent, at least one of the three fields is empty — the server emits the object only when all three are set.
+
 For `google_workspace`, exercise the link flow end-to-end:
 
 ```text
@@ -196,7 +232,12 @@ This is by design: it lets a deployment serve both per-user content (delegated) 
 
 ## Picker UI in tmi-ux
 
-The browser-side Google Picker integration lives in **tmi-ux** (the web client), not in the TMI server. The picker UX, the `picker_developer_key` / `picker_app_id` consumption, and the `picker_registration` payload sent to TMI on document attach are tracked in [tmi-ux issue #626](https://github.com/ericfitz/tmi-ux/issues/626). The TMI server side is complete; the operator-facing setup on this page is what the deployment needs in any case.
+The browser-side Google Picker integration lives in **tmi-ux** (the web client), not in the TMI server. The TMI server's role is to advertise the bootstrap values via `/config` and (for delegated) to broker the OAuth flow; the SDK initialization and picker UX are client-side.
+
+- **`google_drive` (service-mode picker)** — consumes `content_providers[id=google_drive].picker_config` from `/config`. Tracked in [tmi-ux issue #671](https://github.com/ericfitz/tmi-ux/issues/671). Server side shipped in [tmi#387](https://github.com/ericfitz/tmi/issues/387).
+- **`google_workspace` (delegated picker)** — consumes `picker_developer_key` / `picker_app_id` plus the `picker_registration` payload sent to TMI on document attach. Tracked in [tmi-ux issue #626](https://github.com/ericfitz/tmi-ux/issues/626).
+
+The TMI server side is complete for both; the operator-facing setup on this page is what the deployment needs in any case.
 
 ## Local development quick path
 
