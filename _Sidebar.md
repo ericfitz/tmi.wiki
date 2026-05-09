@@ -35,8 +35,10 @@
 - [Cloud Logging](Cloud-Logging)
 - [Configuration Management](Configuration-Management)
 - [Config Migration Guide](Config-Migration-Guide)
+- [Content Extractors - Limits and Overrides](Content-Extractors-Limits-and-Overrides)
 - [Database Operations](Database-Operations)
 - [Database Security Strategies](Database-Security-Strategies)
+- [Oracle Content Feedback FK Cleanup](Oracle-Content-Feedback-FK-Cleanup)
 - [Security Operations](Security-Operations)
 - [Performance and Scaling](Performance-and-Scaling)
 - [Maintenance Tasks](Maintenance-Tasks)
@@ -80,6 +82,7 @@
 - [WebSocket API Reference](WebSocket-API-Reference)
 - [API Rate Limiting](API-Rate-Limiting)
 - [API Workflows](API-Workflows)
+- [Feedback APIs](Feedback-APIs)
 
 ## Reference
 - [Configuration Reference](Configuration-Reference)
