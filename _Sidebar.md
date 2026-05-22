@@ -26,6 +26,7 @@
 - [Deploying TMI Web Application](Deploying-TMI-Web-Application)
 - [Setting Up Authentication](Setting-Up-Authentication)
 - [Database Setup](Database-Setup)
+- [Bootstrapping Production](Bootstrapping-Production)
 - [Component Integration](Component-Integration)
 - [Post-Deployment](Post-Deployment)
 - [Branding and Customization](Branding-and-Customization)
@@ -33,8 +34,8 @@
 ## Operation
 - [Monitoring and Health](Monitoring-and-Health)
 - [Cloud Logging](Cloud-Logging)
-- [Configuration Management](Configuration-Management)
-- [Config Migration Guide](Config-Migration-Guide)
+- [Configuring Local Development](Configuring-Local-Development)
+- [Managing Operational Settings](Managing-Operational-Settings)
 - [Content Extractors - Limits and Overrides](Content-Extractors-Limits-and-Overrides)
 - [Database Operations](Database-Operations)
 - [Database Security Strategies](Database-Security-Strategies)
@@ -85,6 +86,7 @@
 - [Feedback APIs](Feedback-APIs)
 
 ## Reference
+- [Configuration Model](Configuration-Model)
 - [Configuration Reference](Configuration-Reference)
 - [Database Schema Reference](Database-Schema-Reference)
 - [API Specifications](API-Specifications)

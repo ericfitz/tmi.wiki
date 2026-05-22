@@ -2,6 +2,8 @@
 
 The TMI server extracts text from operator-trusted documents (DOCX, PPTX, XLSX, PDF, HTML, plain text) so Timmy and the rest of the content pipeline can index it. The OOXML extractors (DOCX, PPTX, XLSX) ship with a layered set of limits: operator-tunable defaults, hardcoded server ceilings, and per-user concurrency overrides. This page is the operator's reference for those controls and the failure-classification codes they produce.
 
+> The `content_extractors.*` limits on this page are **operational settings** — DB-backed, seeded from defaults on first run, and editable at runtime via the admin API. See [[Configuration-Model]] for how operational config is stored and edited, [[Managing-Operational-Settings]] for the admin-API workflow, and [[Configuration-Reference]] for the full `content_extractors.*` key list.
+
 ## What runs and when
 
 The content pipeline is invoked when a threat model imports or refreshes a document via a configured content source (Google Drive, OneDrive, Confluence, etc.). Each fetched byte stream goes through:
