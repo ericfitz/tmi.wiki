@@ -31,9 +31,15 @@ Thank you for your interest in contributing to TMI (Threat Modeling Improved)! T
    # Add upstream remote
    git remote add upstream https://github.com/ericfitz/tmi.git
 
-   # Start development environment
+   # One-time: create your dev config, then a local cluster
+   cp config-example.yml config-development.yml   # edit database.url, OAuth, JWT secret
+   make dev-cluster-up                            # local kind cluster + registry
+
+   # Deploy the dev environment into the cluster
    make start-dev
    ```
+
+   `make start-dev` deploys into a **local Kubernetes cluster** (kind or k3s), not host processes. See [[Local-Development-Cluster]] for prerequisites, database options (incl. `DB=oracle`), and the optional Tilt fast loop.
 
    For the web app:
    ```bash
@@ -900,7 +906,10 @@ Need help contributing?
 
 ```bash
 # Server Development (Go 1.26.x)
-make start-dev          # Start dev environment (DB + Redis + server)
+make dev-cluster-up     # Create the local kind cluster + registry (one-time)
+make start-dev          # Deploy the dev environment into the cluster (DB=oracle for Oracle)
+make restart-dev        # Rebuild + push the server, redeliver config, roll the pod
+make stop-dev           # Tear down everything start-dev deployed
 make test-unit          # Run unit tests
 make test-integration   # Run integration tests (PostgreSQL)
 make test-api           # Run Postman/Newman API tests

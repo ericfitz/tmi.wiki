@@ -52,6 +52,7 @@
 
 ## Development
 - [Getting Started with Development](Getting-Started-with-Development)
+- [Local Development Cluster](Local-Development-Cluster)
 - [Architecture and Design](Architecture-and-Design)
 - [API Integration](API-Integration)
 - [Testing](Testing)
