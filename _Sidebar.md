@@ -8,6 +8,7 @@
 - [Using TMI for Threat Modeling](Using-TMI-for-Threat-Modeling)
 - [Accessing TMI](Accessing-TMI)
 - [Authentication](Authentication)
+- [Identity Linking](Identity-Linking)
 - [Creating Your First Threat Model](Creating-Your-First-Threat-Model)
 - [Understanding the User Interface](Understanding-the-User-Interface)
 - [Working with Data Flow Diagrams](Working-with-Data-Flow-Diagrams)
@@ -81,6 +82,7 @@
 ## API Reference
 - [API Overview](API-Overview)
 - [REST API Reference](REST-API-Reference)
+- [Admin Audit API](Admin-Audit-API)
 - [WebSocket API Reference](WebSocket-API-Reference)
 - [API Rate Limiting](API-Rate-Limiting)
 - [API Workflows](API-Workflows)

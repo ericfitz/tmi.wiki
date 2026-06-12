@@ -81,13 +81,13 @@ The schema includes the following tables (defined in `api/models/models.go`):
 
 ### Webhook and Addon Tables
 
-| Table                     | Purpose                             |
-| ------------------------- | ----------------------------------- |
-| `webhook_subscriptions`   | Webhook subscription configurations |
-| `webhook_quotas`          | Per-user webhook quotas             |
-| `webhook_url_deny_list`   | Blocked URL patterns for webhooks   |
-| `addons`                  | Addon configurations                |
-| `addon_invocation_quotas` | Per-user addon invocation quotas    |
+| Table                     | Purpose                                                                                                                                   |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `webhook_subscriptions`   | Webhook subscription configurations; includes `operator_pinned` flag for server-config-managed subscriptions (see [[Webhook-Integration#operator-pinned-alert-sink]]) |
+| `webhook_quotas`          | Per-user webhook quotas                                                                                                                   |
+| `webhook_url_deny_list`   | Blocked URL patterns for webhooks                                                                                                         |
+| `addons`                  | Addon configurations                                                                                                                      |
+| `addon_invocation_quotas` | Per-user addon invocation quotas                                                                                                          |
 
 ### Survey Tables
 
@@ -102,10 +102,17 @@ The schema includes the following tables (defined in `api/models/models.go`):
 
 ### Audit Tables
 
-| Table               | Purpose                                                                                 |
-| ------------------- | --------------------------------------------------------------------------------------- |
-| `audit_entries`     | Audit trail tracking who changed what and when for entity mutations                     |
-| `version_snapshots` | Versioned data snapshots for rollback (checkpoints every 10th version, diffs otherwise) |
+| Table                   | Purpose                                                                                 |
+| ----------------------- | --------------------------------------------------------------------------------------- |
+| `audit_entries`         | Audit trail tracking who changed what and when for entity mutations                     |
+| `version_snapshots`     | Versioned data snapshots for rollback (checkpoints every 10th version, diffs otherwise) |
+| `system_audit_entries`  | Per-admin-write evidence log: records every `/admin/*` write with actor, path, old/new values, and change summary (T7) |
+
+### Authentication and Identity Tables
+
+| Table               | Purpose                                                               |
+| ------------------- | --------------------------------------------------------------------- |
+| `linked_identities` | Additional IdP identities bound to a user account via the identity-link flow (`/me/identities*`); a `(provider, provider_user_id)` pair belongs to exactly one TMI account |
 
 ### Administration Tables
 
@@ -175,8 +182,11 @@ TMI maintains a comprehensive audit trail for all entity mutations:
 
 - `audit_entries` records who changed what and when, with denormalized actor fields (not FKs) so entries persist after user deletion
 - `version_snapshots` stores rollback data as either full JSON checkpoints (every 10th version) or reverse JSON Patch diffs (RFC 6902)
+- `system_audit_entries` records every `/admin/*` write for administrator-accountability evidence (T7), with old/new values redacted to safe summaries
 - Change types: created, updated, patched, deleted, restored, rolled_back
 - Object types: threat_model, diagram, threat, asset, document, note, repository
+
+All three audit tables are protected by age-floored append-only database triggers. UPDATEs are always blocked; DELETEs are allowed only for rows older than a configurable floor. See [[Maintenance-Tasks#audit-retention-and-immutability]] for the retention configuration reference.
 
 ## Key Schema Characteristics
 

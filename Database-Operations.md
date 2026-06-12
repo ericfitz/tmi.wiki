@@ -1004,7 +1004,7 @@ After a reset, TMI creates tables from all GORM models defined in `api/models/mo
 
 | Category        | Tables                                                                                                                                                     |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| User/Auth       | users, refresh_tokens, client_credentials, groups, group_members                                                                                           |
+| User/Auth       | users, refresh_tokens, client_credentials, groups, group_members, linked_identities                                                                        |
 | Teams/Projects  | teams, team_members, team_responsible_parties, team_relationships, team_notes, projects, project_responsible_parties, project_relationships, project_notes |
 | Threat Model    | threat_models, threat_model_access, diagrams, threats, assets, documents, notes, repositories, metadata                                                    |
 | Collaboration   | collaboration_sessions, session_participants                                                                                                               |
@@ -1012,7 +1012,7 @@ After a reset, TMI creates tables from all GORM models defined in `api/models/mo
 | Addons          | addons, addon_invocation_quotas                                                                                                                            |
 | Surveys         | survey_templates, survey_template_versions, survey_responses, survey_response_access, survey_answers, triage_notes                                         |
 | Quotas/Settings | user_api_quotas, user_preferences, system_settings                                                                                                         |
-| Audit           | audit_entries, version_snapshots                                                                                                                           |
+| Audit           | audit_entries, version_snapshots, system_audit_entries                                                                                                     |
 
 ### Safety Checklist
 

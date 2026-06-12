@@ -827,6 +827,56 @@ _________________________________________________
 Completion Date: _______________
 ```
 
+## Audit Retention and Immutability
+
+TMI automatically prunes audit records according to configurable retention windows. A background `AuditPruner` runs daily and deletes records older than their configured limit. All three audit tables are protected by **age-floored append-only database triggers** installed at server boot: UPDATEs are blocked unconditionally; DELETEs are allowed only for rows older than the trigger floor.
+
+> **No DBA action is needed for routine retention.** The pruner and the triggers are in sync automatically. The old advice to use `ALTER TABLE ... DISABLE TRIGGER` for retention has been superseded; `DISABLE TRIGGER` remains a DBA break-glass tool only.
+
+### Retention configuration reference {#audit-retention-and-immutability}
+
+| Env var | Default | Min | What it controls | Trigger floor (installed at boot) |
+|---|---|---|---|---|
+| `AUDIT_RETENTION_DAYS` | 365 | 30 (hard) | `audit_entries` prune cutoff | configured − 1, min 30 |
+| `VERSION_RETENTION_DAYS` | 90 | 7 (hard) | `version_snapshots` prune cutoff (intersected with count boundary) | min(VERSION_RETENTION_DAYS, TOMBSTONE_RETENTION_DAYS) − 1, min 7 |
+| `TOMBSTONE_RETENTION_DAYS` | 30 | — | Soft-deleted sub-resource purge; contributes to version_snapshots floor | — |
+| `VERSION_RETENTION_COUNT` | 50 | — | Max snapshots per object (count-based pruning never targets rows younger than VERSION_RETENTION_DAYS) | — |
+| `SYSTEM_AUDIT_RETENTION_DAYS` | 365 | 90 (hard) | `system_audit_entries` prune cutoff | configured − 1, min 90 |
+
+**Trigger floor semantics:**
+
+- The "−1 day" skew margin means a row aged exactly at the cutoff boundary is not accidentally blocked by app-clock vs DB-clock disagreement.
+- The hard minimums cannot be configured away. If you set `AUDIT_RETENTION_DAYS=10`, the trigger installs a 30-day floor and logs a warning; the pruner will delete rows older than 10 days, but the trigger will still block deletes on rows between 10 and 30 days old until the server is restarted with a longer retention setting.
+- **Configuration changes take effect only after a server restart**, because floors are baked into the trigger SQL at boot.
+
+If the pruner encounters an `ErrAppendOnlyViolation` (P0001 on PostgreSQL, ORA-20001 on Oracle), it logs a loud actionable error message:
+
+```
+ERROR [audit_pruner] append-only trigger blocked prune: retention config may have
+been lowered without a server restart — trigger floor is N days, pruner cutoff is M days.
+Align retention config and restart the server.
+```
+
+This is not a data loss risk — the in-database rows are safe. Resolve by either raising the retention setting back above the installed floor, or restarting the server so the trigger floor re-derives from the current config.
+
+### Monitoring audit table sizes
+
+Because audit tables are append-only (with slow pruner-driven deletions), track their sizes over time:
+
+```sql
+-- PostgreSQL: audit table row counts and sizes
+SELECT
+  t.tablename,
+  c.reltuples::bigint AS estimated_rows,
+  pg_size_pretty(pg_total_relation_size('public.' || t.tablename)) AS total_size
+FROM pg_tables t
+JOIN pg_class c ON c.relname = t.tablename
+WHERE t.tablename IN ('audit_entries','version_snapshots','system_audit_entries')
+ORDER BY pg_total_relation_size('public.' || t.tablename) DESC;
+```
+
+Large `version_snapshots` growth that exceeds expectations usually means the tombstone purge path (`PurgeTombstones`) is not running, or that a threat-model hard-delete bypassed the sub-resource purge. File a follow-up investigation if this occurs.
+
 ## Related Documentation
 
 - [[Monitoring-and-Health]] -- Ongoing monitoring procedures

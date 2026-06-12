@@ -231,6 +231,36 @@ The following resource types also emit `created`, `updated`, and `deleted` event
 | Surveys          | `survey.*`          | `survey`          |
 | Survey Responses | `survey_response.*` | `survey_response` |
 
+### System Audit Events
+
+**system_audit.admin_write**: Emitted for every successful `/admin/*` write operation, as part of the T7 out-of-band alert mechanism. This event is delivered to all active subscriptions that include it — including the operator-pinned alert sink described below.
+
+```json
+{
+  "event_type": "system_audit.admin_write",
+  "object_id": "<entry_id>",
+  "object_type": "system_audit_entry",
+  "timestamp": "2026-06-11T14:30:00Z",
+  "data": {
+    "entry_id": "7fa85f64-5717-4562-b3fc-2c963f66afa6",
+    "actor_email": "charlie@example.com",
+    "actor_provider": "google",
+    "actor_display_name": "Charlie Admin",
+    "http_method": "PUT",
+    "http_path": "/admin/settings/auth.step_up_window_seconds",
+    "field_path": "auth.step_up_window_seconds",
+    "old_value_redacted": "300",
+    "new_value_redacted": "60",
+    "change_summary": "Updated step-up window from 300s to 60s",
+    "operator_name": "acme-corp-tmi"
+  }
+}
+```
+
+The `entry_id` field links directly to `GET /admin/audit/system/{entry_id}` (see [[Admin-Audit-API]]) for the full tamper-protected record.
+
+Administrators may subscribe to `system_audit.admin_write` via the normal webhook API for convenience feeds. Those subscriptions follow the normal lifecycle (challenge, deletable). The operator-pinned sink (below) is separate and cannot be manipulated via the API.
+
 ### Addon Events
 
 **addon.invoked**: Emitted when an add-on is invoked. See [[Addon-System]] for details.
@@ -404,6 +434,63 @@ app.post("/webhooks/tmi", (req, res) => {
   res.status(200).send("OK");
 });
 ```
+
+## Operator-Pinned Alert Sink {#operator-pinned-alert-sink}
+
+For security deployments that need tamper-resistant alerting on admin writes (T7 defense-in-depth), TMI supports an **operator-pinned webhook subscription** configured entirely in server config — no admin API path can create, modify, or delete it.
+
+### Why a pinned sink?
+
+A hostile insider with the TMI admin role could delete or modify any admin-created webhook subscription. The pinned sink is invisible to that attack path: it lives in server configuration, not the database, and is reconciled at every boot.
+
+### Configuring the pinned sink
+
+In `config-production.yml`:
+
+```yaml
+alerting:
+  enabled: true
+  webhook_url: "https://your-siem.example.com/tmi-alerts"
+  webhook_secret: "your-shared-hmac-secret"   # resolvable via secrets provider
+```
+
+Or via environment variables:
+
+```bash
+TMI_ALERTING_ENABLED=true
+TMI_ALERTING_WEBHOOK_URL=https://your-siem.example.com/tmi-alerts
+TMI_ALERTING_WEBHOOK_SECRET=your-shared-hmac-secret
+```
+
+`TMI_ALERTING_WEBHOOK_SECRET` is resolved through the configured secrets provider (AWS Secrets Manager, OCI Vault, etc.), so the actual secret need not appear in plaintext config files.
+
+When `TMI_ALERTING_ENABLED=true`:
+
+- At server boot, TMI idempotently creates or updates a `webhook_subscriptions` row flagged `operator_pinned=true`, subscribed to `system_audit.admin_write`.
+- The challenge round-trip is skipped for the pinned sink — the URL is operator-supplied and trusted.
+- URL or secret changes in config are reconciled automatically on next restart.
+- When `TMI_ALERTING_ENABLED=false`, the pinned row (if present) is deactivated on restart.
+
+### Admin API behavior for the pinned row
+
+| Operation | Behavior |
+|---|---|
+| `GET /admin/webhooks/subscriptions` | Pinned row appears; URL shown as `(operator-pinned)` |
+| `GET /admin/webhooks/subscriptions/{id}` | Visible; URL redacted |
+| `PUT /PATCH /DELETE` on the pinned row | `403 Forbidden` — "operator-pinned subscription is managed by server configuration" |
+| `POST .../test` | `403 Forbidden` |
+
+The redaction ensures administrators know the control exists but cannot learn or target the destination.
+
+### Delivery posture
+
+The pinned sink uses the same delivery pipeline as all webhooks: Redis Stream → delivery worker → SafeHTTPClient with HMAC signing, 1/5/15/30-minute retries × 5 attempts, per-target circuit breaker, 7-day queryable delivery records.
+
+**Durability is Redis-grade.** A Redis wipe loses queued alerts, but the in-band `system_audit_entries` row (protected by an append-only trigger, see [[Maintenance-Tasks#audit-retention-and-immutability]]) remains the durable evidence record. The pinned sink provides the real-time signal; the database row is the authoritative log.
+
+### Slack integration note
+
+TMI delivers a standard JSON webhook envelope; Slack's Incoming Webhook format (`{"text": "..."}`) differs. To forward TMI admin-write alerts to Slack, route them through a relay (e.g., a Lambda function, Slack Workflow Builder trigger, or the example webhook app) that transforms the payload.
 
 ## Rate Limits
 

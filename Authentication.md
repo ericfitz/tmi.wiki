@@ -289,7 +289,9 @@ Client credential tokens (service accounts) **do not carry administrator privile
 
 - The `tmi_is_administrator` JWT claim is always `false` in CCG tokens.
 - The `administrators` group is excluded from the token's `groups` claim.
-- Administrative API endpoints (under `/admin/`) will reject CCG tokens with `403 Forbidden`.
+- **Every `/admin/*` route** — reads and writes — rejects CCG tokens with `403 Forbidden: Administrative operations require interactive authentication.` This is enforced by `RequireAdministrator` middleware, which checks the `isServiceAccount` context key before any handler or step-up middleware runs.
+
+This invariant is **pinned by two test suites**: a unit test that asserts every `/admin/*` operation in the production OpenAPI spec carries the `admin` role in its authz rule (`api/authz_table_test.go`), and an end-to-end integration test that mints a real CC token with an administrator-owned credential and asserts 403 on every admin sub-area (`test/integration/workflows/client_credentials_test.go`). A future endpoint that forgets the `admin` role in `x-tmi-authz` will cause a build failure.
 
 **Administrative operations require interactive (PKCE) authentication.** This is a deliberate security boundary: automated systems should not be able to perform administrative actions such as managing users, groups, or server configuration. If an automation workflow needs to create client credentials for other users, a human administrator must perform that step interactively.
 
@@ -402,6 +404,86 @@ class CCGHelper:
 | Scheduled automation                | CCG                        |
 | Service-to-service integration      | CCG                        |
 | Development / testing scripts       | CCG (or TMI test provider) |
+
+## Identity Linking (Multi-IdP Accounts)
+
+A user authenticated through one identity provider can explicitly bind a second provider to the same TMI account. This is a user-initiated, consent-bearing flow — not an automatic merge.
+
+> **Background**: TMI's primary identity resolution uses exact `(provider, provider_user_id)` matching (Tier 1). A second-IdP login attempt with the same email but no linked identity is correctly rejected with 409 (Tier-2/3 safety). The link flow is the only path to multi-IdP access. See also [[Identity-Linking]] for full flow details.
+
+### When to use identity linking
+
+- A user has a Google account and a GitHub account and wants to sign in with either one.
+- An organization migrates IdPs and users need both old and new credentials to work during transition.
+- A user has a work and a personal IdP and wants a unified TMI account.
+
+### Endpoints
+
+All identity-link endpoints are user-scoped (`/me/identities*`). They require an interactive JWT (service-account tokens are denied) and step-up-fresh authentication (`auth_time` within the last 5 minutes) on the mutating operations.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/me/identities/link/start?idp={provider}` | Begin link flow — returns authorization URL with `prompt=select_account` |
+| `GET` | `/me/identities/link/pending/{token}` | Fetch pending link details for the confirmation screen |
+| `POST` | `/me/identities/link/confirm` | Commit the bind — step-up fresh required |
+| `GET` | `/me/identities` | List primary identity + all linked identities |
+| `DELETE` | `/me/identities/{id}` | Unlink a linked identity — step-up fresh required |
+
+### Flow overview
+
+```
+1. User calls POST /me/identities/link/start?idp=github
+   (requires step-up-fresh auth_time)
+   → TMI stores OAuth state in Redis (10-min TTL), returns authorize URL
+     with prompt=select_account
+
+2. User follows the URL → authenticates at GitHub → TMI /oauth2/callback
+   → TMI stages a pending link in Redis (5-min TTL, one-time token)
+   → Redirects to allowlisted client_callback with pending token
+
+3. tmi-ux fetches GET /me/identities/link/pending/{token}
+   → Gets both identities (A = existing account, B = new IdP) for display
+   → Renders: "Linking GitHub <B> to your account <A> — this grants B sign-in access"
+
+4. User confirms → tmi-ux calls POST /me/identities/link/confirm
+   (requires step-up-fresh auth_time; token consumed once)
+   → TMI inserts into linked_identities, audits auth.identity_link_complete
+
+5. User can now sign in with either identity → both resolve to the same account UUID
+```
+
+### Consent and CSRF design
+
+The flow requires **both** sides to prove control:
+
+- **Identity A (the TMI account)**: must hold a fresh interactive JWT to start and confirm.
+- **Identity B (the new IdP)**: must complete the IdP's OAuth login, which requires possessing B's credentials. `prompt=select_account` forces a visible chooser.
+- **Anti link-CSRF**: The pending token is delivered only to the allowlisted `client_callback`. The confirm endpoint verifies that the JWT UUID matches the pending link's user UUID — an attacker cannot trick a victim into completing the link for them because the victim's session UUID won't match.
+
+### Unlink semantics
+
+- The primary identity (the one used to create the account) cannot be unlinked.
+- A linked identity can be unlinked by the owning user via `DELETE /me/identities/{id}` with a step-up-fresh token.
+- After unlinking, the `(provider, provider_user_id)` pair is freed and can be linked to another account.
+
+### Audit events
+
+All identity link/unlink operations write to `system_audit_entries` (and therefore fire the operator-pinned webhook alert if configured):
+
+| Event | When |
+|---|---|
+| `auth.identity_link_complete` | Successful link committed |
+| `auth.identity_link_failed` | Error during link flow |
+| `auth.identity_link_rejected` | Link rejected (409 conflict, UUID mismatch, etc.) |
+| `auth.identity_unlink` | Identity successfully unlinked |
+
+Payloads include redacted `(provider, sub-suffix)` for both identities.
+
+### Client work required
+
+The confirmation screen, `client_callback` redirect handling, and identities management view (`list/unlink`) are implemented in **tmi-ux**. If you are building a custom client, you must handle the `client_callback` redirect carrying the pending token, fetch the pending details, render both identities with explicit "grants sign-in access" copy, and POST the confirm.
+
+See [[Identity-Linking]] for the complete flow reference including error cases, step-up details, and login resolution behavior.
 
 ## JWT Tokens and Session Management
 
@@ -878,6 +960,7 @@ Clients must extract tokens from `window.location.hash`, not `window.location.se
 ## Related Pages
 
 - [[Setting-Up-Authentication]] -- Provider configuration (Google, GitHub, Microsoft)
+- [[Identity-Linking]] -- Full multi-IdP identity link flow reference
 - [[Configuration-Reference]] -- All authentication settings and environment variables
 - [[API-Integration]] -- OAuth client implementations and integration patterns
 - [[Security-Best-Practices]] -- Authentication hardening and session security

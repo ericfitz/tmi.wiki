@@ -121,3 +121,27 @@ DB-backed, seeded from defaults on first run, editable at runtime via `/admin/se
 | `timmy.text_retrieval_top_k` | int | `10` | hot | admin-only | no | Text retrieval top-k results |
 | `webhooks.allow_http_targets` | bool | `false` | hot | admin-only | no | Allow non-HTTPS webhook target URLs (intra-cluster use only) |
 | `websocket.inactivity_timeout_seconds` | int | `300` | hot | admin-only | no | WebSocket inactivity timeout in seconds |
+
+## Audit retention settings
+
+File/env only, read once at startup. Changing these requires a server restart — the retention floors are baked into the append-only database triggers at boot.
+
+| Key | Env var | Type | Default | Min | Description |
+|-----|---------|------|---------|-----|-------------|
+| `audit.retention_days` | `AUDIT_RETENTION_DAYS` | int | `365` | 30 (hard) | Days to retain `audit_entries` rows; trigger floor = configured − 1, hard min 30 |
+| `audit.version_retention_days` | `VERSION_RETENTION_DAYS` | int | `90` | 7 (hard) | Days to retain `version_snapshots` rows; trigger floor = min(VERSION_RETENTION_DAYS, TOMBSTONE_RETENTION_DAYS) − 1, hard min 7 |
+| `audit.version_retention_count` | `VERSION_RETENTION_COUNT` | int | `50` | — | Max snapshots per object (count-based pruning; never targets rows younger than VERSION_RETENTION_DAYS) |
+| `audit.tombstone_retention_days` | `TOMBSTONE_RETENTION_DAYS` | int | `30` | — | Days to retain soft-deleted sub-resources before purge; contributes to version_snapshots trigger floor |
+| `audit.system_audit_retention_days` | `SYSTEM_AUDIT_RETENTION_DAYS` | int | `365` | 90 (hard) | Days to retain `system_audit_entries` rows; trigger floor = configured − 1, hard min 90 |
+
+See [[Maintenance-Tasks#audit-retention-and-immutability]] for how these interact with the append-only triggers.
+
+## Alerting settings
+
+File/env only, read once at startup. Configures the operator-pinned audit alert sink (T7). See [[Webhook-Integration#operator-pinned-alert-sink]].
+
+| Key | Env var | Type | Default | Secret | Description |
+|-----|---------|------|---------|--------|-------------|
+| `alerting.enabled` | `TMI_ALERTING_ENABLED` | bool | `false` | no | Enable the operator-pinned system audit webhook subscription |
+| `alerting.webhook_url` | `TMI_ALERTING_WEBHOOK_URL` | string | _(none)_ | no | Destination URL for system_audit.admin_write events (HTTPS required) |
+| `alerting.webhook_secret` | `TMI_ALERTING_WEBHOOK_SECRET` | string | _(secret)_ | yes | HMAC signing secret; resolvable via the configured secrets provider |
