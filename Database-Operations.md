@@ -147,6 +147,24 @@ TMI server can run migrations automatically on startup. This is the recommended 
 
 > **Note**: GORM AutoMigrate is additive -- it creates missing tables and columns but does not drop existing ones.
 
+##### Oracle schema evolution (additive only)
+
+On Oracle ADB, AutoMigrate is **strictly additive and idempotent**: it creates
+missing tables, columns, indexes, and constraints, but it **never alters an
+existing column** (issue #474). This is deliberate -- gorm-oracle's in-place
+`ALTER ... MODIFY` reconciliation is non-idempotent (it trips ORA-01442 /
+ORA-01430 on cosmetic type/size differences), and TMI uses a single
+fresh-schema baseline (#412) with no version-to-version type-change path.
+
+Consequence for operators: **a change to an existing column's type, size, or
+nullability on a populated Oracle table will NOT be applied or detected by
+AutoMigrate.** Such a change must be a deliberate drop-and-recreate (or a
+hand-written `ALTER`). Adding a new column/table/index is handled
+automatically. (Adding a new `NOT NULL` column requires a default so Oracle can
+backfill existing rows; models already follow this.)
+
+PostgreSQL is unaffected -- it retains GORM's full smart-migration behavior.
+
 #### Schema Validation
 
 You can validate that the database schema matches the expected structure:
