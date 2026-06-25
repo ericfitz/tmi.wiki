@@ -1027,6 +1027,20 @@ make cats-fuzz FUZZ_SERVER=http://localhost:8080
 make analyze-cats-results
 ```
 
+### Supported Fuzzing Topology
+
+CATS drives a high, sustained request rate (`maxRequestsPerMinute=3000`, ≈50 req/s) against the dev server, so the dev environment must expose the server on a path that does not collapse under load and must not let the server be restarted mid-run. The supported topology (see issue #463) is:
+
+1. **Server reached via NodePort, not `kubectl port-forward`.** The kind dev cluster publishes the `tmi-server` Service NodePort (`30080`) on the host as `localhost:8080` via `extraPortMappings` (`deployments/k8s/dev/kind-cluster.yml`). `kubectl port-forward` is a single-process userspace proxy that drops connections under CATS's rate — earlier runs through it returned ~99% `CONNECTION_ERROR_999` (TCP-level failures, not HTTP rejections). The NodePort path uses Docker's published port + kube-proxy DNAT and has no userspace bottleneck. `scripts/lib/deploy.py` therefore does **not** port-forward the server (only Redis, which is low-throughput, is forwarded for host integration tests).
+
+2. **Tolerant health probes.** The probe target `/` runs a full DB+Redis health check on every request. Under fuzz load it can exceed the default 1 s probe timeout; with tight probes Kubernetes then restarts a server that is merely *busy*, crashlooping it mid-fuzz (which also surfaces as mass `CONNECTION_ERROR_999`). The dev manifests (`server.yml`, `server-oracle.yml`) use deliberately tolerant readiness/liveness probes (`timeoutSeconds: 5`, raised `failureThreshold`) and extra CPU/memory headroom so a busy server keeps serving and only a truly hung one is restarted. This is dev-only tuning, not the production posture.
+
+3. **Database reachability from the in-cluster server.** `config-development.yml` points the DB at `localhost:5432` (correct for host-side tools such as `bin/tmi-dbtool` / `cats-seed`, which connect from the host). When that file is delivered to the in-cluster server as a ConfigMap, `scripts/lib/deploy.py` rewrites **only** the database-URL host to `host.docker.internal` so the server pod can reach the host-published Postgres. Do not change `config-development.yml` back to `host.docker.internal` — host-side seeding would then fail to resolve it.
+
+**Prerequisites for a run:** a running kind dev environment (`make dev-up`) **created after** these settings landed (an existing cluster must be recreated for the NodePort mapping to take effect — `make dev-nuke`, or `make dev-cluster-down && make dev-cluster-up`), the OAuth stub (`make start-oauth-stub`, used by `cats-seed`), and the host Postgres container.
+
+> **Note (Docker Desktop for Mac):** host→container traffic still traverses Docker Desktop's userspace network proxy, which saturates at request rates **far above** CATS's ≈50 req/s (unbounded bursts of hundreds/sec can still cause loss and even OOM-restart the single dev replica). This is well above the fuzzer's configured rate; keep `maxRequestsPerMinute` at its default. If you need rates beyond that ceiling, run CATS from inside the cluster (as a Job) so traffic never leaves the cluster network.
+
 ### Public Endpoint Handling
 
 <!-- Migrated from: docs/developer/testing/cats-public-endpoints.md on 2025-01-24 -->
@@ -1215,9 +1229,9 @@ The following are documented false positives with detailed explanations:
 - The API correctly validates and returns 400 for invalid combinations
 
 **4. Connection Errors (Response Code 999)**
-- HTTP 999 is not a real status code - it indicates connection errors
-- Often occurs with URL encoding issues (e.g., trailing `%`)
-- This is a CATS/network issue, not an API bug
+- HTTP 999 is not a real status code - it indicates connection errors (CATS code 953, TCP-level failures, not HTTP rejections)
+- A *small* number can occur with URL encoding issues (e.g., trailing `%`) — those are genuine CATS/network artifacts, not API bugs
+- A *large* fraction of 999s (e.g. most of the run) means the dev topology is wrong, not the API. This was issue #463: routing through `kubectl port-forward` and/or the server crashlooping when its health-check probe timed out under load produced ~99% 999s. See **Supported Fuzzing Topology** above — use the NodePort path, tolerant probes, and a cluster recreated after those settings landed. A healthy run has effectively zero 999s.
 
 **5. StringFieldsLeftBoundary on Optional Fields (201 Created)**
 - CATS sends empty strings for optional fields and expects 4XX
