@@ -36,10 +36,10 @@ Thank you for your interest in contributing to TMI (Threat Modeling Improved)! T
    make dev-cluster-up                            # local kind cluster + registry
 
    # Deploy the dev environment into the cluster
-   make start-dev
+   make dev-up
    ```
 
-   `make start-dev` deploys into a **local Kubernetes cluster** (kind or k3s), not host processes. See [[Local-Development-Cluster]] for prerequisites, database options (incl. `DB=oracle`), and the optional Tilt fast loop.
+   `make dev-up` deploys into a **local Kubernetes cluster** (kind or k3s), not host processes. See [[Local-Development-Cluster]] for prerequisites, database options (incl. `DB=oracle`), and the optional Tilt fast loop.
 
    For the web app:
    ```bash
@@ -907,9 +907,9 @@ Need help contributing?
 ```bash
 # Server Development (Go 1.26.x)
 make dev-cluster-up     # Create the local kind cluster + registry (one-time)
-make start-dev          # Deploy the dev environment into the cluster (DB=oracle for Oracle)
-make restart-dev        # Rebuild + push the server, redeliver config, roll the pod
-make stop-dev           # Tear down everything start-dev deployed
+make dev-up          # Deploy the dev environment into the cluster (DB=oracle for Oracle)
+make dev-restart        # Rebuild + push the server, redeliver config, roll the pod
+make dev-down           # Tear down everything dev-up deployed
 make test-unit          # Run unit tests
 make test-integration   # Run integration tests (PostgreSQL)
 make test-api           # Run Postman/Newman API tests

@@ -1,23 +1,23 @@
 # Local Development Cluster
 
-This page is the contributor onramp for the **cluster-based** TMI development environment. `make start-dev` deploys the TMI server and the full component platform (Redis, NATS JetStream, KEDA, the `TMIComponent` controller, and the extractor/chunk-embed workers) into a local Kubernetes cluster, talking to a developer-owned external database — exactly the shape TMI runs in production.
+This page is the contributor onramp for the **cluster-based** TMI development environment. `make dev-up` deploys the TMI server and the full component platform (Redis, NATS JetStream, KEDA, the `TMIComponent` controller, and the extractor/chunk-embed workers) into a local Kubernetes cluster, talking to a developer-owned external database — exactly the shape TMI runs in production.
 
 > ### ⚠️ Breaking change: the host-process dev path is retired
 >
-> `make start-dev` **no longer runs the server and workers as host Go processes.** It now builds container images, pushes them to a local registry, and deploys them into whatever cluster your current `kubectl` context targets. There is no longer a host `tmi-server` process or a `make start-server` step in the dev loop.
+> `make dev-up` **no longer runs the server and workers as host Go processes.** It now builds container images, pushes them to a local registry, and deploys them into whatever cluster your current `kubectl` context targets. There is no longer a host `tmi-server` process or a `make start-server` step in the dev loop.
 >
-> If you have an old workflow that expected `start-dev` to launch a bare Go binary, that path is gone. The standalone `manage-database.py` local Postgres container is **retained** — but only as one of several database options you may point your config at (see [Database configuration](#database-configuration-your-responsibility)).
+> If you have an old workflow that expected `dev-up` to launch a bare Go binary, that path is gone. The standalone `manage-database.py` local Postgres container is **retained** — but only as one of several database options you may point your config at (see [Database configuration](#database-configuration-your-responsibility)).
 
 ---
 
 ## How it works
 
-`make start-dev` is **cluster-agnostic**: it deploys into the cluster your active `kubectl` context points at. Two backends are supported from the same path:
+`make dev-up` is **cluster-agnostic**: it deploys into the cluster your active `kubectl` context points at. Two backends are supported from the same path:
 
 | Backend | Use | Cluster lifecycle |
 |---|---|---|
 | **kind** (laptop / Docker Desktop) | The default laptop path | `make dev-cluster-up` / `make dev-cluster-down` create and delete it for you |
-| **k3s** (dedicated desktop/server) | A persistent dev cluster | You manage it; `start-dev` only deploys into it |
+| **k3s** (dedicated desktop/server) | A persistent dev cluster | You manage it; `dev-up` only deploys into it |
 
 The database is **external and config-defined** — the server pod dials whatever `database.url` your `config-development.yml` specifies (local Postgres container, cloud Postgres, or OCI Autonomous Database). There is no Kubernetes Service for the database; this mirrors production, where the server connects to RDS/ADB directly.
 
@@ -45,7 +45,7 @@ Everything lands in the **`tmi-platform`** namespace.
 | Tool | Required? | Notes |
 |---|---|---|
 | `docker` | **Yes** | Builds images; hosts the local registry and (on kind) the cluster |
-| `kubectl` | **Yes** | `start-dev` deploys through your active context |
+| `kubectl` | **Yes** | `dev-up` deploys through your active context |
 | A local cluster | **Yes** | A kind cluster (`make dev-cluster-up`) **or** a dedicated k3s cluster |
 | `config-development.yml` | **Yes** | Your developer-owned config (gitignored); see [Configuring Local Development](Configuring-Local-Development) |
 | `tilt` | Optional | Only for the [fast inner loop](#optional-tilt-fast-inner-loop); never required |
@@ -72,11 +72,11 @@ make dev-cluster-up      # create the kind cluster + registry (idempotent)
 make dev-cluster-down    # delete the kind cluster (registry container is left)
 ```
 
-The kind context is named `kind-tmi-dev`, which `start-dev` recognizes as a safe local context automatically.
+The kind context is named `kind-tmi-dev`, which `dev-up` recognizes as a safe local context automatically.
 
 ### Option B — k3s (dedicated cluster)
 
-`start-dev` does **not** create or delete a k3s cluster — you manage that. You do need to teach k3s to pull from the local registry **once**. Add a registry mirror to `/etc/rancher/k3s/registries.yaml`:
+`dev-up` does **not** create or delete a k3s cluster — you manage that. You do need to teach k3s to pull from the local registry **once**. Add a registry mirror to `/etc/rancher/k3s/registries.yaml`:
 
 ```yaml
 # /etc/rancher/k3s/registries.yaml
@@ -92,9 +92,9 @@ Then restart k3s so it picks up the change:
 sudo systemctl restart k3s
 ```
 
-The local registry container itself is started for you by `start-dev` (and `dev-cluster-up`) if it isn't already running; it listens on `127.0.0.1:5000`.
+The local registry container itself is started for you by `dev-up` (and `dev-cluster-up`) if it isn't already running; it listens on `127.0.0.1:5000`.
 
-> **Prod-context guard.** `start-dev` refuses to deploy into a context it doesn't recognize as local, to avoid accidentally targeting a real cluster. Contexts auto-accepted: anything starting with `kind-` or `k3d-`, and the exact names `k3s`, `default`, `rancher-desktop`, `docker-desktop`, `minikube`. For any other context name (e.g. a custom k3s context), pass `--yes` to override — e.g. `uv run scripts/start-dev.py --yes`, or rename your context to one of the recognized names.
+> **Prod-context guard.** `dev-up` refuses to deploy into a context it doesn't recognize as local, to avoid accidentally targeting a real cluster. Contexts auto-accepted: anything starting with `kind-` or `k3d-`, and the exact names `k3s`, `default`, `rancher-desktop`, `docker-desktop`, `minikube`. For any other context name (e.g. a custom k3s context), pass `--yes` to override — e.g. `uv run scripts/dev-up.py --yes`, or rename your context to one of the recognized names.
 
 ---
 
@@ -102,13 +102,13 @@ The local registry container itself is started for you by `start-dev` (and `dev-
 
 ```bash
 # Default: Postgres database target
-make start-dev
+make dev-up
 
 # Oracle Autonomous Database target (see Oracle section below)
-make start-dev DB=oracle
+make dev-up DB=oracle
 ```
 
-`make start-dev` runs, in order:
+`make dev-up` runs, in order:
 
 1. **Preflight** — checks `docker` and `kubectl`, and that a cluster is reachable.
 2. **Context guard** — refuses non-local contexts unless `--yes`.
@@ -130,10 +130,10 @@ For authentication, use the built-in **tmi** OAuth provider with the callback st
 
 ### Skipping the workers
 
-`make start-dev` accepts a flag to skip the extractor/chunk-embed component CRs (the server, Redis, and controller still deploy):
+`make dev-up` accepts a flag to skip the extractor/chunk-embed component CRs (the server, Redis, and controller still deploy):
 
 ```bash
-uv run scripts/start-dev.py --no-workers
+uv run scripts/dev-up.py --no-workers
 ```
 
 ---
@@ -179,11 +179,11 @@ Oracle ADB needs the Oracle server image variant (CGO + Instant Client) **and** 
      url: "oracle://user:pass@adb-dsn-name"
    ```
 
-2. Point `TMI_ORACLE_WALLET_ZIP` at your downloaded ADB wallet **.zip** file. `start-dev` delivers it as the `tmi-oracle-wallet` Secret, and the Oracle image extracts it at startup:
+2. Point `TMI_ORACLE_WALLET_ZIP` at your downloaded ADB wallet **.zip** file. `dev-up` delivers it as the `tmi-oracle-wallet` Secret, and the Oracle image extracts it at startup:
 
    ```bash
    export TMI_ORACLE_WALLET_ZIP=/path/to/Wallet_TMIDEV.zip
-   make start-dev DB=oracle
+   make dev-up DB=oracle
    ```
 
 `DB=oracle` fails fast (before deploying) if `TMI_ORACLE_WALLET_ZIP` is unset or doesn't point at a file.
@@ -193,7 +193,7 @@ Oracle ADB needs the Oracle server image variant (CGO + Instant Client) **and** 
 Config is delivered **dynamically on every deploy** — the image carries code only. To switch targets, edit `database.url` (and `DB=` if changing Postgres↔Oracle) and re-run:
 
 ```bash
-make restart-dev            # or: make restart-dev DB=oracle
+make dev-restart            # or: make dev-restart DB=oracle
 ```
 
 A content hash on the ConfigMap forces the pod to roll and pick up the change.
@@ -206,24 +206,24 @@ A content hash on the ConfigMap forces the pod to roll and pick up the change.
 |---|---|
 | `make dev-cluster-up` | Create the local **kind** cluster + registry (laptop path) |
 | `make dev-cluster-down` | Delete the local kind cluster (registry container left running) |
-| `make start-dev [DB=oracle]` | Build, push, and deploy the full environment; port-forward to `:8080` |
-| `make restart-dev [DB=oracle]` | Rebuild + push the server, redeliver config, roll the server pod (~20–60 s) |
-| `make stop-dev` | Tear down everything `start-dev` deployed; **leaves the cluster intact** |
+| `make dev-up [DB=oracle]` | Build, push, and deploy the full environment; port-forward to `:8080` |
+| `make dev-restart [DB=oracle]` | Rebuild + push the server, redeliver config, roll the server pod (~20–60 s) |
+| `make dev-down` | Tear down everything `dev-up` deployed; **leaves the cluster intact** |
 | `make tilt-up` | Optional fast server-only loop (Postgres path; requires `tilt`) |
 | `make tilt-down` | Stop Tilt and restore the prod-shaped server |
 
-### What `stop-dev` removes
+### What `dev-down` removes
 
-`make stop-dev` deletes the server, Redis, controller (+ RBAC), the worker component CRs, the config ConfigMap, and the embedding/wallet Secrets; kills the managed port-forward; and stops the local registry container. It **does not** delete your cluster (use `make dev-cluster-down` for an ephemeral kind cluster) and does not stop a local Postgres container or the OAuth stub if you started those separately.
+`make dev-down` deletes the server, Redis, controller (+ RBAC), the worker component CRs, the config ConfigMap, and the embedding/wallet Secrets; kills the managed port-forward; and stops the local registry container. It **does not** delete your cluster (use `make dev-cluster-down` for an ephemeral kind cluster) and does not stop a local Postgres container or the OAuth stub if you started those separately.
 
 ---
 
 ## Optional: Tilt fast inner loop
 
-`make tilt-up` gives a sub-5-second server-only inner loop on top of an environment you already brought up with `make start-dev`. It takes over **only** `deploy/tmi-server`: on each save it cross-compiles the binary on the host (`CGO_ENABLED=0 GOOS=linux go build -tags=dev`), builds a one-COPY image on the prod static base, pushes it to `localhost:5000`, and rolls the server in seconds — versus `make restart-dev`, which rebuilds all four images.
+`make tilt-up` gives a sub-5-second server-only inner loop on top of an environment you already brought up with `make dev-up`. It takes over **only** `deploy/tmi-server`: on each save it cross-compiles the binary on the host (`CGO_ENABLED=0 GOOS=linux go build -tags=dev`), builds a one-COPY image on the prod static base, pushes it to `localhost:5000`, and rolls the server in seconds — versus `make dev-restart`, which rebuilds all four images.
 
 ```bash
-make start-dev      # bring the full environment up first
+make dev-up      # bring the full environment up first
 make tilt-up        # foreground; edit Go sources and watch the server roll
 # Ctrl-C, then:
 make tilt-down      # stop Tilt and restore the prod-shaped server
@@ -231,8 +231,8 @@ make tilt-down      # stop Tilt and restore the prod-shaped server
 
 Notes:
 
-- **Postgres path only.** The Tilt loop always builds/restores the Postgres `server.yml`. The Oracle CGO image is out of fast-loop scope — if you brought the environment up with `DB=oracle`, `make tilt-down` restores the *Postgres* server, so re-run `make start-dev DB=oracle` to get the Oracle server back.
-- `tilt-down` re-applies the canonical `server.yml`, so the server returns to its prod-shaped, `restart-dev`-managed form.
+- **Postgres path only.** The Tilt loop always builds/restores the Postgres `server.yml`. The Oracle CGO image is out of fast-loop scope — if you brought the environment up with `DB=oracle`, `make tilt-down` restores the *Postgres* server, so re-run `make dev-up DB=oracle` to get the Oracle server back.
+- `tilt-down` re-applies the canonical `server.yml`, so the server returns to its prod-shaped, `dev-restart`-managed form.
 - The config ConfigMap is untouched by Tilt.
 
 ---
@@ -247,7 +247,7 @@ Notes:
 | `ImagePullBackOff` with a `localhost:5000/...` image | Registry not reachable from the cluster — on k3s, check `/etc/rancher/k3s/registries.yaml` and restart k3s; on kind, re-run `make dev-cluster-up` |
 | `DB=oracle` exits immediately | `TMI_ORACLE_WALLET_ZIP` is unset or not a file |
 | `tilt: command not found` on `make tilt-up` | Install Tilt (https://docs.tilt.dev/install.html) — it's optional |
-| Lost connection to `localhost:8080` | The managed port-forward dropped; `make restart-dev` re-establishes it, or restart `kubectl port-forward -n tmi-platform svc/tmi-server 8080:8080` |
+| Lost connection to `localhost:8080` | The managed port-forward dropped; `make dev-restart` re-establishes it, or restart `kubectl port-forward -n tmi-platform svc/tmi-server 8080:8080` |
 
 Server logs are inside the pod:
 

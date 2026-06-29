@@ -326,7 +326,7 @@ Developer Machine
 ```
 
 **Use case**: Local development and testing
-**Setup time**: 10 minutes with `make start-dev`
+**Setup time**: 10 minutes with `make dev-up`
 
 ### Staging Environment
 ```

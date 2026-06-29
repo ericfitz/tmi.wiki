@@ -33,7 +33,7 @@ TMI consists of two main components:
 
 ## Quick Start
 
-> **⚠️ Breaking change:** `make start-dev` now deploys into a **local Kubernetes cluster** — it no longer runs the server and workers as host Go processes. See **[Local Development Cluster](Local-Development-Cluster)** for the full cluster onramp (prerequisites, kind/k3s setup, database configuration, `DB=oracle`, and the optional Tilt fast loop). The summary below is the short version.
+> **⚠️ Breaking change:** `make dev-up` now deploys into a **local Kubernetes cluster** — it no longer runs the server and workers as host Go processes. See **[Local Development Cluster](Local-Development-Cluster)** for the full cluster onramp (prerequisites, kind/k3s setup, database configuration, `DB=oracle`, and the optional Tilt fast loop). The summary below is the short version.
 
 ### Option 1: Server Only (Go Backend)
 
@@ -49,12 +49,12 @@ cp config-example.yml config-development.yml   # then edit database.url, OAuth, 
 make dev-cluster-up
 
 # Build images, deploy the platform, and port-forward to :8080
-make start-dev
+make dev-up
 
 # Server will be running on http://localhost:8080
 ```
 
-The `make start-dev` command:
+The `make dev-up` command:
 1. Builds and pushes the server + controller + worker images to a local registry (`localhost:5000`)
 2. Deploys the server, Redis, NATS, KEDA, the component controller, and the workers into the `tmi-platform` namespace of your current `kubectl` context
 3. Delivers your `config-development.yml` into the cluster as a ConfigMap (the server connects to whatever **external** database your config points at)
@@ -67,7 +67,7 @@ The **database is external and developer-owned** (like production): a local Post
 **Terminal 1 - Start Server:**
 ```bash
 cd tmi
-make start-dev
+make dev-up
 ```
 
 **Terminal 2 - Start Web Application:**
@@ -197,9 +197,9 @@ make dev-cluster-up     # Create the local kind cluster + registry
 make dev-cluster-down   # Delete the local kind cluster
 
 # Development environment
-make start-dev          # Build images + deploy the platform into the cluster (DB=oracle for Oracle)
-make restart-dev        # Rebuild + push the server, redeliver config, roll the server pod
-make stop-dev           # Tear down everything start-dev deployed (cluster left intact)
+make dev-up          # Build images + deploy the platform into the cluster (DB=oracle for Oracle)
+make dev-restart        # Rebuild + push the server, redeliver config, roll the server pod
+make dev-down           # Tear down everything dev-up deployed (cluster left intact)
 make tilt-up            # Optional fast server-only loop (requires tilt; Postgres path)
 make tilt-down          # Stop Tilt and restore the prod-shaped server
 
@@ -371,7 +371,7 @@ pnpm run dev
 ```bash
 # Terminal 1: Start services
 cd tmi
-make start-dev
+make dev-up
 
 # Terminal 2: Run tests on code changes
 make test-unit
@@ -387,7 +387,7 @@ kubectl -n tmi-platform logs deploy/tmi-server -f
 ```bash
 # Terminal 1: Start server
 cd tmi
-make start-dev
+make dev-up
 
 # Terminal 2: Start web app
 cd tmi-ux
@@ -401,7 +401,7 @@ pnpm run dev
 ```bash
 # Terminal 1: Start server
 cd tmi
-make start-dev
+make dev-up
 
 # Terminal 2: Start web app
 cd tmi-ux
@@ -587,7 +587,7 @@ kubectl -n tmi-platform logs deploy/tmi-server -f
 # Use host.docker.internal (kind) or the node IP (k3s) instead.
 
 # Re-deliver config + roll the pod after editing config-development.yml
-make restart-dev
+make dev-restart
 ```
 
 See [Local Development Cluster → Troubleshooting](Local-Development-Cluster#troubleshooting) for `ImagePullBackOff`, context-guard, and port-forward issues.

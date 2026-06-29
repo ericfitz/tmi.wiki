@@ -20,7 +20,7 @@ TMI uses **GORM AutoMigrate** for schema management. The schema is defined in Go
 
 ```bash
 # Schema is automatically created/updated on server startup
-make start-dev
+make dev-up
 
 # The server runs GORM AutoMigrate which creates all required tables
 ```

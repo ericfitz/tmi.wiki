@@ -193,7 +193,7 @@ Startup will fail fast if `enabled=true` but either picker value is empty, or th
 
 ## Step 4 — Verify
 
-Start the server (e.g. `make start-dev`) and watch the log for:
+Start the server (e.g. `make dev-up`) and watch the log for:
 
 - `Content source enabled: google_drive` — service-account source registered.
 - `Content source enabled: google_workspace (delegated, drive.file scope)` — delegated source registered.

@@ -225,7 +225,7 @@ Use Ctrl+C to gracefully shutdown the application. The WebSocket connection will
 ### Connection Fails Immediately
 
 **Check:**
-1. Verify the server is running (`make start-dev`).
+1. Verify the server is running (`make dev-up`).
 2. Verify the server URL is correct (default is `localhost:8080`).
 3. Confirm the OAuth flow completes successfully (check console output).
 
