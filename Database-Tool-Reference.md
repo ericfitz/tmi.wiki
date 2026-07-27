@@ -222,14 +222,16 @@ CATS test data is defined declaratively in `test/seeds/cats-seed-data.json` inst
 # Seed CATS test data (calls tmi-dbtool --import-test-data internally)
 make cats-seed
 
-# Seed + run CATS fuzzing
+# Seed + run CATS fuzzing (via the portable cats plugin)
 make cats-fuzz
 ```
 
-The `make cats-seed` target builds `tmi-dbtool`, starts the OAuth stub, and runs the tool with the CATS seed file. After seeding, it generates:
+The `make cats-seed` target runs `scripts/run-dbtool.py`, which builds `tmi-dbtool` and runs it with the CATS seed file. It authenticates through the OAuth callback stub, but **does not start the stub itself** — run `make start-oauth-stub` first. After seeding, it generates:
 
-- `test/outputs/cats/cats-test-data.json` -- JSON reference file with created entity IDs
-- `test/outputs/cats/cats-test-data.yml` -- YAML reference data for CATS `--refData` parameter
+- `test/results/cats/cats-test-data.json` -- JSON reference file with created entity IDs
+- `test/results/cats/cats-test-data.yml` -- YAML reference data for CATS `--refData` parameter
+
+`make cats-fuzz` fuzzes through the portable cats plugin (`~/Projects/skills/cats`), not a project-local script; see [[Testing]] for the plugin's configuration (`.local/cats/config.yaml`) and make-target reference.
 
 ### Customizing CATS Test Data
 

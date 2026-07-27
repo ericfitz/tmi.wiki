@@ -1100,7 +1100,7 @@ database:
 **For CATS fuzzing against Oracle ADB**, consider the following:
 
 1. Increase `MaxOpenConns` to 20--25.
-2. Use the `--maxRequestsPerMinute` CATS option (default: 3000, which is 50 req/sec).
+2. Set `cats.max_requests_per_minute` in `.local/cats/config.yaml` (default: 3000, which is 50 req/sec).
 3. Use the `_tp` TNS alias (transaction processing) for optimal performance.
 
 ### Oracle Troubleshooting

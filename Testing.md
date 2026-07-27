@@ -992,8 +992,6 @@ Tests WebSocket functionality:
 
 ## CATS Security Fuzzing
 
-<!-- Migrated from: docs/developer/testing/README.md on 2025-01-24 -->
-
 CATS (Contract-driven Automatic Testing Suite) is a security fuzzing tool that tests API endpoints for vulnerabilities and spec compliance.
 
 ### What is CATS
@@ -1010,96 +1008,132 @@ CATS automatically generates, runs, and reports tests with minimum configuration
 
 ### Running CATS
 
+Fuzzing runs through the portable **cats plugin** (`~/Projects/skills/cats`), invoked as `uv run ~/Projects/skills/cats/scripts/cats_tool.py`. The Makefile wraps the plugin's subcommands:
+
+| Target | Purpose |
+|--------|---------|
+| `make cats-seed` | Seed test data (calls `scripts/run-dbtool.py` → `tmi-dbtool --import-test-data`) |
+| `make cats-seed-oci` | Seed against Oracle ADB (requires `scripts/oci-env.sh` sourced) |
+| `make e2e-seed` | Seed E2E test data from the tmi-ux seed spec |
+| `make cats-fuzz` | Seed (via the plugin's `seed` hook), fuzz, parse, and classify results. Accepts `ENDPOINT=/path` and `BLACKBOX=true` |
+| `make cats-fuzz-oci` | Same, seeded against Oracle ADB first |
+| `make query-cats-results` | Query the most recent results database |
+| `make analyze-cats-results` | Alias for `query-cats-results` |
+| `make cats-report` | Render and open a self-contained HTML report from the latest run |
+
 ```bash
-# Full fuzzing with OAuth authentication
+# Full fuzzing pipeline: seed, fuzz, parse, classify
 make cats-fuzz
 
-# Fuzz with specific user
-make cats-fuzz FUZZ_USER=alice
-
-# Fuzz specific endpoint
+# Fuzz a single endpoint
 make cats-fuzz ENDPOINT=/addons
 
-# Fuzz specific server
-make cats-fuzz FUZZ_SERVER=http://localhost:8080
-
-# Analyze results
+# Analyze the most recent run
 make analyze-cats-results
 ```
 
-### Supported Fuzzing Topology
-
-CATS drives a high, sustained request rate (`maxRequestsPerMinute=3000`, ≈50 req/s) against the dev server, so the dev environment must expose the server on a path that does not collapse under load and must not let the server be restarted mid-run. The supported topology (see issue #463) is:
-
-1. **Server reached via NodePort, not `kubectl port-forward`.** The kind dev cluster publishes the `tmi-server` Service NodePort (`30080`) on the host as `localhost:8080` via `extraPortMappings` (`deployments/k8s/dev/kind-cluster.yml`). `kubectl port-forward` is a single-process userspace proxy that drops connections under CATS's rate — earlier runs through it returned ~99% `CONNECTION_ERROR_999` (TCP-level failures, not HTTP rejections). The NodePort path uses Docker's published port + kube-proxy DNAT and has no userspace bottleneck. `scripts/lib/deploy.py` therefore does **not** port-forward the server (only Redis, which is low-throughput, is forwarded for host integration tests).
-
-2. **Tolerant health probes.** The probe target `/` runs a full DB+Redis health check on every request. Under fuzz load it can exceed the default 1 s probe timeout; with tight probes Kubernetes then restarts a server that is merely *busy*, crashlooping it mid-fuzz (which also surfaces as mass `CONNECTION_ERROR_999`). The dev manifests (`server.yml`, `server-oracle.yml`) use deliberately tolerant readiness/liveness probes (`timeoutSeconds: 5`, raised `failureThreshold`) and extra CPU/memory headroom so a busy server keeps serving and only a truly hung one is restarted. This is dev-only tuning, not the production posture.
-
-3. **Database reachability from the in-cluster server.** `config-development.yml` points the DB at `localhost:5432` (correct for host-side tools such as `bin/tmi-dbtool` / `cats-seed`, which connect from the host). When that file is delivered to the in-cluster server as a ConfigMap, `scripts/lib/deploy.py` rewrites **only** the database-URL host to `host.docker.internal` so the server pod can reach the host-published Postgres. Do not change `config-development.yml` back to `host.docker.internal` — host-side seeding would then fail to resolve it.
-
-**Prerequisites for a run:** a running kind dev environment (`make dev-up`) **created after** these settings landed (an existing cluster must be recreated for the NodePort mapping to take effect — `make dev-nuke`, or `make dev-cluster-down && make dev-cluster-up`), the OAuth stub (`make start-oauth-stub`, used by `cats-seed`), and the host Postgres container.
-
-> **Note (Docker Desktop for Mac):** host→container traffic still traverses Docker Desktop's userspace network proxy, which saturates at request rates **far above** CATS's ≈50 req/s (unbounded bursts of hundreds/sec can still cause loss and even OOM-restart the single dev replica). This is well above the fuzzer's configured rate; keep `maxRequestsPerMinute` at its default. If you need rates beyond that ceiling, run CATS from inside the cluster (as a Job) so traffic never leaves the cluster network.
-
-### Public Endpoint Handling
-
-<!-- Migrated from: docs/developer/testing/cats-public-endpoints.md on 2025-01-24 -->
-
-TMI has 17 public endpoints (OAuth, OIDC, SAML) that are intentionally accessible without authentication per RFC specifications:
-
-**Public Endpoint Categories:**
-
-| Category | Count | RFC/Standard |
-|----------|-------|--------------|
-| OIDC Discovery | 5 | RFC 8414 |
-| OAuth Flow | 6 | RFC 6749 |
-| SAML Flow | 6 | SAML 2.0 |
-
-**Implementation:**
-- Marked with `x-public-endpoint: true` vendor extension in OpenAPI spec
-- CATS uses `--skipFuzzersForExtension=x-public-endpoint=true:BypassAuthentication` to skip auth bypass tests
-- All other security fuzzers still run on these endpoints
-
-**Cacheable Endpoints:**
-
-6 discovery endpoints use `Cache-Control: public, max-age=3600` (intentionally cacheable per RFC 8414/7517/9728):
-- Marked with `x-cacheable-endpoint: true` vendor extension
-- CATS uses `--skipFuzzersForExtension=x-cacheable-endpoint=true:CheckSecurityHeaders`
-
-**IDOR False Positive Handling:**
-
-Filter parameters (like `threat_model_id`, `addon_id`) are not IDOR vulnerabilities - they narrow results, not authorize access. The results parser marks these as false positives.
-
-For complete documentation, see `docs/migrated/developer/testing/cats-public-endpoints.md`.
-
-### Output
-
-Results are stored in `test/outputs/cats/`:
-
-- `cats-results.db` - SQLite database of parsed results
-- `report/` - Detailed HTML and JSON reports
-
-### Analyzing CATS Results
-
-<!-- Migrated from: docs/developer/prompts/cats-fuzzer-analysis.md on 2025-01-24 -->
-
-Test results are saved as individual JSON files (`Test*.json`) in `test/outputs/cats/report/`. Each result has one of these statuses:
-- `error` - Test failed with unexpected behavior
-- `warn` - Test produced warnings
-- `success` - Test passed
-
-After running CATS, parse results into a SQLite database for analysis:
+`CATS_USER`, `CATS_SERVER`, and `CATS_PROVIDER` only steer **seeding** (`cats-seed`/`cats-seed-oci`/`e2e-seed`). They have no effect on `cats-fuzz` and there is no `FUZZ_USER`/`FUZZ_SERVER` equivalent. Fuzzing identity and target server come entirely from `.local/cats/config.yaml` (gitignored, per-repo). To fuzz as a different identity, add a named entry under `identities:` in that file (its `token_cmd` must print a bearer token on stdout) and invoke the plugin directly:
 
 ```bash
-# Parse results into SQLite
-make parse-cats-results
-
-# Query parsed results (excludes false positives)
-make query-cats-results
-
-# Full analysis pipeline
-make analyze-cats-results
+uv run ~/Projects/skills/cats/scripts/cats_tool.py run --identity alice
 ```
+
+### Configuration (`.local/cats/config.yaml`)
+
+The plugin is configured per-repo by a gitignored file discovered by walking up from the working directory. Key settings:
+
+| Key | Purpose |
+|-----|---------|
+| `server` | Target server URL — must be the cluster NodePort, not a `kubectl port-forward` (see **Fuzzing Topology** below) |
+| `results_dir` | Where run databases and reports land (`test/results/cats`) |
+| `false_positives` | Path to the false-positive rule set (`test/cats/false-positives.yaml`) |
+| `retain_raw_report` | Keep the raw CATS report after parsing (default `false` — see **Results & Database**) |
+| `allow_suppressing_5xx` | Must stay `false`; guards the Zero-500 policy by refusing any FP rule that would suppress a 5xx |
+| `allow_port_forward` | Escape hatch permitting a run through a detected `kubectl port-forward` (normally a fatal preflight error) |
+| `max_connection_error_pct` | Connection-error threshold (default `1.0`%) above which a completed run is marked invalid — see **Run Validity** |
+| `identities` | Map of named identities, each with a `token_cmd` that prints a bearer token on stdout |
+| `hooks` | Shell commands for `seed`, `pre_run`, `post_run` pipeline stages |
+| `cats.*` | Passed to the CATS binary: `max_requests_per_minute`, `skip_fuzzers`, `skip_fuzzers_for_extension`, `ref_data`, `skip_field_format`, `skip_field`, `extra_args` |
+
+`cats.extra_args` must include `-H=If-Match=*` so CATS satisfies optimistic-locking preconditions on mutating requests; without it, most PUT/PATCH/DELETE calls return spurious 400s (#581).
+
+### Fuzzing Topology
+
+CATS drives a sustained request rate (`max_requests_per_minute`, default 3000 ≈ 50 req/s) against the dev server. **Fuzz the dev cluster's NodePort directly** (e.g. `http://<cluster-node>:30080` — the base `server.yml` manifest exposes the `tmi-server` Service on NodePort `30080`), **never through `kubectl port-forward`**. A userspace port-forward silently drops connections under CATS's rate — routing a full campaign through one lost ~46% of requests to connection errors in past runs (#463, #578), and those losses get absorbed by the `CONNECTION_ERROR_999` false-positive rule, so an under-fuzzed run can look clean at a glance.
+
+This is now **enforced**, not just documented:
+
+- **Preflight**: the plugin aborts before running if it detects the target is a `kubectl port-forward`, unless `allow_port_forward: true` in the config or `--allow-port-forward` is passed on the command line.
+- **Post-run**: after a campaign completes, if the connection-error rate (response codes 953/999) exceeds `max_connection_error_pct` (default 1%), the run is marked **INVALID**, the tool exits with code 3, and `latest.db` is **not** repointed at the new run — so a bad run can't silently become the source of truth for the next analysis.
+
+### Run Validity
+
+Before drawing any conclusion from a run, check two things — the tooling only automatically enforces the first:
+
+1. **Connection-error rate** (response codes 953/999). Enforced automatically per **Fuzzing Topology** above, but worth checking directly:
+   ```sql
+   SELECT response_code, COUNT(*) FROM tests t
+   JOIN responses r ON r.test_id = t.id
+   WHERE r.response_code IN (953, 999)
+   GROUP BY response_code;
+   ```
+
+2. **Non-false-positive 401 rate.** Only the `BypassAuthentication` fuzzer is expected to produce 401/403 — it's the sole fuzzer that deliberately strips the Authorization header, and the `AUTH_BYPASS_401_403` false-positive rule accounts for exactly that case (#583). Any other fuzzer returning 401 means the request's auth token stopped working. A **high sustained non-false-positive 401 rate across many fuzzers** means the campaign lost its authentication partway through (e.g. an expiring token, or the fuzzed identity being mutated by another test earlier in the same run — see #591) — its results are not trustworthy and should not be used to draw conclusions about the API. Check with:
+   ```sql
+   SELECT t.is_false_positive, COUNT(*) FROM tests t
+   JOIN responses r ON r.test_id = t.id
+   WHERE r.response_code = 401
+   GROUP BY t.is_false_positive;
+   ```
+   If a large share of 401s have `is_false_positive = 0`, treat the run as invalid regardless of what the connection-error check says, and re-run before analyzing.
+
+### Public and Cacheable Endpoint Handling
+
+TMI marks certain operations with OpenAPI vendor extensions so CATS skips fuzzers that would otherwise flag intended behavior as a finding:
+
+| Extension | Fuzzer Skipped | Reason |
+|-----------|---------------|--------|
+| `x-public-endpoint: true` (21 operations) | `BypassAuthentication` | OAuth, OIDC, and SAML endpoints intentionally accessible without authentication per RFC (all other security fuzzers still run) |
+| `x-cacheable-endpoint: true` (7 operations) | `CheckSecurityHeaders` | Discovery endpoints intentionally cacheable (`Cache-Control: public, max-age=...`) per RFC 8414/7517/9728 |
+| `x-skip-deleted-resource-check: true` | `CheckDeletedResourcesNotAvailable` | e.g. `/me` — users can't delete themselves, so the "deleted resource" precondition can't be set up |
+| `x-skip-idor-check: true` | `InsecureDirectObjectReferences` | e.g. `/oauth2/revoke` — valid per RFC 7009 |
+
+Filter parameters (like `threat_model_id`, `addon_id`) returning empty results for non-matching values are not IDOR vulnerabilities — they narrow results, not authorize access; the false-positive rule set marks these accordingly.
+
+### Results & Database
+
+Results land in `test/results/cats/`:
+
+- `cats-results-<run_id>.db` — one SQLite database per run
+- `latest.db` — symlink to the most recently **valid** completed run (see **Run Validity**)
+- `report-<run_id>.html` — self-contained HTML report (`make cats-report`)
+- `cats-test-data.json` / `cats-test-data.yml` — seeded entity IDs and CATS `--refData` reference file
+
+The raw CATS report directory is deleted after a successful parse by default (`retain_raw_report: false`) since it's large and redundant once results are in SQLite.
+
+**Perform all analysis by querying the SQLite database — don't read the HTML or JSON report files directly.**
+
+The `tests` table carries `is_false_positive` (boolean) and `fp_rule` (the matching rule id, or null). Useful views:
+
+| View | Purpose |
+|------|---------|
+| `test_results_view` | All tests, with false-positive flag |
+| `test_results_filtered_view` | Excludes false positives (recommended for triage) |
+| `true_positives_view` | Non-false-positive findings only |
+| `fp_rule_stats_view` | Counts and percentages per false-positive rule |
+| `fuzzer_stats_view` | Counts per fuzzer × result type |
+| `path_error_analysis_view` | Errors grouped by API path |
+| `response_code_stats_view` | Distribution of HTTP response codes |
+
+```sql
+-- Query actual errors (excluding false positives)
+SELECT * FROM test_results_filtered_view WHERE result = 'error';
+
+-- View false positives with their matching rule
+SELECT fp_rule, COUNT(*) FROM tests WHERE is_false_positive = 1 GROUP BY fp_rule;
+```
+
+### Analyzing CATS Results
 
 When reviewing CATS results, categorize each finding as:
 
@@ -1114,160 +1148,40 @@ When reviewing CATS results, categorize each finding as:
 
 **Example Classifications:**
 
-- **False Positive**: Server returns 200 for `GET /` without authorization - this endpoint is intentionally public (`security: []`)
-- **Should Investigate**: Unexpected Accept-Language header handling - needs design decision
+- **False Positive**: Server returns 200 for `GET /` without authorization — this endpoint is intentionally public (`security: []`)
+- **Should Investigate**: Unexpected Accept-Language header handling — needs design decision
 - **Should Fix (Low)**: Server returns 400 instead of 405 for unsupported HTTP method
 - **Should Fix (Medium)**: Response Content-Type doesn't match OpenAPI schema
 
-**AI-Assisted Analysis**: For large result sets, use AI agents to analyze `test/outputs/cats/report/` files, classifying each error/warning as "should fix", "should ignore", "false positive", or "should investigate" with priority and reasoning.
-
-#### Example Security Analysis Report
-
-<!-- Migrated from: docs/security/cats-fuzzer-analysis.md on 2026-01-24 -->
-
-A comprehensive security analysis report from a CATS fuzzing run (November 2025, CATS v13.3.2) is available at `docs/migrated/security/cats-fuzzer-analysis.md`. This report demonstrates the analysis approach for CATS results, including:
-
-- **Executive summary** with test statistics and key findings
-- **Prioritized findings** categorized by severity (Must Fix, Should Fix, Ignore)
-- **False positive identification** with RFC references for expected behavior
-- **Recommended action plan** with time estimates and file locations
-
-The report analyzed 35,680 test results and identified 2 actionable patterns (security headers and error response content types) while documenting 7 false positive categories.
-
-**Key Security Headers Identified:**
-- `Cache-Control: no-store` - Prevents caching of sensitive data
-- `X-Content-Type-Options: nosniff` - Prevents MIME-type sniffing attacks
-- `X-Frame-Options: DENY` - Prevents clickjacking attacks
-- `Content-Security-Policy: frame-ancestors 'none'` - Modern clickjacking protection
-
-See [OWASP HTTP Headers Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html) for current header recommendations.
-
-#### Historical Findings Analysis
-
-<!-- Migrated from: docs/developer/testing/cats-findings-plan.md on 2025-01-24 -->
-
-Early CATS fuzzing identified several important issues that have been resolved:
-
-1. **CheckDeletedResourcesNotAvailable Bug** - `DeleteGroupAndData` was looking up groups by name instead of `internal_uuid`, causing incorrect deletions when multiple groups shared the same name. Fixed in `auth/repository/deletion_repository.go`.
-
-2. **RemoveFields on oneOf Schemas** - CATS doesn't fully understand `oneOf` constraints. When removing fields from `CreateAdministratorRequest` (which requires exactly one of `email`, `provider_user_id`, or `group_name`), the API correctly returns 400.
-
-3. **XSS on Query Parameters** - XSS warnings on GET requests are false positives for JSON APIs. TMI returns `application/json`, not HTML, so XSS payloads in query parameters are not exploitable. The `parse-cats-results.py` script now automatically flags these.
-
-For the complete historical analysis and bug traces, see `docs/migrated/developer/testing/cats-findings-plan.md`.
+For every true-positive 500, follow the **Zero 500-Error Policy** (file a `bug`-labeled issue, prioritize for the current milestone). For any undocumented status code (including 4xx not listed for that operation), follow the **Documented-Status-Code Policy** — either add the code to the OpenAPI spec or change the handler.
 
 ### CATS False Positives
 
-<!-- Migrated from: docs/developer/testing/cats-oauth-false-positives.md on 2025-01-24 -->
+CATS can flag legitimate API responses as "errors" due to expected behavior patterns. These are **not security vulnerabilities** — they are correct, RFC-compliant responses or intended API behavior.
 
-CATS may flag legitimate API responses as "errors" due to expected behavior patterns. These are **not security vulnerabilities** - they are correct, RFC-compliant responses or expected API behavior.
+False positives are classified declaratively in `test/cats/false-positives.yaml` (65 rules as of this writing), **evaluated in file order — first match wins**. Rule order is load-bearing; do not reorder without re-verifying against the documented baseline. `CONNECTION_ERROR_999` is rule 1, so a transport-layer failure (response code 953/999) can never be claimed by an application-layer rule. `allow_suppressing_5xx: false` in the plugin config guards the Zero-500 policy by refusing any rule that would suppress a 5xx.
 
-The `scripts/parse-cats-results.py` script automatically detects and marks false positives using the `is_false_positive()` function, which handles 16+ categories:
+Manage rules through the plugin's `fp` skill (`uv run ~/Projects/skills/cats/scripts/cats_tool.py` add/review/reclassify workflows) — the legacy Python `detect_false_positive()` implementation these rules were ported from no longer exists.
 
-| Category | Response Codes | Description |
-|----------|---------------|-------------|
-| OAuth/Auth | 401, 403 | Expected authentication failures during fuzzing |
-| Rate Limiting | 429 | Infrastructure protection, not API behavior |
-| Validation | 400 | API correctly rejects malformed input |
-| Not Found | 404 | Expected when fuzzing with random/invalid resource IDs |
-| IDOR | 200 | Filter parameters and admin endpoints behave correctly |
-| HTTP Methods | 400, 405 | Correct rejection of unsupported methods |
-| Response Contract | Various | Header mismatches are spec issues, not security issues |
-| Conflict | 409 | Duplicate name conflicts from fuzzed values |
-| Content Type | 400 | Go HTTP layer transport errors (text/plain) |
-| Injection | Various | JSON API data reflection is not XSS |
-| Header Validation | 400 | Correct rejection of malformed headers |
-| Transfer Encoding | 501 | Correct rejection per RFC 7230 |
-
-**Using Filtered Results:**
-
-The database provides two views:
-- `test_results_view` - All tests with `is_oauth_false_positive` flag
-- `test_results_filtered_view` - Excludes false positives (recommended)
-
-```sql
--- Query actual errors (excluding false positives)
-SELECT * FROM test_results_filtered_view WHERE result = 'error';
-
--- View false positives separately
-SELECT * FROM test_results_view WHERE is_oauth_false_positive = 1;
-```
-
-**Quick Reference:**
+**Quick Reference** (illustrative, not exhaustive — see the rule file for the full set):
 
 | Scenario | Is False Positive? | Reason |
 |----------|-------------------|---------|
-| 401 with "invalid_token" | Yes | Correct OAuth error response |
-| 403 with "forbidden" | Yes | Correct permission denied |
-| 409 on POST /admin/groups | Yes | Duplicate name from fuzzed values |
-| 400 from header fuzzers | Yes | Correct header validation |
-| 429 rate limit | Yes | Infrastructure protection |
-| 404 from boundary fuzzers | Yes | Expected with invalid IDs |
-| 500 with "NullPointerException" | No | Actual server error |
+| 401/403 from the `BypassAuthentication` fuzzer | Yes | `AUTH_BYPASS_401_403` — that fuzzer deliberately strips the Authorization header; rejection is the correct security outcome |
+| 401/403 from any other fuzzer | **No** | Every other fuzzer preserves auth headers; a 401/403 here means something is actually broken, or the run's identity failed mid-campaign (see **Run Validity**) |
+| 401 `insufficient_user_authentication` on step-up-gated operations | Yes | `STEP_UP_AUTH_401` — sensitive operations require recent re-authentication that a seeded token can't satisfy |
+| 403 on `/automation/*` or admin client-credentials endpoints for a non-automation identity | Yes | `AUTOMATION_ONLY_ENDPOINT_403` / `ADMIN_CLIENT_CREDENTIALS_AUTOMATION_ONLY_403` — those endpoints are automation-account-only by design |
+| 409 on duplicate-name creation from fuzzed values | Yes | `CONFLICT_409` — correct REST semantics for duplicate resources |
+| 400 from header fuzzers | Yes | `HEADER_VALIDATION_400` — correct rejection of malformed headers |
+| 429 rate limit | Yes | `RATE_LIMIT_429` — infrastructure protection, not API behavior |
+| 404 from boundary fuzzers using invalid IDs | Yes | `NOT_FOUND_404` — expected with random/invalid resource IDs |
+| "NoSQL injection" findings (e.g. `$where` payloads) on 2xx | Yes | TMI uses PostgreSQL; NoSQL operators have no effect and are stored as literal strings |
+| XSS findings on GET query parameters | Yes | `XSS_QUERY_PARAMS` — TMI is a JSON API; responses don't render HTML |
+| 500 with a stack trace or similar | **No** | Actual server error — see the Zero 500-Error Policy |
 
-For complete details on all false positive categories, see `docs/migrated/developer/testing/cats-oauth-false-positives.md`.
+#### Template and Expression Injection Protection
 
-#### Detailed False Positive Categories
-
-<!-- Migrated from: docs/developer/testing/cats-false-positives.md on 2026-01-24 -->
-
-The following are documented false positives with detailed explanations:
-
-**1. PrefixNumbersWithZeroFields (400 Bad Request)**
-- CATS sends numeric values as strings with leading zeros (e.g., `"0095"`)
-- JSON numbers with leading zeros are invalid per RFC 8259
-- The API correctly rejects these malformed inputs
-
-**2. NoSQL Injection Detection (201 Created)**
-- CATS reports "NoSQL injection vulnerability detected" when payloads like `{ $where: function() { return true; } }` are stored
-- TMI uses PostgreSQL, not MongoDB - NoSQL operators have no effect
-- The payload is stored as a literal string, not executed
-
-**3. POST /admin/administrators Validation (400 Bad Request)**
-- This endpoint uses `oneOf` schema requiring exactly one of: `email`, `provider_user_id`, or `group_name`
-- CATS generates bodies that may not satisfy the oneOf constraint
-- The API correctly validates and returns 400 for invalid combinations
-
-**4. Connection Errors (Response Code 999)**
-- HTTP 999 is not a real status code - it indicates connection errors (CATS code 953, TCP-level failures, not HTTP rejections)
-- A *small* number can occur with URL encoding issues (e.g., trailing `%`) — those are genuine CATS/network artifacts, not API bugs
-- A *large* fraction of 999s (e.g. most of the run) means the dev topology is wrong, not the API. This was issue #463: routing through `kubectl port-forward` and/or the server crashlooping when its health-check probe timed out under load produced ~99% 999s. See **Supported Fuzzing Topology** above — use the NodePort path, tolerant probes, and a cluster recreated after those settings landed. A healthy run has effectively zero 999s.
-
-**5. StringFieldsLeftBoundary on Optional Fields (201 Created)**
-- CATS sends empty strings for optional fields and expects 4XX
-- Empty strings on optional fields are valid input
-- The API correctly creates resources with empty optional fields
-
-**6. GET Filter Parameters Returning Empty Results (200 OK)**
-- CATS sends fuzzing values as filter parameters
-- Returning empty results for non-matching filters is standard REST behavior
-- Endpoints: `/admin/groups`, `/admin/users`, `/admin/administrators`
-
-**7. XSS on Query Parameters (200 OK)**
-- TMI is a JSON API, not an HTML-rendering application
-- XSS requires HTML context to execute - JSON responses don't render HTML
-- Client applications handle output encoding, not the API
-
-**8. POST /admin/groups Duplicate Rejection (409 Conflict)**
-- CATS's boundary fuzzers may trigger duplicate group creation
-- 409 Conflict is proper REST semantics for duplicate resources
-
-**9. POST /admin/administrators User/Group Not Found (404)**
-- CATS generates random values for reference fields
-- 404 is correct when referenced users/groups don't exist
-
-#### CATS Bugs Fixed in 13.6.0
-
-The following fuzzers were previously skipped due to CATS 13.5.0 bugs but are now re-enabled:
-
-- **MassAssignmentFuzzer**: Was crashing with `JsonPath.InvalidModificationException` on array properties ([#191](https://github.com/Endava/cats/issues/191))
-- **InsertRandomValuesInBodyFuzzer**: Was crashing with `IllegalArgumentException: count is negative` during HTML report generation ([#193](https://github.com/Endava/cats/issues/193))
-
-Ensure you're running CATS 13.6.0 or later to avoid these issues.
-
-#### Template Injection Protection
-
-TMI validates addon `name` and `description` fields for template injection patterns (defense-in-depth):
+TMI validates string fields for template/expression injection patterns as defense-in-depth (`api/html_injection_checker.go`):
 
 | Pattern | Description | Example |
 |---------|-------------|---------|
@@ -1279,49 +1193,25 @@ TMI validates addon `name` and `description` fields for template injection patte
 
 NoSQL syntax is allowed since it's harmless in a SQL (PostgreSQL) context.
 
-### CATS Remediation Plan
+### Fuzzer Coverage
 
-<!-- Migrated from: docs/developer/testing/cats-remediation-plan.md on 2026-01-24 -->
+The set of fuzzers CATS runs, and which ones TMI deliberately skips, is driven entirely by `.local/cats/config.yaml`'s `cats.*` block. Fuzzer counts (registered vs. running) vary by installed CATS version and are not worth hardcoding here — query the results database for current numbers:
 
-TMI maintains a detailed remediation plan documenting the analysis and resolution of all CATS fuzzing findings. The plan tracks:
+```bash
+# List all fuzzers that appeared in the most recent run
+sqlite3 test/results/cats/latest.db "SELECT DISTINCT name FROM fuzzers ORDER BY name"
 
-- **24,211 successes** (99.4%), **116 errors** (0.5%), **39 warnings** (0.2%)
-- Issue categories: False positives, OpenAPI spec issues, potential security issues, SAML documentation, input validation edge cases
-- All issues resolved with documented resolutions
+# Test counts for specific fuzzers
+sqlite3 test/results/cats/latest.db "
+SELECT f.name, COUNT(*) as tests
+FROM tests t JOIN fuzzers f ON t.fuzzer_id = f.id
+WHERE f.name IN ('SSRFInUrlFields','MassAssignment','SqlInjectionInStringFields')
+GROUP BY f.name"
+```
 
-Key resolutions include:
-- **IDOR on DELETE /addons/{id}**: False positive - admin-only endpoint by design (see `api/addon_handlers.go` line 207)
-- **Admin endpoint HappyPath failures**: OpenAPI spec updated with `oneOf` and `maximum` constraints
-- **WebhookQuota schema mismatch**: Added `created_at`/`modified_at` fields to schema
-- **SAML 400 responses**: Added to OpenAPI spec for `/saml/{provider}/login` and `/saml/{provider}/metadata`
+#### Skipped Fuzzers (Documented False Positives)
 
-For complete remediation details including OpenAPI changes and expected metrics, see `docs/migrated/developer/testing/cats-remediation-plan.md`.
-
-### Fuzzer Coverage Analysis
-
-<!-- Added: 2026-02-01 -->
-
-CATS v13.7.0 includes 193 registered fuzzers across 4 categories: Field (83), Header (39), HTTP (26), and Linter (41). TMI runs **106 fuzzers** with the following configuration:
-
-#### Security-Critical Fuzzers (Verified Running)
-
-| Fuzzer | Tests/Run | Purpose |
-|--------|-----------|---------|
-| MassAssignment | 6,668 | Detects mass assignment vulnerabilities |
-| SSRFInUrlFields | 3,268 | Tests SSRF on 35 URI-format fields |
-| CommandInjectionInStringFields | 2,760 | OS command injection testing |
-| SqlInjectionInStringFields | 2,760 | SQL injection testing |
-| XssInjectionInStringFields | 2,760 | Cross-site scripting testing |
-| HomoglyphEnumFields | 66 | Unicode homoglyph attacks on enums |
-| DefaultValuesInFields | 41 | Tests fields with default values |
-| InsecureDirectObjectReferences | 37 | IDOR vulnerability testing |
-| SwapDiscriminatorValuesFields | 25 | Tests polymorphic schema handling |
-| OverflowMapSizeFields | 22 | Map/dict overflow testing |
-| MinGreaterThanMaxFields | 1 | Boundary constraint testing |
-
-#### Skipped Fuzzers (11 - Documented False Positives)
-
-These fuzzers are explicitly skipped via `--skipFuzzers` because TMI correctly rejects the malformed input (returns 400), but CATS expects 2XX responses:
+These fuzzers are explicitly skipped via `cats.skip_fuzzers` because TMI correctly rejects the malformed input (returns 400), but CATS expects 2XX responses:
 
 | Fuzzer | Reason Skipped |
 |--------|----------------|
@@ -1337,63 +1227,32 @@ These fuzzers are explicitly skipped via `--skipFuzzers` because TMI correctly r
 | `FullwidthBracketsFields` | CJK brackets correctly handled |
 | `ZeroWidthCharsInValuesFields` | Zero-width characters correctly handled |
 
-#### Conditionally Skipped Fuzzers (4 - Via Vendor Extensions)
+#### Conditionally Skipped Fuzzers (Via Vendor Extensions)
 
 | Extension | Fuzzer Skipped | Endpoints | Reason |
 |-----------|---------------|-----------|--------|
-| `x-public-endpoint=true` | BypassAuthentication | 17 public endpoints | RFC-compliant public access |
-| `x-cacheable-endpoint=true` | CheckSecurityHeaders | 6 discovery endpoints | RFC 8414/7517/9728 caching |
-| `x-skip-deleted-resource-check=true` | CheckDeletedResourcesNotAvailable | `/me` | Users can't delete themselves |
-| `x-skip-idor-check=true` | InsecureDirectObjectReferences | `/oauth2/revoke` | Valid per RFC 7009 |
+| `x-public-endpoint=true` | `BypassAuthentication` | 21 public endpoints | RFC-compliant public access |
+| `x-cacheable-endpoint=true` | `CheckSecurityHeaders` | 7 discovery endpoints | RFC 8414/7517/9728 caching |
+| `x-skip-deleted-resource-check=true` | `CheckDeletedResourcesNotAvailable` | e.g. `/me` | Users can't delete themselves |
+| `x-skip-idor-check=true` | `InsecureDirectObjectReferences` | e.g. `/oauth2/revoke` | Valid per RFC 7009 |
 
 #### Optional Fuzzer Categories (Not Enabled)
 
 CATS supports optional fuzzer categories that are **not enabled** for TMI:
 
-| Category | Flag | Fuzzers | Why Not Enabled |
-|----------|------|---------|-----------------|
-| Emoji | `--includeEmojis` | ~14 | High false positive risk; JSON APIs handle emojis correctly |
-| Control Chars | `--includeControlChars` | ~8 | Already skip similar fuzzers; TMI rejects control chars correctly |
-| Whitespace | `--includeWhitespaces` | ~7 | Already skip ZeroWidthChars; high false positive risk |
+| Category | Flag | Why Not Enabled |
+|----------|------|-----------------|
+| Emoji | `--includeEmojis` | High false positive risk; JSON APIs handle emojis correctly |
+| Control Chars | `--includeControlChars` | Already skip similar fuzzers; TMI rejects control chars correctly |
+| Whitespace | `--includeWhitespaces` | Already skip ZeroWidthChars; high false positive risk |
 
 These categories generate false positives because TMI's input validation correctly rejects malformed Unicode (returns 400), but CATS expects 2XX responses.
 
-#### Schema-Specific Fuzzers
-
-Some fuzzers only trigger when specific schema features exist:
-
-| Fuzzer | Schema Feature | TMI Count | Status |
-|--------|---------------|-----------|--------|
-| SwapDiscriminatorValuesFields | Discriminator schemas | 5 | Running |
-| DateRangeInversion | Paired date fields (startDate/endDate) | 0 | Won't trigger (correct) |
-| TemporalLogicFields | Date logic validation | 0 | Won't trigger (correct) |
-| MinGreaterThanMaxFields | min/max constraints | 25 | Running |
-| UserDictionaryFields | --words file | N/A | Not configured |
-
-#### Verifying Fuzzer Coverage
-
-Query the CATS results database to see which fuzzers ran:
-
-```bash
-# List all fuzzers that ran
-sqlite3 test/outputs/cats/cats-results.db "SELECT DISTINCT name FROM fuzzers ORDER BY name"
-
-# Check security-critical fuzzer test counts
-sqlite3 test/outputs/cats/cats-results.db "
-SELECT f.name, COUNT(*) as tests
-FROM tests t JOIN fuzzers f ON t.fuzzer_id = f.id
-WHERE f.name IN ('SSRFInUrlFields','MassAssignment','SqlInjectionInStringFields')
-GROUP BY f.name"
-```
-
 ### CATS Test Data Setup
-
-<!-- Migrated from: docs/developer/testing/cats-test-data-setup.md on 2026-01-24 -->
-<!-- Updated 2026-04-10: cats-seed replaced by tmi-dbtool -->
 
 CATS fuzzing can report false positives when testing endpoints that require prerequisite objects (e.g., testing `GET /threat_models/{id}/threats/{threat_id}` fails with 404 when no threat model exists). TMI addresses this by pre-creating a complete object hierarchy before fuzzing.
 
-Test data is defined declaratively in `test/seeds/cats-seed-data.json` (a JSON seed file) rather than being hardcoded in Go source. The `tmi-dbtool` processes this file in import test data mode to create all required entities. See [[Database-Tool-Reference]] for full documentation of the tool and seed file format.
+Test data is defined declaratively in `test/seeds/cats-seed-data.json` (a JSON seed file) rather than being hardcoded in Go source. `tmi-dbtool` processes this file in import-test-data mode to create all required entities. See [[Database-Tool-Reference]] for full documentation of the tool and seed file format.
 
 #### Object Hierarchy
 
@@ -1424,24 +1283,20 @@ client_credentials (independent root)
 
 #### Creating Test Data
 
-Test data is created automatically when running `make cats-fuzz`:
-
 ```bash
-# Full fuzzing (includes test data creation via tmi-dbtool)
+# Full fuzzing (seeds automatically via the plugin's seed hook)
 make cats-fuzz
 
 # Or seed test data separately
 make cats-seed
 ```
 
-The `make cats-seed` target internally calls `tmi-dbtool --import-test-data` with the CATS seed file. It:
+`make cats-seed` runs `scripts/run-dbtool.py`, which builds `tmi-dbtool` and runs it in import-test-data mode against the CATS seed file. It authenticates as the configured user through the OAuth callback stub — **the stub must already be running** (`make start-oauth-stub`); seeding does not start it for you. It then:
 
-1. Builds `tmi-dbtool` if needed
-2. Starts the OAuth callback stub
-3. Authenticates via OAuth as the configured user
-4. Creates one of each object type via the TMI API or direct DB writes
-5. Generates a JSON reference file (`test/outputs/cats/cats-test-data.json`)
-6. Generates YAML reference data for CATS (`test/outputs/cats/cats-test-data.yml`)
+1. Authenticates via OAuth as the configured user (`--user`/`--provider`/`--server`)
+2. Creates one of each object type via the TMI API
+3. Generates a JSON reference file (`test/results/cats/cats-test-data.json`)
+4. Generates YAML reference data for CATS (`test/results/cats/cats-test-data.yml`)
 
 #### CATS Reference Data Format
 

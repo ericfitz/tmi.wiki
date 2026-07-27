@@ -206,7 +206,6 @@ make tilt-down          # Stop Tilt and restore the prod-shaped server
 # Building
 make build-server       # Build server binary
 make build-migrate      # Build migration tool
-make build-cats-seed    # Build CATS database seeding tool
 make clean-build        # Clean build artifacts
 make generate-api       # Generate API code from OpenAPI spec
 
@@ -424,7 +423,7 @@ tmi/
 ├── cmd/
 │   ├── server/          # Server entry point
 │   ├── migrate/         # Database migration tool
-│   ├── cats-seed/       # CATS database seeding tool
+│   ├── dbtool/          # Database administration tool (seeding, CATS test data, etc.)
 │   └── dedup-group-members/  # Group member deduplication
 ├── config/              # Configuration loading
 ├── internal/            # Internal packages
