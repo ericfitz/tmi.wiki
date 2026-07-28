@@ -1006,7 +1006,14 @@ CATS automatically generates, runs, and reports tests with minimum configuration
 
 ### Running CATS
 
-Fuzzing runs through the portable **cats plugin** (`~/Projects/skills/cats`), invoked as `uv run ~/Projects/skills/cats/scripts/cats_tool.py`. The Makefile wraps the plugin's subcommands:
+Fuzzing runs through the portable **cats plugin** (`cats@efitz-skills`), which is installed as a Claude Code plugin and also wrapped by the Makefile. Both routes run the same engine:
+
+- **From Claude Code**: `/cats:run` (campaign), `/cats:report` (results schema and ad-hoc queries), `/cats:analyze` (triage findings), `/cats:fp` (false-positive rules), `/cats:init` (bootstrap a new repo).
+- **From a shell**: the make targets below.
+
+The Makefile resolves `CATS_TOOL` to the installed plugin first and falls back to a `~/Projects/skills/cats` development checkout — the same copy the skills reach through `${CLAUDE_PLUGIN_ROOT}` — so `make cats-fuzz` and `/cats:run` cannot diverge. Override with `make ... CATS_TOOL=/path/to/cats_tool.py`. **Don't hardcode either path**; two copies of the run-validity gates disagreeing is exactly the failure those gates exist to catch.
+
+The Makefile wraps the plugin's subcommands:
 
 | Target | Purpose |
 |--------|---------|
@@ -1030,11 +1037,12 @@ make cats-fuzz ENDPOINT=/addons
 make analyze-cats-results
 ```
 
-`CATS_USER`, `CATS_SERVER`, and `CATS_PROVIDER` only steer **seeding** (`cats-seed`/`cats-seed-oci`/`e2e-seed`). They have no effect on `cats-fuzz` and there is no `FUZZ_USER`/`FUZZ_SERVER` equivalent. Fuzzing identity and target server come entirely from `.local/cats/config.yaml` (gitignored, per-repo). To fuzz as a different identity, add a named entry under `identities:` in that file (its `token_cmd` must print a bearer token on stdout) and invoke the plugin directly:
+`CATS_USER`, `CATS_SERVER`, and `CATS_PROVIDER` only steer **seeding** (`cats-seed`/`cats-seed-oci`/`e2e-seed`). They have no effect on `cats-fuzz` and there is no `FUZZ_USER`/`FUZZ_SERVER` equivalent. Fuzzing identity and target server come entirely from `.local/cats/config.yaml` (gitignored, per-repo). To fuzz as a different identity, add a named entry under `identities:` in that file — its `token_cmd` must print a bearer token on stdout — then either:
 
-```bash
-uv run ~/Projects/skills/cats/scripts/cats_tool.py run --identity alice
-```
+- run `/cats:run --identity alice` from Claude Code, or
+- make it the default identity in `.local/cats/config.yaml` and use `make cats-fuzz`.
+
+There is no make variable for this; `--identity` is a plugin flag, and the make targets don't forward it.
 
 ### Configuration (`.local/cats/config.yaml`)
 
@@ -1048,6 +1056,7 @@ The plugin is configured per-repo by a gitignored file discovered by walking up 
 | `retain_raw_report` | Keep the raw CATS report after parsing (default `false` — see **Results & Database**) |
 | `allow_suppressing_5xx` | Must stay `false`; guards the Zero-500 policy by refusing any FP rule that would suppress a 5xx |
 | `allow_port_forward` | Escape hatch permitting a run through a detected `kubectl port-forward` (normally a fatal preflight error) |
+| `keep_runs` | How many per-run databases to retain (default `5`, `0` disables). Pruning removes each dropped run's `report-<run_id>` companion artifacts too, and only ever runs after a **valid** campaign — so a bad run can't delete good history. Whatever `latest.db` points at is always protected, including when the symlink is dangling. |
 | `max_connection_error_pct` | Connection-error threshold (default `1.0`%) above which a completed run is marked invalid — see **Run Validity** |
 | `max_unauthenticated_pct` | Non-false-positive 401 threshold (default `5.0`%) above which a completed run is marked invalid — see **Run Validity** |
 | `identities` | Map of named identities, each with a `token_cmd` that prints a bearer token on stdout |
@@ -1059,7 +1068,7 @@ The plugin is configured per-repo by a gitignored file discovered by walking up 
 `cats.skip_paths` excludes paths from the campaign entirely. Reserve it for endpoints that destroy the campaign's own ability to keep testing — TMI skips **`/me/logout`**, which blacklists whatever bearer token is in the Authorization header (see **Run Validity**). Coverage is not lost: an explicit `--path` overrides the skip list, so such an endpoint can be fuzzed in its own short campaign where losing the token at the end costs nothing.
 
 ```bash
-uv run ~/Projects/skills/cats/scripts/cats_tool.py run --path /me/logout
+make cats-fuzz ENDPOINT=/me/logout    # or: /cats:run --path /me/logout
 ```
 
 **Seeding runs over loopback, not the NodePort.** `hooks.seed` targets `http://localhost:8080` behind a `kubectl port-forward`, unlike the campaign itself. `tmi-dbtool` is a freshly built, unsigned Go binary, and macOS local-network restrictions can block such a binary from opening *any* TCP connection to a LAN host — every dial to the cluster node times out while `curl`, `nc` and the Homebrew-installed `cats` reach the same host and port instantly (#595). Loopback is exempt. Seeding is low volume, so the throughput limits that make a port-forward unacceptable for fuzzing do not apply. Both forwards must be up:
@@ -1173,9 +1182,11 @@ For every true-positive 500, follow the **Zero 500-Error Policy** (file a `bug`-
 
 CATS can flag legitimate API responses as "errors" due to expected behavior patterns. These are **not security vulnerabilities** — they are correct, RFC-compliant responses or intended API behavior.
 
-False positives are classified declaratively in `test/cats/false-positives.yaml` (65 rules as of this writing), **evaluated in file order — first match wins**. Rule order is load-bearing; do not reorder without re-verifying against the documented baseline. `CONNECTION_ERROR_999` is rule 1, so a transport-layer failure (response code 953/999) can never be claimed by an application-layer rule. `allow_suppressing_5xx: false` in the plugin config guards the Zero-500 policy by refusing any rule that would suppress a 5xx.
+False positives are classified declaratively in `test/cats/false-positives.yaml` (**48 rules** as of 2026-07-28, down from 65: six over-broad rules were tightened to match the server's actual rejection text and 17 provably-dead ones removed), **evaluated in file order — first match wins**. Rule order is load-bearing; do not reorder without re-verifying against the documented baseline. `CONNECTION_ERROR_999` is rule 1, so a transport-layer failure (response code 953/999) can never be claimed by an application-layer rule. `allow_suppressing_5xx: false` in the plugin config guards the Zero-500 policy by refusing any rule that would suppress a 5xx.
 
-Manage rules through the plugin's `fp` skill (`uv run ~/Projects/skills/cats/scripts/cats_tool.py` add/review/reclassify workflows) — the legacy Python `detect_false_positive()` implementation these rules were ported from no longer exists.
+Manage rules through the **`/cats:fp`** skill (add/review/reclassify workflows) — the legacy Python `detect_false_positive()` implementation these rules were ported from no longer exists.
+
+`test/cats/rule-baseline.json` is the golden per-rule baseline, carrying both `matched` (records a rule matches in isolation) and `fired` (records where it is the first match under first-match-wins) counts. Regenerate it after any deliberate rule change. **Take the baseline from a corpus that passes both validity gates** — the pre-2026-07-28 baseline came from the June legacy corpus, which was later found to have lost its bearer token ~21% of the way in, so its 52,804 `OAUTH_AUTH_401_403` count was the contamination rather than genuine auth coverage.
 
 **Quick Reference** (illustrative, not exhaustive — see the rule file for the full set):
 
