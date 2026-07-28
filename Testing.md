@@ -1051,11 +1051,25 @@ The plugin is configured per-repo by a gitignored file discovered by walking up 
 | `allow_suppressing_5xx` | Must stay `false`; guards the Zero-500 policy by refusing any FP rule that would suppress a 5xx |
 | `allow_port_forward` | Escape hatch permitting a run through a detected `kubectl port-forward` (normally a fatal preflight error) |
 | `max_connection_error_pct` | Connection-error threshold (default `1.0`%) above which a completed run is marked invalid — see **Run Validity** |
+| `max_unauthenticated_pct` | Non-false-positive 401 threshold (default `5.0`%) above which a completed run is marked invalid — see **Run Validity** |
 | `identities` | Map of named identities, each with a `token_cmd` that prints a bearer token on stdout |
-| `hooks` | Shell commands for `seed`, `pre_run`, `post_run` pipeline stages |
-| `cats.*` | Passed to the CATS binary: `max_requests_per_minute`, `skip_fuzzers`, `skip_fuzzers_for_extension`, `ref_data`, `skip_field_format`, `skip_field`, `extra_args` |
+| `hooks` | Shell commands for `pre_run`, `seed`, `post_run` pipeline stages, run in that order |
+| `cats.*` | Passed to the CATS binary: `max_requests_per_minute`, `skip_fuzzers`, `skip_fuzzers_for_extension`, `skip_paths`, `headers`, `ref_data`, `skip_field_format`, `skip_field`, `extra_args` |
 
-`cats.extra_args` must include `-H=If-Match=*` so CATS satisfies optimistic-locking preconditions on mutating requests; without it, most PUT/PATCH/DELETE calls return spurious 400s (#581).
+`cats.headers` must include `If-Match: "*"` so CATS satisfies optimistic-locking preconditions on mutating requests; without it, most PUT/PATCH/DELETE calls return spurious 400s (#581). It used to ride in `cats.extra_args` as a raw `-H`; the first-class key (#599) merges it into the same generated headers file as the bearer token and refuses to let a header name collide with the auth header.
+
+`cats.skip_paths` excludes paths from the campaign entirely. Reserve it for endpoints that destroy the campaign's own ability to keep testing — TMI skips **`/me/logout`**, which blacklists whatever bearer token is in the Authorization header (see **Run Validity**). Coverage is not lost: an explicit `--path` overrides the skip list, so such an endpoint can be fuzzed in its own short campaign where losing the token at the end costs nothing.
+
+```bash
+uv run ~/Projects/skills/cats/scripts/cats_tool.py run --path /me/logout
+```
+
+**Seeding runs over loopback, not the NodePort.** `hooks.seed` targets `http://localhost:8080` behind a `kubectl port-forward`, unlike the campaign itself. `tmi-dbtool` is a freshly built, unsigned Go binary, and macOS local-network restrictions can block such a binary from opening *any* TCP connection to a LAN host — every dial to the cluster node times out while `curl`, `nc` and the Homebrew-installed `cats` reach the same host and port instantly (#595). Loopback is exempt. Seeding is low volume, so the throughput limits that make a port-forward unacceptable for fuzzing do not apply. Both forwards must be up:
+
+```bash
+kubectl --context k3s-rp -n tmi-platform port-forward svc/tmi-server 8080:8080
+kubectl --context k3s-rp -n tmi-platform port-forward svc/postgres 5432:5432
+```
 
 ### Fuzzing Topology
 
@@ -1068,7 +1082,7 @@ This is now **enforced**, not just documented:
 
 ### Run Validity
 
-Before drawing any conclusion from a run, check two things — the tooling only automatically enforces the first:
+Before drawing any conclusion from a run, check two things. **Both are now enforced automatically** — a run failing either exits 3 and never becomes `latest.db` — but the queries are here because an explicitly-named older database (`--db <file>`) bypasses the gate:
 
 1. **Connection-error rate** (response codes 953/999). Enforced automatically per **Fuzzing Topology** above, but worth checking directly:
    ```sql
@@ -1085,7 +1099,9 @@ Before drawing any conclusion from a run, check two things — the tooling only 
    WHERE r.response_code = 401
    GROUP BY t.is_false_positive;
    ```
-   If a large share of 401s have `is_false_positive = 0`, treat the run as invalid regardless of what the connection-error check says, and re-run before analyzing.
+   If a large share of 401s have `is_false_positive = 0`, treat the run as invalid regardless of what the connection-error check says, and re-run before analyzing. Enforced by `max_unauthenticated_pct` (default 5%); a healthy TMI campaign reads well under 1%.
+
+   **The usual cause is the campaign logging itself out.** In run `20260727T204514Z`, test 25485 was `POST /me/logout`, it returned 204, and every one of the 52,340 authenticated requests after it got a 401 — while the run reported as complete and became `latest.db`. `MeLogout` takes the bearer token straight from the Authorization header and blacklists it, which is correct server behaviour; the campaign was simply asking the server to revoke its own credential. Any endpoint that can revoke the caller's token belongs in `cats.skip_paths`. To find the culprit in a contaminated run, look for the *cliff* (where the 401 rate jumps) rather than the first 401 — isolated early 401s from `BypassAuthentication` are normal — then read the successful mutations immediately before it.
 
 ### Public and Cacheable Endpoint Handling
 
@@ -1312,6 +1328,10 @@ all:
   document_id: <document_uuid>
   asset_id: <asset_uuid>
   note_id: <note_uuid>
+  team_note_id: <team_note_uuid>
+  project_note_id: <project_note_uuid>
+  feedback_id: <feedback_uuid>
+  triage_note_id: <triage_note_uuid>
   repository_id: <repository_uuid>
   webhook_id: <webhook_uuid>
   addon_id: <addon_uuid>
@@ -1321,6 +1341,31 @@ all:
   group_id: <group_uuid>
   internal_uuid: <user_internal_uuid>
 ```
+
+The file also carries **per-path sections**, which override `all:` for a single contract path. TMI needs them because `/admin/groups/{internal_uuid}` and `/admin/users/{internal_uuid}` share a parameter *name* across two unrelated resource types, and refData is keyed by name — so a single global value can only ever satisfy one family, leaving the other permanently 404ing (#603). The global value points at a user; per-path sections point the group routes back at a seeded group:
+
+```yaml
+/admin/groups/{internal_uuid}:
+  internal_uuid: <group_uuid>
+/admin/groups/{internal_uuid}/members/{member_uuid}:
+  internal_uuid: <group_uuid>
+  member_uuid: <member_user_uuid>
+```
+
+This is a workaround. The parameter name describes the storage shape rather than the resource it identifies, which is what makes the collision possible; renaming to `{group_id}`/`{user_id}` in the spec is the real fix.
+
+##### Removing fields CATS cannot generate correctly
+
+The magic value `cats_remove_field` deletes a body property from every generated payload. TMI uses it for four arrays, because CATS 13.8.0 cannot produce a valid item for any of them and so made every `POST`/`PUT` to `/projects` and `/teams` return 400 on **every single test**:
+
+| Removed | Why |
+|---|---|
+| `related_projects`, `related_teams` | CATS drops a nested property whose name shares an underscore-delimited token with an **ancestor** property's name — a self-reference guard matching on name similarity rather than actual schema recursion. `related_projects[].related_project_id` collides with the array containing it and is dropped; `responsible_parties[].user_id` does not collide and survives. Renaming the parent array to `linked_projects` makes the field appear. Since `related_project_id` is required, every generated item failed validation (#596). |
+| `responsible_parties`, `members` | CATS ignores `readOnly: true` on request-body properties and emits the server-populated `user` object, which the OpenAPI validation middleware correctly rejects (#604). |
+
+Note `cats_remove_field` reaches **top-level body properties only** — it cannot remove a nested field, which is why the whole array goes rather than just the offending property. `--skipFields` is not an alternative: it means "do not fuzz this field", not "do not send it".
+
+Both are upstream CATS defects, so the `related_team_id`/`related_project_id` entries and the corresponding spec `example` values are deliberately left in place — they start working the moment CATS is fixed.
 
 For complete reference data format documentation, see [CATS Reference Data File](https://endava.github.io/cats/docs/getting-started/reference-data-file).
 
