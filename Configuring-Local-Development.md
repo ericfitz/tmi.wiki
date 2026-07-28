@@ -110,7 +110,7 @@ make start-oauth-stub
 Stub logs are written to `/tmp/oauth-stub.log`. Stop it with:
 
 ```bash
-make oauth-stub-stop
+make stop-oauth-stub
 ```
 
 ### Getting a token quickly

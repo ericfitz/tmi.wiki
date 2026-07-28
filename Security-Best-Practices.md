@@ -74,23 +74,24 @@ TMI includes automated container vulnerability scanning using Grype (Anchore):
 **Quick Start**:
 
 ```bash
-# Check Grype is installed
-make check-grype
-
-# Scan containers for vulnerabilities
+# Scan containers for vulnerabilities (runs Grype + generates a Syft SBOM;
+# both must be installed — there is no separate check target)
 make scan-containers
 
 # Build containers (uses Chainguard base images)
 make build-containers
 
 # Build individual containers for faster iteration
-make build-container-db      # PostgreSQL only
-make build-container-redis   # Redis only
-make build-container-tmi     # TMI server only
+make build-db                 # PostgreSQL only
+make build-redis-container    # Redis only
+make build-server-container   # TMI server only
 
-# Generate security report
-make report-containers
+# Build everything with scanning in one step
+make build-all-scan
 ```
+
+`scan-containers` writes its report to `security-reports/`; there is no separate
+report-generation target.
 
 ### Vulnerability Scanning
 

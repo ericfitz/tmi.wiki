@@ -20,12 +20,11 @@ A standalone Go application for testing the TMI WebSocket interface for collabor
 
 ## Building
 
-Use the make target (preferred):
-```bash
-make build-wstest
-```
+There is no separate build step — `make wstest` and `make monitor-wstest` both
+compile the harness before launching it (`scripts/run-wstest.py` runs
+`go build -o wstest` in `wstest/` each time).
 
-Or build directly:
+To build it by hand:
 ```bash
 cd wstest
 go mod tidy
@@ -215,10 +214,9 @@ Use Ctrl+C to gracefully shutdown the application. The WebSocket connection will
 
 | Target | Description |
 |--------|-------------|
-| `make build-wstest` | Build the WebSocket test harness binary |
-| `make wstest` | Launch 3-terminal test (alice as host, bob & charlie as participants) |
+| `make wstest` | Build the harness, then launch a 3-terminal test (alice as host, bob & charlie as participants) |
 | `make monitor-wstest` | Run WebSocket harness with user 'monitor' in foreground |
-| `make clean-wstest` | Stop all running WebSocket test harness instances |
+| `make clean-process` | Stop all running WebSocket test harness instances |
 
 ## Troubleshooting
 

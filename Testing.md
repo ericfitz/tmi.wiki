@@ -966,17 +966,15 @@ For the complete test plan with all test scenarios and implementation details, s
 TMI provides a WebSocket test harness for manual testing:
 
 ```bash
-# Build test harness
-make build-wstest
-
-# Run 3-terminal test (alice as host, bob and charlie as participants)
+# Run 3-terminal test (alice as host, bob and charlie as participants).
+# This builds the harness first; there is no separate build target.
 make wstest
 
 # Run monitor mode
 make monitor-wstest
 
 # Clean up
-make clean-wstest
+make clean-process
 ```
 
 ### Automated WebSocket Testing

@@ -126,10 +126,10 @@ TMI container images must be pushed to the provider's container registry before 
 
 ```bash
 # Build and push multi-arch images (amd64 + arm64)
-make build-containers-multiarch
+make build-app-aws
 
 # Or build for local platform only (testing)
-make build-containers-multiarch-local
+make build-app
 ```
 
 ## Quick Start
@@ -362,10 +362,10 @@ OCI Always Free tier uses Ampere ARM64 nodes, while other providers typically us
 
 ```bash
 # Build and push multi-arch images
-make build-containers-multiarch
+make build-app-aws
 
 # Build for local platform only (testing)
-make build-containers-multiarch-local
+make build-app
 ```
 
 The Chainguard base images and Go cross-compilation (`CGO_ENABLED=0`) make this work seamlessly. Oracle-tagged builds (requiring CGO) remain x86_64 only.

@@ -99,9 +99,9 @@ ENTRYPOINT ["/tmiserver"]
 
 ```bash
 # Build individual containers (faster for iterative development)
-make build-container-tmi     # TMI server only
-make build-container-db      # PostgreSQL only
-make build-container-redis   # Redis only
+make build-server-container   # TMI server only
+make build-db                 # PostgreSQL only
+make build-redis-container    # Redis only
 
 # Build all containers
 make build-containers
@@ -114,7 +114,7 @@ docker run -p 8080:8080 \
   tmi/tmi-server:latest
 ```
 
-**Note:** Container builds use `CGO_ENABLED=0` for static binaries, which excludes Oracle database support. Supported databases are PostgreSQL, MySQL, SQL Server, and SQLite. For Oracle support, use the dedicated Oracle container target (`make build-container-oracle`).
+**Note:** Container builds use `CGO_ENABLED=0` for static binaries, which excludes Oracle database support. Supported databases are PostgreSQL, MySQL, SQL Server, and SQLite. For Oracle support, use the dedicated Oracle container target (`make build-app-oci`).
 
 ## Heroku Deployment
 

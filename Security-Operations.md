@@ -22,11 +22,9 @@ TMI includes comprehensive container security scanning using Grype (Anchore).
 #### Quick Security Scan
 
 ```bash
-# Scan all containers for vulnerabilities
-make containers-security-scan
-
-# Generate security reports
-make containers-security-report
+# Scan all containers for vulnerabilities. This also writes the reports;
+# there is no separate report-generation target.
+make scan-containers
 
 # View security summary
 cat security-reports/security-summary.md
@@ -36,15 +34,15 @@ cat security-reports/security-summary.md
 
 ```bash
 # Build individual containers (faster for iterative development)
-make build-container-db      # PostgreSQL container only
-make build-container-redis   # Redis container only
-make build-container-tmi     # TMI server container only
+make build-db                 # PostgreSQL container only
+make build-redis-container    # Redis container only
+make build-server-container   # TMI server container only
 
 # Build all containers
 make build-containers
 
 # Full security workflow with reports
-make build-containers-all
+make build-all
 ```
 
 ### Chainguard Base Images
@@ -133,10 +131,10 @@ Configure acceptable vulnerability levels:
 
 ```bash
 # Strict policy (production)
-MAX_CRITICAL_CVES=0 MAX_HIGH_CVES=0 make containers-security-scan
+MAX_CRITICAL_CVES=0 MAX_HIGH_CVES=0 make scan-containers
 
 # Lenient policy (development)
-MAX_HIGH_CVES=10 FAIL_ON_HIGH=false make containers-security-scan
+MAX_HIGH_CVES=10 FAIL_ON_HIGH=false make scan-containers
 ```
 
 **Default thresholds**:

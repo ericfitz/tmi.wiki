@@ -799,7 +799,7 @@ docker ps | grep 8080
 make status
 
 # Database connectivity
-make db-ping
+make check-database
 
 # Redis connectivity
 redis-cli ping
@@ -832,11 +832,11 @@ docker logs tmi-redis
 ### Common Fix Commands
 
 ```bash
-# Restart all services
-make restart
+# Rebuild the server image and roll the server pod (cluster and DB untouched)
+make dev-restart
 
 # Reset database (development)
-make db-reset
+make reset-database
 
 # Clear Redis cache
 redis-cli FLUSHDB
@@ -845,9 +845,9 @@ redis-cli FLUSHDB
 make build-containers
 
 # Or rebuild individual containers
-make build-container-tmi     # TMI server only
-make build-container-db      # PostgreSQL only
-make build-container-redis   # Redis only
+make build-server-container   # TMI server only
+make build-db                 # PostgreSQL only
+make build-redis-container    # Redis only
 
 # Run migrations
 ./bin/migrate up

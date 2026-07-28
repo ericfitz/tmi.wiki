@@ -237,7 +237,7 @@ See [[Issue-Tracker-Integration]] and [Webhook Integration](https://github.com/e
 ### The server won't start
 Check:
 1. Port is available: `lsof -i :8080`
-2. Database is running: `make start-postgres`
+2. Database is running: `make start-database`
 3. Redis is running: `make start-redis`
 4. Configuration is valid: check logs for errors
 
