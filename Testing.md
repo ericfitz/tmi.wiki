@@ -750,7 +750,7 @@ TMI-UX uses Playwright for E2E testing.
 ### Running E2E Tests
 
 ```bash
-# Run all E2E tests
+# Run all E2E tests (workflows, field-coverage, visual-regression, admin projects)
 pnpm run test:e2e
 
 # Run in headed mode (visible browser)
@@ -762,15 +762,21 @@ pnpm run test:e2e:ui
 # Run in debug mode
 pnpm run test:e2e:debug
 
-# Run specific browser
-pnpm run test:e2e:chromium
-pnpm run test:e2e:firefox
-pnpm run test:e2e:webkit
+# Run a specific project
+pnpm run test:e2e:workflows
+pnpm run test:e2e:field-coverage
+pnpm run test:e2e:visual-regression
+pnpm run test:e2e:admin
+
+# Run the opt-in Google Drive live-integration project (requires local config; excluded from the default run)
+pnpm run test:e2e:google-drive
 ```
 
 ### Playwright Configuration
 
-E2E tests are configured in `playwright.config.ts` and test files live under `e2e/`. The configuration runs tests against three browser projects (Chromium, Firefox, WebKit) and starts a local dev server automatically.
+E2E tests are configured in `playwright.config.ts` and test files live under `e2e/`. The suite runs **Chrome only** (`devices['Desktop Chrome']`) across five projects: `workflows`, `field-coverage`, `visual-regression`, `admin`, and the opt-in `google-drive-live` (not included in the default `pnpm run test:e2e`; invoked explicitly). Cross-browser coverage (Firefox, WebKit) is **deliberately out of scope** — see tmi-ux's `docs/superpowers/specs/2026-04-10-e2e-comprehensive-test-plan-design.md` — so the Chrome-only setup is intentional, not an omission.
+
+There is **no `webServer` block**: `e2e/setup/global-setup.ts` checks that the frontend and the backend API are already reachable and fails the run immediately if either is not, rather than starting them itself. **Start both services before running `pnpm test:e2e`.** `E2E_APP_URL` (default `http://localhost:4200`) and `E2E_API_URL` (default `http://localhost:8080`) point the suite at the running services.
 
 ### Writing E2E Tests
 
@@ -840,7 +846,7 @@ test.describe('Diagram Editor', () => {
 
 This section defines a comprehensive browser-based integration test plan for the DFD (Data Flow Diagram) component. The plan prioritizes catching selection styling persistence issues while providing complete coverage of all DFD features.
 
-**Note:** This is a planned test suite. Existing DFD integration tests use Vitest and are located in `src/app/pages/dfd/integration/`. Those tests are currently skipped pending conversion to browser-based Playwright E2E tests due to Angular CDK JIT compilation issues in the Vitest environment.
+**Note:** This is a planned test suite. Existing DFD integration tests use Vitest and are located in `src/app/pages/dfd/integration/`. Those tests are currently skipped pending conversion to browser-based Playwright E2E tests due to Angular CDK JIT compilation issues in the Vitest environment (tracked separately in [ericfitz/tmi-ux#817](https://github.com/ericfitz/tmi-ux/issues/817)).
 
 #### Testing Philosophy
 
