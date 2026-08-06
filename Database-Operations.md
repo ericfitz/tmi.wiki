@@ -165,6 +165,43 @@ backfill existing rows; models already follow this.)
 
 PostgreSQL is unaffected -- it retains GORM's full smart-migration behavior.
 
+##### Changing a column DEFAULT on Oracle
+
+A `default:` struct tag change is a special case of the additive-only
+limitation above, and it is easy to miss because it looks like a metadata-only
+change rather than a type/size/nullability change.
+
+TMI's `additiveOracleMigrator` (`auth/db/gorm_oracle.go`) makes GORM's
+`MigrateColumn` a no-op on Oracle. AutoMigrate calls `MigrateColumn` for every
+column that already exists, and on Oracle that call does nothing -- so editing
+a model's `default:` tag and redeploying **never alters an existing ADB
+column's DEFAULT clause**. PostgreSQL self-heals this on every AutoMigrate
+run; Oracle silently keeps whatever DEFAULT the column was created with.
+
+**Every future `default:` tag change therefore needs a hand-written companion
+step**: an explicit `ALTER TABLE ... MODIFY (<column> DEFAULT <value>)`
+against the Oracle database, run once per environment. AutoMigrate will not do
+this for you, and it will not warn you that it didn't.
+
+There is also a trap for the unwary: the schema-fingerprint mechanism
+(`internal/dbschema`, #480) computes its fingerprint from the current Go model
+tags, not from the live database. Once a boot records the fingerprint for the
+model as it exists today, `SchemaFingerprintCurrent` reports "current" -- even
+if the ADB column's actual DEFAULT was never updated to match. A clean
+fingerprint check is not evidence the manual `ALTER` step happened; it only
+means nobody has changed the model tags since the last recorded boot.
+
+**Worked example**: issue #682 found that #649's default-tag fixes
+(`UserAPIQuota.MaxRequestsPerMinute` 100 -> 1000,
+`AddonInvocationQuota.MaxActiveInvocations` 1 -> 3) never reached the
+already-provisioned dev ADB columns. `scripts/oracle-quota-default-fix`
+(`make oracle-fix-quota-defaults`) is the hand-written companion step for that
+case: it prints the current `DATA_DEFAULT` from `USER_TAB_COLUMNS`, runs the
+two `ALTER TABLE ... MODIFY DEFAULT` statements, prints the after state, and
+reports (read-only) how many existing rows still carry the stale literal
+default value. Use it as the template for the next `default:` tag change on
+Oracle.
+
 #### Schema Validation
 
 You can validate that the database schema matches the expected structure:
