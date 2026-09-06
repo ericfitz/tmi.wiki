@@ -297,6 +297,32 @@ This invariant is **pinned by two test suites**: a unit test that asserts every 
 
 Other group memberships and roles (such as Security Reviewers) are preserved in CCG tokens.
 
+### Writing to threat models: the `direct_write` flag
+
+Every threat-model write route (creating or changing notes, threats, diagrams, metadata, and the threat model itself) is marked `subject_authority: invoker` in the OpenAPI spec. By default that gate rejects **every** CCG token with `403 Forbidden`, before roles are even consulted. It exists to close a confused-deputy hole (threat T18, #358): an addon's credential acts with its owner's authority, so a low-privilege user who can invoke the addon could otherwise get writes performed at the owner's level. Addon write-backs are expected to use the per-invocation delegation token sent in `X-TMI-Delegation-Token` instead.
+
+For automations that are *not* addons (a webhook-triggered analyzer, a CI job, a sync script), opt a credential in to **direct writes** at creation time:
+
+```http
+POST /admin/users/automation
+Authorization: Bearer {admin_token}
+Content-Type: application/json
+
+{ "name": "terraform-analyzer", "direct_write": true }
+```
+
+`direct_write` is also accepted by `POST /me/client_credentials` and `POST /admin/users/{internal_uuid}/client_credentials`. Omitting it means `false`, which is exactly the previous behavior.
+
+Tokens minted from a `direct_write` credential carry the `tmi_direct_write: true` claim and skip the categorical rejection; the request is then authorized **exactly like the owning user**, so the automation account must hold the `writer` (or `owner`) role on each threat model it modifies. Nothing else changes: `/admin/*` stays denied, and administrator privileges are still excluded.
+
+Guard rails:
+
+- The flag is **refused (`400`) on credentials owned by a member of the Administrators group**, and is withheld at token-issue time if the owner later becomes an administrator. Use a dedicated, non-admin automation account (member of `tmi-automation`).
+- Audit-trail entries written under such a token carry the credential id in the actor display name (`[direct_write credential_id=…]`), so automation writes are distinguishable from the owner's own.
+- The flag is visible (never the secret) in the credential listings as `direct_write`.
+
+Design record: `docs/superpowers/specs/2026-09-06-adr-direct-write-client-credentials.md` in the tmi repository (#856).
+
 ### CCG Helper Functions
 
 **JavaScript**:
