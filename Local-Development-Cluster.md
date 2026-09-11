@@ -198,6 +198,8 @@ make dev-restart            # or: make dev-restart DB=oracle
 
 A content hash on the ConfigMap forces the pod to roll and pick up the change.
 
+> **Live edits are overwritten.** Because the ConfigMap is re-rendered from `config-development.yml` on every `dev-up`/`dev-deploy`/`dev-restart`, changes made with `kubectl edit`/`kubectl patch` on the cluster are lost on the next deploy. Put bootstrap changes in the file. The ConfigMap carries bootstrap keys only; operational settings such as the OAuth callback allowlist (`auth.oauth.client_callback_allowlist`, which authorizes browser origins) live in the `system_settings` table and are managed through `PUT /admin/settings/{key}` (`scripts/set-server-setting.py`), then preserved across teardowns by `make dev-config-snapshot` / `dev-config-restore`.
+
 ---
 
 ## Day-to-day commands
