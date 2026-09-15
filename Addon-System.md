@@ -323,6 +323,24 @@ POST /addons
 - String parameters support `string_max_length` and `string_validation_regex` constraints
 - Number parameters support `number_min` and `number_max` constraints
 
+### Updating an Add-on
+
+Use JSON Patch (RFC 6902) to change an add-on's mutable fields:
+
+```bash
+curl -X PATCH https://api.tmi.dev/addons/{addon_id} \
+  -H "Authorization: Bearer $ADMIN_JWT_TOKEN" \
+  -H "Content-Type: application/json-patch+json" \
+  -d '[
+    {"op": "replace", "path": "/name", "value": "Updated Add-on"},
+    {"op": "add", "path": "/description", "value": "New description"}
+  ]'
+```
+
+Only `/name`, `/description`, `/icon`, `/objects`, `/parameters`, and `/threat_model_id` may be patched (a `move`/`copy` source path is checked against the same list). An operation on any other path — including `/webhook_id` — is rejected with `400 invalid_patch`. Re-pointing an add-on at a different webhook subscription stays a delete-and-create operation, since it changes who receives the delegation token.
+
+Admin-only. The response is `200 OK` with the updated add-on, same shape as the create response.
+
 ### Deleting an Addon
 
 ```bash

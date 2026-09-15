@@ -137,6 +137,28 @@ app.post("/webhooks/tmi", (req, res) => {
 
 After successful verification, your subscription status changes to `active` and you begin receiving events.
 
+### 4. Update a Subscription
+
+Use JSON Patch (RFC 6902) to change a subscription without recreating it:
+
+```bash
+curl -X PATCH https://api.tmi.dev/admin/webhooks/subscriptions/{webhook_id} \
+  -H "Authorization: Bearer $ADMIN_JWT_TOKEN" \
+  -H "Content-Type: application/json-patch+json" \
+  -d '[
+    {"op": "replace", "path": "/name", "value": "Updated Integration"},
+    {"op": "replace", "path": "/events", "value": ["threat_model.created"]}
+  ]'
+```
+
+Only `/name`, `/events`, `/threat_model_id`, and `/url` may be patched (a `move`/`copy` source path is checked against the same list). An operation on any other path — including the immutable `id`, `owner_id`, `secret`, `status`, challenge fields, counters, and timestamps — is rejected with `400 invalid_patch`.
+
+**Changing `/url` re-verifies the endpoint**: the subscription status resets to `pending_verification`, a new challenge is generated, the challenge attempt counter resets to zero, and the normal challenge-response flow (see [step 3](#3-handle-the-verification-challenge) above) runs again before deliveries resume.
+
+Patching the [operator-pinned alert sink](#operator-pinned-alert-sink) returns `403 Forbidden`; this endpoint is admin-only regardless.
+
+The response is `200 OK` with the updated subscription (secret omitted), same shape as the create response.
+
 ## Event Types
 
 All event types follow the `{resource}.{action}` naming pattern. The complete list of subscribable event types is defined in the OpenAPI schema (see [[API-Specifications]]).
@@ -532,6 +554,7 @@ All webhook management endpoints require admin privileges (JWT authentication).
 | `POST`   | `/admin/webhooks/subscriptions`                   | Create a subscription    |
 | `GET`    | `/admin/webhooks/subscriptions`                   | List all subscriptions   |
 | `GET`    | `/admin/webhooks/subscriptions/{webhook_id}`      | Get subscription details |
+| `PATCH`  | `/admin/webhooks/subscriptions/{webhook_id}`      | Partially update a subscription (JSON Patch) |
 | `DELETE` | `/admin/webhooks/subscriptions/{webhook_id}`      | Delete a subscription    |
 | `POST`   | `/admin/webhooks/subscriptions/{webhook_id}/test` | Send a test delivery     |
 
