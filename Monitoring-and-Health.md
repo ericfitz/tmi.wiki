@@ -542,7 +542,7 @@ systemctl status tmi
 docker stats tmi-server
 
 # For Kubernetes
-kubectl top pod -n tmi
+kubectl top pod -n tmi-platform
 ```
 
 ### Database Performance

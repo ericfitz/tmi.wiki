@@ -103,7 +103,7 @@ See [[Setting-Up-Authentication]] for complete OAuth setup.
 
 **Diagnostic Log Pattern**:
 
-In the server logs (for example `kubectl logs -n tmi <pod-name>` on Kubernetes), the failing request shows token exchange succeeded but claims extraction returned an empty `user_id`:
+In the server logs (for example `kubectl logs -n tmi-platform <pod-name>` on Kubernetes), the failing request shows token exchange succeeded but claims extraction returned an empty `user_id`:
 
 ```text
 INFO Token exchange successful provider_id=github ...

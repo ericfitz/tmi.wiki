@@ -4,7 +4,7 @@ TMI's logger (`internal/slogging`) has a provider-neutral extension point for sh
 
 ## AWS deployments
 
-AWS deployments do not use `CloudLogWriter`. The `terraform/modules/logging/aws` module (used by `aws-public`) creates a CloudWatch log group (`/tmi/<name_prefix>`, configurable retention) and a Fluent Bit DaemonSet with an IRSA role that collects pod logs and ships them to CloudWatch. The log group name is exposed as the `cloudwatch_log_group` output. See [[Terraform-Deployment]].
+AWS deployments do not use `CloudLogWriter`. The `terraform/modules/logging/aws` module (used by `aws-public`) creates a CloudWatch log group (`/tmi/<name_prefix>`, configurable retention) and a Fluent Bit DaemonSet with an IRSA role that collects pod logs and ships them to CloudWatch. The module outputs the name as `log_group_name`; `aws-public` re-exports it as `cloudwatch_log_group`. See [[Terraform-Deployment]].
 
 ## The `CloudLogWriter` interface
 

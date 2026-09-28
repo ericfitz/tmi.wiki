@@ -69,7 +69,7 @@ TMI is a collaborative threat modeling platform with:
 
 TMI provides a Terraform environment (`aws-public`) and a deploy script (`make deploy-aws`) that stand up a complete TMI stack on AWS: EKS cluster, RDS PostgreSQL, Redis, ALB with an ACM certificate, Secrets Manager, and CloudWatch logging. A companion `aws-persistent` environment holds long-lived account resources (fixed NAT egress IP, log bucket, CloudTrail, security alerts).
 
-**Estimated cost**: ~$140-150/month (EKS + t3.medium nodes + RDS db.t3.micro; actual cost varies with node count and region)
+**Estimated cost**: ~$205-215/month on-demand in us-east-1 before data transfer (EKS control plane, 2 × t3.medium nodes, NAT gateway, ALB, RDS db.t3.micro, EBS/CloudWatch/Secrets Manager)
 
 **Pros**: One-command deployment, AWS-native services, automatic secret generation, WebSocket support configured
 **Cons**: Requires an AWS account and Terraform/Kubernetes knowledge

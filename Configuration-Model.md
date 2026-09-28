@@ -87,7 +87,7 @@ secrets:
   provider: vault
 ```
 
-The `secrets.provider` key selects which backend handles `vault://` references. Supported providers: `env`, `aws`, `azure`, `gcp`, `oci`, `vault`.
+The `secrets.provider` key selects which backend handles `vault://` references. Supported providers: `env` and `aws`. `vault` is recognized but not yet implemented, so the server fails at startup if it is selected.
 
 ---
 

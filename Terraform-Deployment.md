@@ -40,7 +40,7 @@ AWS Secrets Manager
 
 **Key constraints:**
 - **Single TMI server instance always** -- TMI is stateful and not designed for HA
-- **Multi-arch container images** -- amd64 + arm64 support via Docker buildx
+- **Multi-arch container images** -- amd64 + arm64 via Docker buildx (`--arch both`; `make build-app-aws` builds amd64 only)
 - **TMI logs to stdout** -- collected by CloudWatch
 
 ## Prerequisites
@@ -56,7 +56,7 @@ AWS Secrets Manager
 
 ### Container Images
 
-`make build-app-aws` builds and pushes multi-arch images to ECR. For local-only builds use `make build-app`. The container build script accepts `--target local` or `--target aws`.
+`make build-app-aws` builds linux/amd64 images and pushes them to ECR. For local-only builds use `make build-app`. The container build script accepts `--target local` or `--target aws`.
 
 ## Quick Start
 
@@ -107,7 +107,7 @@ Key `aws-public` variables (see `variables.tf` and `terraform.tfvars.example`):
 ### 3. Verify
 
 ```bash
-kubectl get pods -n tmi
+kubectl get pods -n tmi-platform
 curl https://<domain_name>/
 ```
 
@@ -146,7 +146,7 @@ extra_env_vars = {
 
 ### Secrets
 
-JWT secret, database password, Redis password, and the settings encryption key are generated via Terraform's `random_password` resource and stored in AWS Secrets Manager. They are stable across subsequent `terraform apply` runs.
+The JWT secret, database password, and Redis password are generated via Terraform's `random_password` resource and the settings encryption key via `random_id`; all are and stored in AWS Secrets Manager. They are stable across subsequent `terraform apply` runs.
 
 ## WebSocket Support
 
@@ -154,7 +154,7 @@ TMI uses WebSockets for real-time collaborative diagram editing. The ALB idle ti
 
 ## Post-Deployment Steps
 
-1. **Verify deployment**: `kubectl get pods -n tmi` -- confirm TMI and Redis pods are running
+1. **Verify deployment**: `kubectl get pods -n tmi-platform` -- confirm TMI and Redis pods are running
 2. **Test connectivity**: `curl https://<domain_name>/` -- should return TMI version info
 3. **Register OAuth provider**: Configure at least one OAuth identity provider:
    - Set the callback URL at the IdP to `https://<domain_name>/oauth2/callback`
@@ -174,7 +174,7 @@ terraform/
 └── modules/
     ├── certificates/aws/    # ACM certificates
     ├── database/aws/        # RDS PostgreSQL
-    ├── dns/aws/             # Route 53 records
+    ├── dns/aws/             # Route 53 records (not used by aws-public; deploy-aws.sh upserts the DNS record)
     ├── kubernetes/aws/      # EKS cluster + bootstrap objects
     ├── logging/aws/         # CloudWatch log collection
     ├── network/aws/         # VPC, subnets, NAT, security groups
@@ -208,8 +208,8 @@ The RDS database has deletion protection enabled and takes a final snapshot, so 
 ### Pods Not Starting
 
 ```bash
-kubectl describe pod -n tmi <pod-name>
-kubectl logs -n tmi <pod-name>
+kubectl describe pod -n tmi-platform <pod-name>
+kubectl logs -n tmi-platform <pod-name>
 ```
 
 A pod stuck `Pending` with "Too many pods" means the node has hit the VPC CNI pod-per-node ceiling (17 pods on t3.medium); the deployment uses two nodes to leave room for rolling updates.
@@ -228,10 +228,11 @@ The EKS public API endpoint is restricted to a CIDR set by `deploy-aws.sh` (defa
 
 ## Multi-Arch Container Images
 
-TMI supports amd64 and arm64 via multi-architecture container images built with Docker buildx:
+`make build-app-aws` builds linux/amd64 only. For amd64 + arm64 images, call the build script directly with `--arch both --push` (Docker buildx):
 
 ```bash
-make build-app-aws   # build and push to ECR
+make build-app-aws   # linux/amd64, build and push to ECR
+uv run scripts/build-app-containers.py --target aws --arch both --push   # multi-arch
 make build-app       # local platform only (testing)
 ```
 
