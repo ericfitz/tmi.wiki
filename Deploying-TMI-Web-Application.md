@@ -21,7 +21,6 @@ Choose your deployment method:
 | Static Hosting | Fastest, CDN-friendly (recommended) | [Static Hosting](#static-hosting) |
 | Node.js Server | Custom server configuration | [Node.js Server](#nodejs-server) |
 | Docker | Containerized deployment | [Docker Deployment](#docker-deployment) |
-| Heroku | Platform-as-a-Service deployment | [Heroku Deployment](#heroku-deployment) |
 | Development Server | Local development | [Development Server](#development-server) |
 
 ## Prerequisites
@@ -106,9 +105,7 @@ The build uses Angular's `application` builder, which places output in a `browse
 Other build configurations are available for specific deployment targets:
 
 ```bash
-pnpm run build:hosted-container  # Heroku / hosted container deployments
-pnpm run build:oci               # Oracle Cloud Infrastructure
-pnpm run build:container         # Generic container (Chainguard, etc.)
+pnpm run build:container         # Container image build (Dockerfile.chainguard, used for k3s)
 ```
 
 ## Static Hosting
@@ -410,58 +407,13 @@ Use Docker for containerized deployment with consistent behavior across environm
 
 ### Dockerfiles
 
-The repository includes several Dockerfiles for different deployment targets:
-
-| File | Base Image | Target |
-|------|-----------|--------|
-| `Dockerfile` | `node:22-alpine` | Google Cloud Run / general container |
-| `Dockerfile.oci` | Oracle Linux 9 | Oracle Cloud Infrastructure |
-| `Dockerfile.chainguard` | Chainguard | Hardened container image |
-
-All Dockerfiles use a multi-stage build: the first stage builds the Angular app, and the second stage runs the Express `server.js` (not nginx). This means runtime configuration through `TMI_*` environment variables is supported in all container deployments.
-
-The default `Dockerfile` looks like this:
-
-```dockerfile
-# Build stage
-FROM --platform=$BUILDPLATFORM node:22-alpine AS builder
-WORKDIR /app
-
-# Install pnpm
-RUN npm install -g pnpm@10.18.3
-
-# Copy package files
-COPY package.json pnpm-lock.yaml ./
-RUN pnpm install --frozen-lockfile
-
-# Copy source and build
-COPY . .
-RUN pnpm run build:hosted-container
-
-# Production stage
-FROM node:22-alpine
-WORKDIR /app
-
-# Create minimal package.json for runtime dependencies only
-RUN echo '{"name":"tmi-ux-server","version":"1.0.0","type":"module","dependencies":{"express":"^5.1.0","express-rate-limit":"^8.1.0"}}' > package.json
-RUN npm install --omit=dev --production
-
-# Copy built application and server
-COPY --from=builder /app/dist ./dist
-COPY server.js ./
-
-EXPOSE 8080
-ENV PORT=8080
-ENV NODE_ENV=production
-
-CMD ["server.js"]
-```
+The repository's container image is built from `Dockerfile.chainguard` (Chainguard Node base image). It is a multi-stage build: the first stage runs `pnpm run build:container` to build the Angular app, and the second stage runs the Express `server.js` (not nginx) on port 8080. This means runtime configuration through `TMI_*` environment variables is supported. The k3s deployment script (`scripts/deploy-k3s.sh`) builds this same file.
 
 ### Build and Run
 
 ```bash
 # Build the image
-docker build -t tmi-ux:latest .
+docker build -f Dockerfile.chainguard -t tmi-ux:latest .
 
 # Run the container
 docker run -d \
@@ -488,7 +440,7 @@ services:
   tmi-ux:
     build:
       context: ../tmi-ux
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.chainguard
     ports:
       - "8080:8080"
     environment:
@@ -498,121 +450,6 @@ services:
     depends_on:
       - tmi
 ```
-
-## Heroku Deployment
-
-You can deploy TMI-UX to Heroku using the included Express server and pnpm buildpack.
-
-### Heroku Prerequisites
-
-- [Heroku CLI](https://devcenter.heroku.com/articles/heroku-cli) installed and authenticated
-- Access to a Heroku app configured for TMI-UX
-
-### How It Works
-
-Angular applications require environment variables to be baked into the build at compile time (they cannot read runtime environment variables directly). TMI-UX uses a hosted-container-specific environment file that contains all configuration:
-
-1. **Environment file**: `src/environments/environment.hosted-container.ts` contains the Heroku configuration.
-2. **Build configuration**: Angular's `hosted-container` build configuration uses this environment file.
-3. **Server start**: The Express server (`server.js`) serves the built Angular app.
-
-### Deploy to Heroku
-
-```bash
-git push heroku main
-```
-
-This triggers the following steps:
-
-1. Heroku installs dependencies using pnpm (through the buildpack).
-2. The `heroku-postbuild` script builds Angular with `--configuration=hosted-container`.
-3. Heroku starts the Express server through `npm start`.
-
-> **Note**: Heroku sets the `PORT` environment variable automatically. Do not configure it manually.
-
-### Verify Deployment
-
-Check the app status:
-
-```bash
-heroku logs --tail --app tmi-ux
-```
-
-Visit the app:
-
-```bash
-heroku open --app tmi-ux
-```
-
-### Buildpacks
-
-The app uses two buildpacks, in this order:
-
-1. `heroku/nodejs` -- Node.js support
-2. `https://github.com/unfold/heroku-buildpack-pnpm` -- pnpm package manager
-
-View the configured buildpacks:
-
-```bash
-heroku buildpacks --app tmi-ux
-```
-
-### Modifying Configuration
-
-To change the Heroku environment configuration:
-
-1. Edit `src/environments/environment.hosted-container.ts` directly, or run the configuration script to regenerate the file:
-   ```bash
-   bash scripts/configure-heroku-env.sh
-   ```
-2. Commit the changes:
-   ```bash
-   git add src/environments/environment.hosted-container.ts
-   git commit -m "Update Heroku configuration"
-   ```
-3. Deploy:
-   ```bash
-   git push heroku main
-   ```
-
-### Files Involved
-
-| File | Purpose |
-|------|---------|
-| `scripts/configure-heroku-env.sh` | Script to generate `environment.hosted-container.ts` |
-| `src/environments/environment.hosted-container.ts` | Heroku environment config (committed to repo) |
-| `angular.json` | Contains the `hosted-container` build configuration |
-| `Procfile` | Tells Heroku how to run the app (`web: npm start`) |
-| `package.json` | Contains `heroku-postbuild` and `build:hosted-container` scripts |
-| `server.js` | Express server that serves the Angular app |
-
-### Heroku Troubleshooting
-
-#### Build Failures
-
-Check the build logs:
-
-```bash
-heroku logs --tail --app tmi-ux
-```
-
-Common causes:
-
-- **Missing buildpack**: Ensure the pnpm buildpack is added.
-- **Build timeout**: Check for large dependencies that slow the build.
-
-#### Server Fails to Start
-
-The server uses `process.env.PORT`, which Heroku sets automatically. If the server fails to start, verify:
-
-- `Procfile` contains: `web: npm start`
-- `server.js` uses: `const port = process.env.PORT || 8080`
-
-### Architecture Note
-
-Unlike typical server applications that read environment variables at runtime, Angular applications require environment configuration at build time. Configuration values are compiled directly into the JavaScript bundle.
-
-The `environment.hosted-container.ts` file is committed to the repository and contains the configuration for Heroku deployments. Because it contains only public API URLs and operator information (no secrets), it is safe to commit.
 
 ## Development Server
 
