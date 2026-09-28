@@ -390,8 +390,13 @@ A model refusal (`finish_reason=content_filter`, even when partial text came bac
 
 - **Script review**: a refused chunk of scripts is re-reviewed one script at a time. A script the model refuses on its own becomes a High-severity threat named "Model refused to review script in ..." whose description asks for manual review (a refusal usually means the script looks malicious). Static rules still apply to that script.
 - **Phase 3b (per-threat analysis)**: a refused threat is skipped and counted, and the run continues.
-- **Other phases** (inventory, infrastructure analysis, DFD): a refusal fails the phase explicitly instead of producing an empty or clean-looking result.
+- **Phases 1 and 2** (inventory, infrastructure analysis): a refusal fails the phase explicitly instead of producing an empty or clean-looking result.
+- **DFD generation** does not check for refusals: an empty response skips the diagram, and a partial response is parsed as a normal result.
 - **Reporting**: refusal counts appear in the job status line and in the analysis note as "Model refusals (content_filter)" (for example `script review: 1 script(s); phase 3b: 1 threat(s)`).
+
+## Optional: Jev Shadow Comparison
+
+The service can compare its script-review findings against the Jev detector in shadow mode. Enable it with `JEV_SHADOW=1` and `JEV_API_KEY`, and install the optional dependency with `uv sync --extra jev`. Secrets are masked before scripts are sent. The comparison never changes findings; its result appears as a `jev_summary` line in the job status note.
 
 ## Threat Provenance (finding-source)
 
