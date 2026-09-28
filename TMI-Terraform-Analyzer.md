@@ -1,18 +1,18 @@
 # TMI Terraform Analyzer
 
-Automated Terraform infrastructure analysis tool for threat modeling using LLM providers (Claude, GPT-4, Grok, Gemini).
+Automated Terraform infrastructure analysis tool for threat modeling using LLM providers (Claude, GPT, Grok, Gemini) selected through named profiles.
 
 ## Overview
 
-The TMI Terraform Analysis Tool automates the analysis of Terraform infrastructure code associated with threat models in the TMI platform. It uses LLM providers (Claude, GPT-4, Grok, or Gemini) via [LiteLLM](https://github.com/BerriAI/litellm) to analyze infrastructure components, relationships, data flows, and security considerations, then generates comprehensive markdown reports stored as notes in TMI.
+The TMI Terraform Analysis Tool automates the analysis of Terraform infrastructure code associated with threat models in the TMI platform. It uses LLM providers (Anthropic, OpenAI, x.ai, Google Gemini or OCI Generative AI) via [LiteLLM](https://github.com/BerriAI/litellm) to analyze infrastructure components, relationships, data flows, and security considerations, then generates comprehensive markdown reports stored as notes in TMI.
 
-**Repository**: `/Users/efitz/Projects/tmi-tf-wh`
+**Repository**: [github.com/ericfitz/tmi-tf-wh](https://github.com/ericfitz/tmi-tf-wh)
 
-This tool can be used as a CLI for interactive analysis or deployed as a webhook-driven FastAPI service (e.g., on OKE) that processes analysis requests from TMI server events.
+This tool can be used as a CLI for interactive analysis or deployed as a webhook-driven FastAPI service that processes analysis requests from TMI server events. The maintained deployment target is AWS (EKS, with an SQS jobs queue; see [Deployment](#deployment)); a local Docker Compose setup is also provided. The OCI/OKE deployment was removed (see the repository's ADR 0001).
 
 ## Features
 
-- **Multi-Provider LLM Support** -- Leverages Claude, GPT-4, Grok, or Gemini via LiteLLM for infrastructure analysis
+- **Multi-Provider LLM Support** -- Named LLM profiles (`llm-profiles.yaml`) select Anthropic, OpenAI, x.ai, Gemini or OCI models via LiteLLM; choose one per run or per addon invocation
 - **OAuth Authentication** -- Google Sign-In (CLI mode) or Client Credentials (webhook/server mode)
 - **Smart Repository Discovery** -- Automatically identifies GitHub repositories with Terraform code from threat models
 - **Environment Detection** -- Detects multiple Terraform environments (root modules) within a repository and allows selection
@@ -26,20 +26,18 @@ This tool can be used as a CLI for interactive analysis or deployed as a webhook
     - Generates and stores data flow diagrams for more precise modeling
     - Creates structured threat objects with STRIDE, CVSS, and CWE metadata
     - Attaches LLM metadata (model, token counts, cost) to all generated artifacts
-- **Webhook Server Mode** -- Runs as a FastAPI service processing analysis requests from an OCI Queue, triggered by TMI webhook events
+- **Refusal-Aware Analysis** -- Model refusals (`content_filter`) are never treated as a clean result; see [Model Refusals](#model-refusals)
+- **Webhook Server Mode** -- Runs as a FastAPI service processing analysis requests from a job queue (AWS SQS in the current deployment), triggered by TMI webhook events
 
 ## Prerequisites
 
-- Python 3.10 or higher
+- Python 3.13 or higher
 - [UV](https://github.com/astral-sh/uv) package manager
 - Git
 - Access to a TMI server (https://api.tmi.dev)
-- API key for at least one LLM provider:
-  - Anthropic API key (for Claude) - default
-  - OpenAI API key (for GPT-4)
-  - x.ai API key (for Grok)
-  - Google API key (for Gemini)
-  - OCI Generative AI (via OCI credentials)
+- API key for at least one LLM provider, referenced by an LLM profile:
+  - Anthropic (Claude), OpenAI (GPT), x.ai (Grok) or Google (Gemini) API key
+  - or OCI Generative AI (via OCI credentials)
 - Optional: GitHub personal access token (for higher API rate limits)
 
 ## Installation
@@ -63,7 +61,8 @@ cp .env.example .env
 Edit `.env` and set your API keys:
 
 ```bash
-ANTHROPIC_API_KEY=your_actual_anthropic_api_key_here
+LLM_PROFILE=gpt56cyber
+OPENAI_CYBER_API_KEY=your_openai_key_here  # env var name must match api_key in llm-profiles.yaml
 GITHUB_TOKEN=your_github_token_here  # Optional but recommended
 ```
 
@@ -83,41 +82,55 @@ All configuration is managed through the `.env` file:
 | `TMI_OAUTH_IDP` | OAuth identity provider (`google` or `tmi`) | `google` |
 | `TMI_CLIENT_ID` | Client ID (required if `TMI_OAUTH_IDP=tmi`) | *None* |
 | `TMI_CLIENT_SECRET` | Client secret (required if `TMI_OAUTH_IDP=tmi`) | *None* |
-| `LLM_PROVIDER` | LLM provider: `anthropic`, `openai`, `xai`, `gemini`, or `oci` | `anthropic` |
-| `LLM_MODEL` | Model override (optional) | Provider default |
-| `LLM_API_KEY` | Generic API key, mapped to provider-specific env var | *None* |
-| `ANTHROPIC_API_KEY` | Claude API key | Required if `LLM_PROVIDER=anthropic` |
-| `OPENAI_API_KEY` | OpenAI API key | Required if `LLM_PROVIDER=openai` |
-| `XAI_API_KEY` | x.ai API key | Required if `LLM_PROVIDER=xai` |
-| `GEMINI_API_KEY` | Google Gemini API key | Required if `LLM_PROVIDER=gemini` |
-| `OCI_CONFIG_PROFILE` | OCI config profile | `DEFAULT` |
-| `OCI_COMPARTMENT_ID` | OCI compartment ID | Required if `LLM_PROVIDER=oci` |
+| `LLM_PROFILE` | Default LLM profile (see [LLM Profiles](#llm-profiles)) | *Required unless every run names a profile* |
+| `LLM_PROFILES_FILE` | Path to the profiles file | `llm-profiles.yaml` in the project root |
+| *key variables* | API keys, under the names the profiles' `api_key` fields reference (for example `OPENAI_CYBER_API_KEY`, `ANTHROPIC_CYBER_API_KEY`) | Required for the profiles you use |
+| `OCI_COMPARTMENT_ID` | OCI compartment ID | Required for profiles with `auth: oci` |
 | `GITHUB_TOKEN` | GitHub personal access token | *Optional* |
 | `MAX_REPOS` | Maximum repositories to analyze | `3` |
 | `CLONE_TIMEOUT` | Git clone timeout in seconds | `300` |
 | `ANALYSIS_NOTE_NAME` | Base name for the generated note | `Terraform Analysis Report` |
 | `DIAGRAM_NAME` | Base name for the generated diagram | `Infrastructure Data Flow Diagram` |
+| `LATEST_COMMIT_DEPTH` | Commit window used by the `latest` environment scope and the sparse-clone pull depth | `200` |
 
-Default models per provider:
+## LLM Profiles
 
-| Provider | Default Model |
-|----------|---------------|
-| `anthropic` | `claude-opus-4-6` |
-| `openai` | `gpt-5.4` |
-| `xai` | `grok-4-1-fast-reasoning` |
-| `gemini` | `gemini-3.1-pro-preview` |
-| `oci` | `xai.grok-4` |
+A profile names everything LiteLLM needs to run an analysis. Profiles live in `llm-profiles.yaml` (the repository ships profiles for several Anthropic and OpenAI models, for example `gpt56cyber`, `mythos5`, `opus55`, `sonnet5`):
+
+```yaml
+profiles:
+  gpt56cyber:
+    provider: openai
+    model: gpt-5.6-cyber
+    api: responses
+    auth: api_key
+    api_key: OPENAI_CYBER_API_KEY
+```
+
+| Field | Required | Meaning |
+|-------|----------|---------|
+| `provider` | yes | `anthropic`, `openai`, `xai`, `gemini` or `oci` |
+| `model` | yes | Bare model name, no LiteLLM prefix |
+| `auth` | yes | `api_key`, or `oci` (OCI config file / resource principal and `OCI_COMPARTMENT_ID`) |
+| `api_key` | with `auth: api_key` | Name of the env var or secret holding the key, never the key itself |
+| `api` | no | `chat` (default) or `responses` (OpenAI Responses API; openai only) |
+| `base_url` | no | Send calls to a proxy or compatible gateway |
+
+Select a profile with `--profile` on the CLI or `"profile"` in the addon invocation's `user_data` (for example `{"environments": "aws", "profile": "gpt56cyber"}`); otherwise `LLM_PROFILE` is used. An unknown profile or a missing key fails the run before any clone or LLM call. `tmi-tf config-info` shows which profiles are usable.
 
 **Note:** The model name and timestamp are automatically appended to note and diagram names (e.g., "Terraform Inventory - prod (anthropic/claude-opus-4-6, 2026-04-04 12:00:00 UTC)").
 
 ### Server/Webhook Mode Configuration
 
-When running as a webhook-driven service (e.g., deployed on OKE), additional configuration is available:
+When running as a webhook-driven service (deployed on AWS EKS), additional configuration is available:
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `QUEUE_OCID` | OCI Queue OCID for receiving webhook messages | *None* |
-| `VAULT_OCID` | OCI Vault OCID for secret retrieval | *None* |
+| `QUEUE_PROVIDER` | Job queue provider: `aws`, `oci` or `memory` | Inferred: `oci` if `QUEUE_OCID` is set, `aws` if `QUEUE_URL` is set, else `none` |
+| `QUEUE_URL` | SQS jobs queue URL (AWS) | *None* |
+| `AWS_REGION` | AWS region for SQS | *None* |
+| `QUEUE_OCID` | OCI Queue OCID (legacy OCI provider) | *None* |
+| `VAULT_OCID` | OCI Vault OCID (legacy OCI secret provider) | *None* |
 | `WEBHOOK_SECRET` | HMAC shared secret for webhook validation | *None* |
 | `WEBHOOK_SUBSCRIPTION_ID` | Subscription UUID filter | *None* |
 | `MAX_CONCURRENT_JOBS` | Maximum parallel analysis jobs | `3` |
@@ -125,19 +138,16 @@ When running as a webhook-driven service (e.g., deployed on OKE), additional con
 | `MAX_MESSAGE_AGE_HOURS` | Maximum age for queue messages | `24` |
 | `SERVER_PORT` | FastAPI server port | `8080` |
 | `TMI_CLIENT_PATH` | Path to TMI Python client | *None* |
-| `SECRET_PROVIDER` | Secret provider: `oci` or `none` | Inferred from `VAULT_OCID` |
+| `SECRET_PROVIDER` | Secret provider: `oci` or `none` | `oci` if `VAULT_OCID` is set, else `none` |
+| `DEDUP_DEBOUNCE_SECONDS` | Triggers for the same threat model within this window are dropped (`0` disables) | `30` |
 
 ### Configuration Details
 
-**LLM_PROVIDER**: Selects which LLM backend to use for analysis. All providers are accessed through [LiteLLM](https://github.com/BerriAI/litellm). The `oci` provider uses OCI Generative AI with instance principal or config-file authentication.
-
-**LLM_MODEL**: Optional override for the model name. If unset, the default model for the selected provider is used. If the value does not contain a `/`, the provider prefix is prepended automatically.
-
-**LLM_API_KEY**: A convenience variable. When set, the value is copied into the provider-specific environment variable (e.g., `ANTHROPIC_API_KEY` when `LLM_PROVIDER=anthropic`). Useful when the key is loaded from a vault at runtime.
+**LLM_PROFILE**: Selects the default profile from `llm-profiles.yaml` (see [LLM Profiles](#llm-profiles)). All providers are accessed through [LiteLLM](https://github.com/BerriAI/litellm). Profiles with `auth: oci` use OCI Generative AI with config-file or resource-principal authentication.
 
 **TMI_OAUTH_IDP**: Set to `google` for browser-based PKCE OAuth (CLI mode) or `tmi` for client credentials flow (server/webhook mode).
 
-**ANTHROPIC_API_KEY**: Get your API key from [Anthropic Console](https://console.anthropic.com/). Required for Claude AI analysis.
+**Secrets in the AWS deployment**: the EKS deployment runs with `SECRET_PROVIDER=none`; webhook secret, TMI client credentials, GitHub token and LLM keys are delivered as environment variables from a Kubernetes Secret. `scripts/sync-llm-keys-aws.sh` syncs rotated LLM keys from `~/.keys` into that Secret (it compares hashes, updates the Terraform secrets tfvars, applies, and restarts the deployment).
 
 **GITHUB_TOKEN**: Optional but highly recommended. Without a token, you are limited to 60 GitHub API requests per hour. With a token, you get 5,000 requests per hour. Create a token at [GitHub Settings > Developer settings > Personal access tokens](https://github.com/settings/tokens).
 
@@ -190,6 +200,7 @@ uv run tmi-tf analyze <threat-model-id> [OPTIONS]
 - `--max-repos INTEGER` - Override maximum number of repositories to analyze
 - `--dry-run` - Analyze but do not create notes, diagrams, or threats (output to stdout)
 - `--output PATH` - Save markdown reports to files (generates `<name>-inventory.md` and `<name>-analysis.md`)
+- `--profile TEXT` - LLM profile from `llm-profiles.yaml` (default: `LLM_PROFILE`)
 - `--force-auth` - Force new authentication (ignore cached token)
 - `--verbose` - Enable verbose (DEBUG-level) logging
 - `--skip-diagram` - Skip generating data flow diagram
@@ -287,19 +298,23 @@ This significantly reduces clone time and storage requirements.
 
 ### 5. Environment Detection
 
-Detects multiple Terraform environments (root modules) within the cloned repository. If multiple environments are found, the CLI prompts the user for selection (or the `--environment` flag can pre-select one). If only one environment is found, it is auto-selected. In webhook mode, environment selection can be provided in the trigger payload, otherwise all environments are analyzed.
+Detects multiple Terraform environments (root modules) within the cloned repository. If multiple environments are found, the CLI prompts the user for selection (or the `--environment` flag can pre-select one). If only one environment is found, it is auto-selected. In webhook mode, the addon invocation's `user_data.environments` selects the scope: `latest` (default; the environment with the newest commit within the last `LATEST_COMMIT_DEPTH` commits), `all`, or a comma-separated list of names/globs. Each matched environment runs as its own queue job.
 
 ### 6. Phased LLM Analysis
 
 Sends Terraform code through a three-phase LLM pipeline:
 
-**Phase 1 - Inventory Extraction**: Identifies all infrastructure components and services from the Terraform code (compute, storage, network, security resources).
+**Phase 1 - Inventory Extraction**: Parses the Terraform statically (python-hcl2) into a pre-built inventory, then asks the LLM only for semantic details (names, purposes, services, dependencies) using security-attribute-filtered HCL. If nothing parses, it falls back to a full-LLM inventory prompt.
 
 **Phase 2 - Infrastructure Analysis**: Analyzes component relationships, dependencies, data flows, trust boundaries, and architecture summary using the inventory from Phase 1.
 
 **Phase 3a - Threat Identification**: Identifies potential security threats based on the inventory and infrastructure analysis.
 
 **Phase 3b - Per-Threat Analysis**: For each identified threat, performs detailed STRIDE classification, CVSS 4.0 vector scoring, CWE identification, severity assessment, and mitigation recommendations. Each threat gets its own LLM call.
+
+**Script review**: shell scripts and similar embedded in Terraform (such as user data and provisioners) get a separate check: static script rules, an isolated LLM script review, and a metadata prompt-injection scan. Strings flagged as suspected injection are redacted from all LLM input. Findings feed Phase 3b as threats (see [Threat Provenance](#threat-provenance-finding-source)).
+
+**Retries and refusals**: an empty LLM response that stopped normally is retried once. A response with `finish_reason=content_filter` is a refusal and is never treated as a clean result; see [Model Refusals](#model-refusals).
 
 ### 7. Report Generation
 
@@ -320,10 +335,11 @@ Creates structured threat objects in TMI from the security findings, including:
 - Severity (derived from CVSS score when available)
 - Mitigation recommendations
 - Links to the generated diagram (when available)
+- Provenance metadata for findings that came from script review, static rules, the injection scan or a model refusal (see [Threat Provenance](#threat-provenance-finding-source))
 
 ### 10. Metadata Attachment
 
-Attaches LLM provenance metadata (provider, model, token counts, estimated cost) to all generated artifacts (notes, diagrams, threats).
+Attaches LLM provenance metadata to all generated artifacts (notes, diagrams, threats): `creation-agent`, `creation-timestamp`, `llm-provider`, `llm-model`, `llm-profile`, `input-tokens`, `output-tokens` and `cost-estimate-usd`.
 
 ## Analysis Output
 
@@ -368,6 +384,42 @@ Structured threat objects automatically extracted from security analysis, includ
 - **Mitigation**: Recommended security controls and remediation strategies
 - **Status**: Open (default for new threats)
 
+## Model Refusals
+
+A model refusal (`finish_reason=content_filter`, even when partial text came back) is treated as "unreviewed", never as "clean":
+
+- **Script review**: a refused chunk of scripts is re-reviewed one script at a time. A script the model refuses on its own becomes a High-severity threat named "Model refused to review script in ..." whose description asks for manual review (a refusal usually means the script looks malicious). Static rules still apply to that script.
+- **Phase 3b (per-threat analysis)**: a refused threat is skipped and counted, and the run continues.
+- **Other phases** (inventory, infrastructure analysis, DFD): a refusal fails the phase explicitly instead of producing an empty or clean-looking result.
+- **Reporting**: refusal counts appear in the job status line and in the analysis note as "Model refusals (content_filter)" (for example `script review: 1 script(s); phase 3b: 1 threat(s)`).
+
+## Threat Provenance (finding-source)
+
+Threats that originate from the script and metadata checks carry extra threat metadata keys, in addition to the LLM provenance keys above (only non-empty values are written):
+
+| Metadata key | Meaning |
+|--------------|---------|
+| `finding-source` | Where the finding came from (values below) |
+| `rule-id` | Rule or category that fired |
+| `script-digest` | Digest of the script or flagged string, so scripts are identified without embedding their text |
+
+`finding-source` values:
+
+| Value | Origin | `rule-id` |
+|-------|--------|-----------|
+| `static-rule` | A static script rule matched | The rule ID |
+| `script-review` | The isolated LLM script review | The review category |
+| `llm-refusal` | The model refused to review the script (`finding-source=llm-refusal`) | `content_filter` |
+| `injection-scan` | Metadata scan flagged a suspected prompt-injection string | The detector name |
+
+Threats from the ordinary phase 3a/3b pipeline carry no `finding-source` key. To find everything that needs manual review because of a refusal, filter threat metadata for `finding-source=llm-refusal`.
+
+## Deployment
+
+The maintained deployment target is **AWS**: an EKS deployment in the `tmi-eks` cluster (namespace `tmi-tf`) behind an ALB at `https://webhook.tmi.dev/tf/webhook`, with an SQS jobs queue, ECR image, and Terraform under `infra/aws/` (see the repository's `infra/aws/README.md`). Images are built from `deploy/docker/Dockerfile.aws` (Amazon Linux 2023) and pushed with `scripts/push-aws.sh`. `deploy/docker/Dockerfile.local` (Wolfi) with `docker-compose.yml` supports local development.
+
+The GCP, Azure, Heroku and OCI (OKE) Dockerfiles, `infra/oci` and the OCI push script were removed (ADR 0001, 2026-09-28). The OCI LLM provider and the OCI Vault/Queue provider code remain in `tmi_tf/providers/`, but OCI is not a deployment target.
+
 ## Project Structure
 
 ```
@@ -381,6 +433,12 @@ tmi-tf-wh/
 │   ├── tmi_client_wrapper.py   # TMI API client
 │   ├── github_client.py        # GitHub API integration
 │   ├── repo_analyzer.py        # Repository cloning, sparse checkout, environment detection
+│   ├── llm_profiles.py         # llm-profiles.yaml loading and validation
+│   ├── tf_parser.py            # Static HCL parsing (python-hcl2)
+│   ├── tf_filter.py            # Registry-driven filtering and inventory merge
+│   ├── script_scan.py          # Static script rules
+│   ├── script_review.py        # Isolated LLM script review, finding merge, refusals
+│   ├── metadata_scan.py        # Prompt-injection scan of metadata strings
 │   ├── llm_analyzer.py         # Phased LLM analysis pipeline (via LiteLLM)
 │   ├── markdown_generator.py   # Report generation (inventory + analysis)
 │   ├── dfd_llm_generator.py    # LLM-based DFD component/flow generation
@@ -394,11 +452,13 @@ tmi-tf-wh/
 │   ├── webhook_handler.py      # Webhook payload parsing and HMAC validation
 │   ├── worker.py               # Async worker pool for analysis jobs
 │   ├── job.py                  # Job tracking and lifecycle
-│   ├── queue_client.py         # OCI Queue client
 │   ├── addon_callback.py       # Addon status callback
 │   └── providers/
-│       ├── __init__.py          # Secret provider registry
-│       ├── oci.py               # OCI Vault secret provider
+│       ├── __init__.py          # Secret, queue and LLM provider registry
+│       ├── aws.py               # AWS SQS queue provider
+│       ├── api_key.py           # API-key LLM provider
+│       ├── oci.py               # OCI Vault/Queue/LLM providers (legacy, not deployed)
+│       ├── memory.py            # In-memory queue (tests, local)
 │       └── none.py              # No-op secret provider
 ├── prompts/
 │   ├── inventory_system.txt                # Phase 1 system prompt
@@ -414,11 +474,13 @@ tmi-tf-wh/
 │   ├── terraform_analysis_system.txt       # Legacy single-pass system prompt
 │   └── terraform_analysis_user.txt         # Legacy single-pass user prompt template
 ├── scripts/
-│   └── push-oci.sh             # OCI container registry push script
+│   ├── push-aws.sh             # Build and push the image to ECR
+│   └── sync-llm-keys-aws.sh    # Sync rotated LLM keys to the EKS Secret
 ├── tests/                      # Test suite
-├── infra/                      # Infrastructure / deployment configs
+├── infra/aws/                  # Terraform for the EKS deployment
 ├── docs/                       # Additional documentation
-├── Dockerfile                  # Multi-stage OCI Linux build for OKE deployment
+├── deploy/docker/              # Dockerfile.aws (EKS) and Dockerfile.local
+├── llm-profiles.yaml           # Named LLM profiles
 ├── .env                        # Environment configuration (not in git)
 ├── .env.example                # Example environment file
 ├── pyproject.toml              # Project dependencies
@@ -466,14 +528,14 @@ patterns = [
 
 ### Switching LLM Providers
 
-Change the provider in `.env`:
+Change the default profile in `.env`:
 
 ```bash
-LLM_PROVIDER=openai
-OPENAI_API_KEY=your_openai_api_key_here
-# Optional: override default model
-# LLM_MODEL=gpt-4o
+LLM_PROFILE=mythos5
+ANTHROPIC_CYBER_API_KEY=your_key_here   # env var named by the profile's api_key
 ```
+
+Or pass `--profile <name>` per run, or add a profile to `llm-profiles.yaml`.
 
 ## Troubleshooting
 
@@ -543,7 +605,7 @@ Or exclude problematic repositories from the threat model.
 **Solution**: Customize prompts to be more specific:
 - Edit the phase-specific prompt files in `prompts/` to add domain expertise
 - Add examples of good analysis to the prompts
-- Try a different LLM provider or model (`LLM_PROVIDER`, `LLM_MODEL`)
+- Try a different LLM profile (`LLM_PROFILE` or `--profile`)
 
 ### Environment Detection Issues
 
@@ -556,7 +618,7 @@ Or exclude problematic repositories from the threat model.
 ### Technical Limitations
 
 - **Proof of Concept** -- This is a PoC tool, not production-ready
-- **Token Limits** -- LLMs have varying context windows (Claude ~1M, GPT-4 ~128K); very large files may be truncated
+- **Token Limits** -- LLMs have varying context windows (varies by model); very large files may be truncated
 - **GitHub Only** -- Currently supports only GitHub repositories (not GitLab, Bitbucket, etc.)
 - **Public Repos** -- Best suited for public repositories; private repos require GitHub authentication
 - **Sequential Processing** -- Repositories are analyzed sequentially (not parallelized)
