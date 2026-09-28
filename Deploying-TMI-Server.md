@@ -395,7 +395,7 @@ Use Kubernetes for large-scale, cloud-native deployments that require horizontal
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: tmi
+  name: tmi-platform
 ```
 
 ### ConfigMap
@@ -406,7 +406,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: tmi-config
-  namespace: tmi
+  namespace: tmi-platform
 data:
   TMI_REDIS_HOST: "redis"
   TMI_REDIS_PORT: "6379"
@@ -424,7 +424,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: tmi-secrets
-  namespace: tmi
+  namespace: tmi-platform
 type: Opaque
 data:
   TMI_DATABASE_URL: <base64-encoded-database-url>
@@ -445,7 +445,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: tmi-server
-  namespace: tmi
+  namespace: tmi-platform
 spec:
   replicas: 3
   selector:
@@ -495,7 +495,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: tmi-service
-  namespace: tmi
+  namespace: tmi-platform
 spec:
   selector:
     app: tmi-server
@@ -513,7 +513,7 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: tmi-ingress
-  namespace: tmi
+  namespace: tmi-platform
   annotations:
     cert-manager.io/cluster-issuer: "letsencrypt-prod"
     nginx.ingress.kubernetes.io/proxy-body-size: "10m"
@@ -549,11 +549,11 @@ kubectl apply -f service.yml
 kubectl apply -f ingress.yml
 
 # Check deployment
-kubectl get pods -n tmi
-kubectl logs -f deployment/tmi-server -n tmi
+kubectl get pods -n tmi-platform
+kubectl logs -f deployment/tmi-server -n tmi-platform
 
 # Scale deployment
-kubectl scale deployment/tmi-server --replicas=5 -n tmi
+kubectl scale deployment/tmi-server --replicas=5 -n tmi-platform
 ```
 
 ## Configuration

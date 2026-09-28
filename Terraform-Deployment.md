@@ -146,7 +146,7 @@ extra_env_vars = {
 
 ### Secrets
 
-The JWT secret, database password, and Redis password are generated via Terraform's `random_password` resource and the settings encryption key via `random_id`; all are and stored in AWS Secrets Manager. They are stable across subsequent `terraform apply` runs.
+The JWT secret, database password, and Redis password are generated via Terraform's `random_password` resource and the settings encryption key via `random_id`; all are stored in AWS Secrets Manager. They are stable across subsequent `terraform apply` runs.
 
 ## WebSocket Support
 
