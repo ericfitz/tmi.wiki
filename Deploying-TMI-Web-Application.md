@@ -251,27 +251,17 @@ sudo systemctl reload apache2
 
 #### AWS S3 + CloudFront
 
+This is the supported production path; `www.tmi.dev` is served this way. The tmi-ux repository defines the infrastructure in `terraform/aws/` (S3 buckets, CloudFront, ACM, Route 53) and the build configuration in `src/environments/environment.aws.ts`.
+
 ```bash
-# Create S3 bucket
-aws s3 mb s3://tmi-ux-prod
+# Build with the aws configuration, sync to S3, and invalidate CloudFront
+pnpm run deploy:aws
 
-# Upload files with long-lived cache headers
-aws s3 sync dist/tmi-ux/browser/ s3://tmi-ux-prod/ \
-  --delete \
-  --cache-control "public, max-age=31536000, immutable" \
-  --exclude "index.html"
-
-# Upload index.html without cache (so users always get the latest version)
-aws s3 cp dist/tmi-ux/browser/index.html s3://tmi-ux-prod/ \
-  --cache-control "no-cache, no-store, must-revalidate"
-
-# Configure CloudFront distribution:
-# - Origin: S3 bucket
-# - Default root object: index.html
-# - Error pages: 403, 404 -> /index.html (for Angular routing)
-# - SSL certificate: ACM certificate
-# - Compress objects automatically: Yes
+# Deploy an existing dist/ without rebuilding
+bash scripts/deploy-aws.sh --no-build
 ```
+
+`pnpm run build:aws` builds without deploying. The tmi-ux repository's `docs/reference/aws-deployment.md` covers Terraform backend setup, infrastructure changes, and teardown.
 
 #### Netlify
 
