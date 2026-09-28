@@ -20,10 +20,9 @@
 
 ## Deployment
 - [Planning Your Deployment](Planning-Your-Deployment)
-- [Terraform Deployment](Terraform-Deployment) *(AWS, OCI, GCP, Azure)*
+- [Terraform Deployment](Terraform-Deployment) *(AWS)*
 - [Deploying TMI Server](Deploying-TMI-Server)
-- [OCI Container Deployment](OCI-Container-Deployment)
-- [Certificate Automation](Certificate-Automation)
+- [Oracle Container Images](Oracle-Container-Images)
 - [Deploying TMI Web Application](Deploying-TMI-Web-Application)
 - [Setting Up Authentication](Setting-Up-Authentication)
 - [Database Setup](Database-Setup)
@@ -77,7 +76,6 @@
 - [API Client Maintenance](API-Client-Maintenance)
 - [Database Tool Reference](Database-Tool-Reference)
 - [TMI Terraform Analyzer](TMI-Terraform-Analyzer)
-- [TMI Promtail Logger](TMI-Promtail-Logger)
 - [WebSocket Test Harness](WebSocket-Test-Harness)
 
 ## API Reference

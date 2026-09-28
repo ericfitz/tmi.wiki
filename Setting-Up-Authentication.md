@@ -70,7 +70,7 @@ Before you set up authentication, confirm the following are in place:
 - [ ] TMI server deployed and accessible (see [[Deploying-TMI-Server]])
 - [ ] TMI web application deployed, for production redirect URIs (see [[Deploying-TMI-Web-Application]])
 - [ ] Domain names configured for production
-- [ ] SSL/TLS certificates installed (HTTPS is required for OAuth in production; see [[Certificate-Automation]])
+- [ ] SSL/TLS certificates installed (HTTPS is required for OAuth in production; see [TLS termination](Deploying-TMI-Server#tls-termination))
 
 ## Google OAuth Setup
 
@@ -813,7 +813,7 @@ Response:
 
 <!-- Migrated from: docs/operator/oauth-environment-configuration.md on 2025-01-24 -->
 
-TMI supports dynamic OAuth provider discovery through environment variables alone, without requiring YAML configuration files. This approach is ideal for containerized deployments, Heroku, and other platforms where configuration files are less practical.
+TMI supports dynamic OAuth provider discovery through environment variables alone, without requiring YAML configuration files. This approach is ideal for containerized deployments and other platforms where configuration files are less practical.
 
 ### Overview
 
@@ -1032,19 +1032,6 @@ OAUTH_PROVIDERS_MICROSOFT_USERINFO_CLAIMS_EMAIL_VERIFIED_CLAIM=true
 2. **Finding your tenant UUID**: The UUID `9188040d-6c67-4c5b-b112-36a304b66dad` is the standard Microsoft consumer tenant. For organizational tenants, use your organization's tenant ID.
 
 3. **Issuer URL matching**: The `ISSUER` URL must exactly match what Microsoft returns in ID tokens, or OIDC validation will fail.
-
-### Heroku Configuration
-
-To configure providers in Heroku:
-
-```bash
-# Set variables one at a time
-heroku config:set OAUTH_PROVIDERS_GOOGLE_ENABLED=true --app your-app-name
-heroku config:set OAUTH_PROVIDERS_GOOGLE_CLIENT_ID=your-client-id --app your-app-name
-# ... etc
-
-# Or use Heroku dashboard UI to set all variables
-```
 
 ### Verifying Configuration
 

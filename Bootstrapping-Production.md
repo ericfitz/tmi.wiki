@@ -46,7 +46,7 @@ logging:
     max_backups: 20
     also_log_to_console: false
 secrets:
-    provider: env  # Set to "aws", "oci", or "vault" for production secret management
+    provider: env  # Set to "aws" for production secret management
 ```
 
 **Block summary:**
@@ -72,12 +72,9 @@ Set `secrets.provider` to the backend that holds your credentials. Supported val
 
 | Value | Backend |
 |---|---|
-| `env` | Environment variables (default; suitable for Heroku, Docker, simple deployments) |
+| `env` | Environment variables (default; suitable for Docker and simple deployments) |
 | `aws` | AWS Secrets Manager |
-| `azure` | Azure Key Vault |
-| `gcp` | Google Cloud Secret Manager |
-| `oci` | OCI Vault |
-| `vault` | HashiCorp Vault |
+| `vault` | HashiCorp Vault (not yet implemented; selecting it fails at startup) |
 
 ### Secret reference schemes
 
@@ -85,7 +82,7 @@ Anywhere a bootstrap setting accepts a secret value, you can use one of three re
 
 | Scheme | Resolved from | Example |
 |---|---|---|
-| `vault://PATH` | Secrets provider (AWS, OCI, Vault, etc.) | `vault://prod/tmi/jwt-secret` |
+| `vault://PATH` | Secrets provider (AWS Secrets Manager, etc.) | `vault://prod/tmi/jwt-secret` |
 | `env://NAME` | Environment variable | `env://TMI_JWT_SECRET` |
 | `file://PATH` | File contents (whitespace-trimmed) | `file:///run/secrets/jwt-secret` |
 
@@ -185,11 +182,7 @@ The bootstrap mechanics described above are the same on every platform — what 
 
 ### Oracle Autonomous Database (OCI)
 
-When `database.url` uses the `oracle://` scheme, the engine is Oracle Autonomous Database — the production target. ADB requires an Oracle wallet in addition to the connection URL; point the server at the wallet directory via the `TMI_ORACLE_WALLET_LOCATION` environment variable. For the complete wallet provisioning and connection setup, and for OCI-specific container configuration, see [[Database-Setup]] and [[OCI-Container-Deployment]].
-
-### Heroku
-
-On Heroku, configuration comes entirely from config vars (environment variables) — there is no persistent config file on the dyno. Set the bootstrap keys as `TMI_*` config vars (for example `TMI_DATABASE_URL`, `TMI_JWT_SECRET`), which is exactly the env-override path TMI already supports. Secrets resolve via `secrets.provider: env` (the default) reading those config vars, or via `env://NAME` references. Operational config still seeds into the database on first boot as usual, so verify it via `/admin/settings` afterward. Destructive database reset/drop tooling exists for Heroku operators — see the Heroku operator documentation for those procedures rather than running raw SQL by hand.
+When `database.url` uses the `oracle://` scheme, the engine is Oracle Autonomous Database, a supported alternative to the PostgreSQL default (AWS deployments use RDS PostgreSQL). ADB requires an Oracle wallet in addition to the connection URL; point the server at the wallet directory via the `TMI_ORACLE_WALLET_LOCATION` environment variable. For the complete wallet provisioning and connection setup, and for the Oracle server image variant, see [[Database-Setup]] and [[Oracle-Container-Images]].
 
 ### Kubernetes / Containers
 
@@ -260,7 +253,7 @@ Before declaring a new deployment production-ready, verify each of the following
 - [ ] An admin user exists and can authenticate successfully via OAuth.
 - [ ] TLS is configured: `tls_enabled: true`, valid certificate and key paths set, `tls_subject_name` matches the public FQDN.
 - [ ] If the server runs behind a reverse proxy or load balancer, `server.base_url` (an operational setting, set via `/admin/settings` after first boot) is set to the public-facing URL so that OAuth redirect URIs and self-referential links are correct.
-- [ ] `make build-server` (or the equivalent OCI/container build) completed without errors and the binary reports the expected version at the root endpoint (`curl https://tmi.yourdomain.com/`).
+- [ ] `make build-server` (or the equivalent container build) completed without errors and the binary reports the expected version at the root endpoint (`curl https://tmi.yourdomain.com/`).
 - [ ] The server logged no `FATAL required setting` errors at startup; `ValidateRequired` passed cleanly.
 - [ ] Operational defaults were seeded on first boot; `/admin/settings` returns the expected keys.
 - [ ] OAuth provider configuration has been reviewed and updated in `/admin/settings` (the seeded defaults are placeholders).
@@ -274,6 +267,6 @@ Before declaring a new deployment production-ready, verify each of the following
 
 - [[Configuration-Model]] — Full description of the bootstrap vs. operational setting layers
 - [[Managing-Operational-Settings]] — Runtime settings API, `tmi-dbtool` reference, and migration guide
-- [[Deploying-TMI-Server]] — Platform-specific deployment instructions (Heroku, Docker Compose, Kubernetes, bare-metal)
+- [[Deploying-TMI-Server]] — Platform-specific deployment instructions (Docker Compose, Kubernetes, traditional server)
 - [[Database-Setup]] — Database provisioning, migrations, and Oracle wallet configuration
-- [[OCI-Container-Deployment]] — OCI / Oracle Cloud Infrastructure container deployment with Oracle ADB
+- [[Oracle-Container-Images]] — Building and running the Oracle ADB server image variant

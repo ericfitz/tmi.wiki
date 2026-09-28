@@ -1017,85 +1017,6 @@ systemctl restart redis
 
 For additional security guidance, see [[Security-Operations]].
 
-## Heroku Database Operations
-
-TMI provides scripts and Make targets for managing the Heroku PostgreSQL database. For the full Heroku deployment guide, see [[Deploying-TMI-Server]].
-
-### Database Reset (Destructive)
-
-> **Warning**: This operation deletes all data and cannot be undone.
-
-To completely reset the Heroku database schema:
-
-```bash
-# Using make (recommended)
-make reset-db-heroku
-
-# Using script directly
-./scripts/heroku-reset-database.sh tmi-server
-```
-
-The reset script performs three steps:
-
-1. **Drop schema** -- Executes `DROP SCHEMA public CASCADE; CREATE SCHEMA public` to remove all tables.
-2. **Restart server** -- Restarts the Heroku dyno to trigger GORM AutoMigrate on startup.
-3. **Verify schema** -- Dynamically counts created tables and verifies that key columns exist (for example, `issue_uri` on `threat_models` and the `notes` table).
-
-### Database Drop Only
-
-To drop the schema without recreating it:
-
-```bash
-# Using make
-make drop-db-heroku
-
-# Using script directly
-./scripts/heroku-drop-database.sh tmi-server
-```
-
-### Expected Tables After Reset
-
-After a reset, TMI creates tables from all GORM models defined in `api/models/models.go` and related model files. The table count grows as new features are added. The following table lists the current categories and their tables:
-
-| Category        | Tables                                                                                                                                                     |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| User/Auth       | users, refresh_tokens, client_credentials, groups, group_members, linked_identities                                                                        |
-| Teams/Projects  | teams, team_members, team_responsible_parties, team_relationships, team_notes, projects, project_responsible_parties, project_relationships, project_notes |
-| Threat Model    | threat_models, threat_model_access, diagrams, threats, assets, documents, notes, repositories, metadata                                                    |
-| Collaboration   | collaboration_sessions, session_participants                                                                                                               |
-| Webhooks        | webhook_subscriptions, webhook_quotas, webhook_url_deny_list (deliveries stored in Redis)                                                                  |
-| Addons          | addons, addon_invocation_quotas                                                                                                                            |
-| Surveys         | survey_templates, survey_template_versions, survey_responses, survey_response_access, survey_answers, triage_notes                                         |
-| Quotas/Settings | user_api_quotas, user_preferences, system_settings                                                                                                         |
-| Audit           | audit_entries, version_snapshots, system_audit_entries                                                                                                     |
-
-### Safety Checklist
-
-Before running a database reset:
-
-- [ ] Confirm data loss is acceptable
-- [ ] Notify users of downtime
-- [ ] Back up any important data
-- [ ] Verify you're targeting the correct Heroku app
-
-### Troubleshooting Heroku Database
-
-```bash
-# Check Heroku logs
-heroku logs --tail --app tmi-server
-
-# Verify dyno status
-heroku ps --app tmi-server
-
-# List tables manually
-heroku run -a tmi-server "echo \"\\dt\" | psql \$DATABASE_URL"
-
-# Check PostgreSQL info
-heroku pg:info --app tmi-server
-```
-
-<!-- Migrated from: docs/operator/heroku-database-reset.md on 2025-01-24 -->
-
 ## Related Pages
 
 - [[Monitoring-and-Health]] -- Database monitoring and alerting
@@ -1104,7 +1025,7 @@ heroku pg:info --app tmi-server
 - [[Maintenance-Tasks]] -- Routine maintenance procedures
 - [[Database-Setup]] -- Initial database deployment
 - [[Database-Schema-Reference]] -- Complete schema documentation
-- [[Deploying-TMI-Server]] -- Heroku deployment guide
+- [[Deploying-TMI-Server]] -- Deployment guide
 - [[Configuration-Reference]] -- Full configuration options
 
 <!-- Migrated from: docs/operator/database/README.md on 2025-01-24 -->

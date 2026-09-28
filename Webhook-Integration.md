@@ -484,7 +484,7 @@ TMI_ALERTING_WEBHOOK_URL=https://your-siem.example.com/tmi-alerts
 TMI_ALERTING_WEBHOOK_SECRET=your-shared-hmac-secret
 ```
 
-`TMI_ALERTING_WEBHOOK_SECRET` is resolved through the configured secrets provider (AWS Secrets Manager, OCI Vault, etc.), so the actual secret need not appear in plaintext config files.
+`TMI_ALERTING_WEBHOOK_SECRET` is resolved through the configured secrets provider (AWS Secrets Manager, etc.), so the actual secret need not appear in plaintext config files.
 
 When `TMI_ALERTING_ENABLED=true`:
 

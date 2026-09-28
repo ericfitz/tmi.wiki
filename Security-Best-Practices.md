@@ -170,7 +170,7 @@ The server enforces TLS 1.2 as the minimum version when TLS is enabled.
 - **Critical**: Change `TMI_JWT_SECRET` from the default `"your-secret-key"` (validation rejects the default)
 - **Signing methods**: HS256 (shared secret), RS256 (RSA keys), or ES256 (ECDSA keys) via `TMI_JWT_SIGNING_METHOD`
 - **Length**: For HS256, use strong, randomly generated secrets (256+ bits)
-- **Storage**: Store in secure secrets vault. TMI supports AWS Secrets Manager (`TMI_SECRETS_PROVIDER=aws`) and OCI Vault (`TMI_SECRETS_PROVIDER=oci`) natively.
+- **Storage**: Store in secure secrets vault. TMI supports AWS Secrets Manager (`TMI_SECRETS_PROVIDER=aws`) natively.
 - **Rotation**: Rotate periodically and implement key versioning
 
 ### OAuth Credentials

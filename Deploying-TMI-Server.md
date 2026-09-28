@@ -9,14 +9,13 @@ The TMI server is a Go-based HTTP server that provides:
 - WebSocket support for real-time collaborative editing
 - OAuth and SAML authentication with JWT tokens
 - Role-based access control
-- Multi-database support via DATABASE_URL (PostgreSQL, MySQL, SQLServer, SQLite, Oracle)
+- Multi-database support via `TMI_DATABASE_URL` (PostgreSQL, MySQL, SQLServer, SQLite, Oracle)
 - Redis integration for caching and session management
 
 ## Deployment Methods
 
 | Method | Best For | Section |
 |--------|----------|---------|
-| **Heroku** | Fastest path to production, managed infrastructure | [Heroku Deployment](#heroku-deployment) |
 | **Docker Compose** | Containerized, portable, small production or development | [Docker Compose](#docker-compose-deployment) |
 | **Traditional Server** | Full control on VPS or bare metal | [Traditional Server](#traditional-server-deployment) |
 | **Kubernetes** | Cloud-native, horizontally scalable | [Kubernetes](#kubernetes-deployment) |
@@ -114,155 +113,7 @@ docker run -p 8080:8080 \
   tmi/tmi-server:latest
 ```
 
-**Note:** Container builds use `CGO_ENABLED=0` for static binaries, which excludes Oracle database support. Supported databases are PostgreSQL, MySQL, SQL Server, and SQLite. For Oracle support, use the dedicated Oracle container target (`make build-app-oci`).
-
-## Heroku Deployment
-
-Heroku provides the fastest path to production with managed PostgreSQL and Redis.
-
-### Quick Deployment
-
-```bash
-# Create Heroku app
-heroku create my-tmi-server
-
-# Provision addons
-heroku addons:create heroku-postgresql:essential-0
-heroku addons:create heroku-redis:mini
-
-# Deploy
-git push heroku main
-```
-
-### Automated Configuration
-
-TMI includes a setup script to automate Heroku configuration:
-
-```bash
-# Interactive configuration
-make setup-heroku
-
-# Or run directly
-uv run scripts/setup-heroku-env.py
-```
-
-The script automatically:
-- Detects PostgreSQL and Redis credentials
-- Generates secure JWT secret
-- Configures OAuth callback URLs
-- Sets up WebSocket CORS origins
-- Prompts for OAuth provider credentials
-
-### Manual Configuration
-
-If you prefer manual setup:
-
-```bash
-# Get database credentials (returns a postgres:// URL)
-heroku pg:credentials:url DATABASE --app my-tmi-server
-
-# Set environment variables
-# TMI uses DATABASE_URL format (12-factor app pattern)
-heroku config:set \
-  TMI_DATABASE_URL="postgres://<user>:<password>@<host>:5432/<database>?sslmode=require" \
-  TMI_JWT_SECRET=$(openssl rand -base64 32) \
-  TMI_REDIS_HOST=<redis-host> \
-  TMI_OAUTH_CALLBACK_URL="https://my-tmi-server.herokuapp.com/oauth2/callback" \
-  --app my-tmi-server
-
-# Configure OAuth (example with Google)
-# OAuth providers use the OAUTH_PROVIDERS_ prefix (not TMI_ prefixed)
-heroku config:set \
-  OAUTH_PROVIDERS_GOOGLE_ENABLED=true \
-  OAUTH_PROVIDERS_GOOGLE_CLIENT_ID=your-client-id \
-  OAUTH_PROVIDERS_GOOGLE_CLIENT_SECRET=your-client-secret \
-  OAUTH_PROVIDERS_GOOGLE_NAME=Google \
-  OAUTH_PROVIDERS_GOOGLE_AUTHORIZATION_URL="https://accounts.google.com/o/oauth2/auth" \
-  OAUTH_PROVIDERS_GOOGLE_TOKEN_URL="https://oauth2.googleapis.com/token" \
-  OAUTH_PROVIDERS_GOOGLE_USERINFO_URL="https://www.googleapis.com/oauth2/v3/userinfo" \
-  OAUTH_PROVIDERS_GOOGLE_SCOPES="openid,profile,email" \
-  --app my-tmi-server
-```
-
-**Note:** OAuth providers are dynamically discovered from environment variables matching the pattern `OAUTH_PROVIDERS_<PROVIDER>_ENABLED=true`. The provider name is derived from the environment variable prefix (e.g., `OAUTH_PROVIDERS_GOOGLE_*` creates a provider with key `google`).
-
-### WebSocket and CORS Configuration for Heroku
-
-**Critical:** Heroku requires specific configuration for WebSocket support.
-
-1. **Port Binding** -- The `Procfile` binds to Heroku's dynamically assigned port:
-```
-web: SERVER_PORT=$PORT bin/server
-```
-The server reads `PORT` from the environment when `TMI_SERVER_PORT` is not set (Heroku compatibility).
-
-2. **CORS Origins** -- Configure allowed origins for both REST API and WebSocket connections:
-```bash
-# Primary CORS configuration (controls API and general cross-origin access)
-heroku config:set TMI_CORS_ALLOWED_ORIGINS="https://your-frontend.com,https://www.your-frontend.com" --app my-tmi-server
-
-# WebSocket-specific allowed origins (checked during WebSocket upgrade)
-heroku config:set WEBSOCKET_ALLOWED_ORIGINS="https://your-frontend.com,https://www.your-frontend.com" --app my-tmi-server
-```
-
-3. **Session Affinity** (optional, for multi-dyno deployments):
-```bash
-heroku features:enable http-session-affinity --app my-tmi-server
-```
-Session affinity uses HTTP cookies to route reconnection attempts to the same dyno.
-
-### Scaling on Heroku
-
-```bash
-# Vertical scaling (dyno size)
-heroku ps:resize web=standard-1x --app my-tmi-server
-
-# Horizontal scaling (more dynos)
-heroku ps:scale web=2 --app my-tmi-server
-```
-
-### Monitoring Heroku Deployment
-
-```bash
-# View logs
-heroku logs --tail --app my-tmi-server
-
-# Check dyno status
-heroku ps --app my-tmi-server
-
-# Database info
-heroku pg:info --app my-tmi-server
-
-# Redis info
-heroku redis:info --app my-tmi-server
-```
-
-### Heroku Build Details
-
-TMI uses the following files for Heroku deployment:
-
-- **Procfile** -- `web: SERVER_PORT=$PORT bin/server`. Heroku's Go buildpack names the binary `server` from the last path component of `GO_INSTALL_PACKAGE_SPEC`.
-- **app.json** -- Defines addons (PostgreSQL essential-0, Redis mini), environment variables, `GO_INSTALL_PACKAGE_SPEC` (`github.com/ericfitz/tmi/cmd/server`), and `GOVERSION`.
-
-Database migrations run automatically on startup via GORM AutoMigrate. No manual migration step is needed.
-
-### Heroku Troubleshooting
-
-**Application Error (H10)** -- Server failed to bind to `$PORT`:
-```bash
-# Verify Procfile uses SERVER_PORT=$PORT
-cat Procfile
-```
-
-**WebSocket CORS Error** -- Add your frontend origin to the allowed origins:
-```bash
-heroku config:set TMI_CORS_ALLOWED_ORIGINS="https://your-frontend.com" --app my-tmi-server
-heroku config:set WEBSOCKET_ALLOWED_ORIGINS="https://your-frontend.com" --app my-tmi-server
-```
-
-For detailed Heroku deployment documentation including cost estimation, security considerations, and CI/CD integration, see the [Heroku Deployment Guide](https://github.com/ericfitz/tmi/blob/main/docs/migrated/operator/deployment/heroku-deployment.md).
-
-<!-- Migrated from: docs/operator/deployment/heroku-deployment.md on 2025-01-24 -->
+**Note:** Container builds use `CGO_ENABLED=0` for static binaries, which excludes Oracle database support. Supported databases are PostgreSQL, MySQL, SQL Server, and SQLite. For Oracle support, use the dedicated Oracle image (`Dockerfile.server-oracle`; for local development, `make dev-up DB=oracle`).
 
 ## Docker Compose Deployment
 
@@ -519,6 +370,20 @@ sudo nginx -t
 sudo systemctl restart nginx
 ```
 
+### TLS Termination
+
+The TMI server can terminate TLS itself. Configure it with:
+
+| Variable | Description |
+|----------|-------------|
+| `TMI_SERVER_TLS_ENABLED` | Serve HTTPS directly (default: `false`) |
+| `TMI_SERVER_TLS_CERT_FILE` | Path to the certificate file |
+| `TMI_SERVER_TLS_KEY_FILE` | Path to the private key file |
+| `TMI_SERVER_TLS_SUBJECT_NAME` | Certificate subject name (defaults to the hostname) |
+| `TMI_SERVER_HTTP_TO_HTTPS_REDIRECT` | Redirect HTTP requests to HTTPS (default: `true`) |
+
+When a reverse proxy, load balancer, or ingress terminates TLS in front of the server (nginx above, or the ALB on AWS), these settings are not needed. On AWS, the ALB terminates public TLS with an ACM certificate and, in the provided `aws-public` configuration, re-encrypts to the pod, which serves TLS with a mounted certificate and has `TMI_SERVER_HTTP_TO_HTTPS_REDIRECT=false` because the ALB already redirects HTTP to HTTPS. See [[Terraform-Deployment]].
+
 ## Kubernetes Deployment
 
 Use Kubernetes for large-scale, cloud-native deployments that require horizontal scaling and automated orchestration.
@@ -701,7 +566,7 @@ All configuration can be set via `TMI_`-prefixed environment variables. OAuth pr
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `TMI_SERVER_PORT` | No | 8080 | HTTP server port (also reads `PORT` for Heroku compat) |
+| `TMI_SERVER_PORT` | No | 8080 | HTTP server port |
 | `TMI_SERVER_INTERFACE` | No | 0.0.0.0 | Interface to bind |
 | `TMI_SERVER_BASE_URL` | No | (auto) | Public base URL for callbacks |
 | `TMI_SERVER_TLS_ENABLED` | No | false | Enable HTTPS |
@@ -755,7 +620,7 @@ Where `<PROVIDER>` is an uppercase identifier like `GOOGLE`, `GITHUB`, or `MICRO
 
 #### Administrator Configuration (Environment Variables)
 
-For Heroku or single-administrator deployments:
+For single-administrator deployments:
 
 | Variable | Description |
 |----------|-------------|
@@ -917,8 +782,6 @@ echo $WEBSOCKET_ALLOWED_ORIGINS
 wscat -c "ws://localhost:8080/ws/notifications?ticket=YOUR_TICKET"
 ```
 
-**Heroku-specific:** Verify that `SERVER_PORT=$PORT` is set in the Procfile.
-
 ### Database Connection Issues
 
 ```bash
@@ -980,7 +843,7 @@ server:
 2. **Generate strong JWT secrets** -- Use 32+ cryptographically random characters: `openssl rand -base64 32`.
 3. **Use SSL for database connections** -- Include `?sslmode=require` in your `TMI_DATABASE_URL`.
 4. **Restrict database and Redis network access** -- Apply firewall rules to limit exposure.
-5. **Keep OAuth secrets secure** -- Store them in environment variables or an external secrets provider such as AWS Secrets Manager or OCI Vault.
+5. **Keep OAuth secrets secure** -- Store them in environment variables or an external secrets provider such as AWS Secrets Manager.
 6. **Enable rate limiting** -- The server includes user-based rate limiting; also configure rate limiting at the load balancer.
 7. **Configure CORS origins** -- Set `TMI_CORS_ALLOWED_ORIGINS` explicitly. Do not leave it empty in production.
 8. **Apply regular security updates** -- Keep Go, PostgreSQL, Redis, and the operating system up to date.

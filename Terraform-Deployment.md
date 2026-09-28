@@ -1,209 +1,136 @@
 # Terraform Deployment
 
-This guide covers deploying TMI infrastructure using Terraform across four cloud providers: AWS, OCI (Oracle Cloud), GCP (Google Cloud), and Azure.
+This guide covers deploying TMI infrastructure on AWS using Terraform. AWS is the only cloud target with Terraform support. The other supported deployment targets are k3s (`deployments/k8s/dev/k3s`) and local docker-desktop development; see [[Planning-Your-Deployment]].
 
 ## Overview
 
-TMI provides **8 ready-to-use Terraform templates** -- public and private variants for each cloud provider:
+TMI provides two Terraform environments under `terraform/environments/`:
 
-| Provider | Public Template | Private Template |
-|----------|----------------|-----------------|
-| **AWS** | `aws-public` | `aws-private` |
-| **OCI** | `oci-public` | `oci-private` |
-| **GCP** | `gcp-public` | `gcp-private` |
-| **Azure** | `azure-public` | `azure-private` |
+| Environment | Purpose |
+|-------------|---------|
+| `aws-public` | The live, internet-accessible deployment: VPC, EKS, RDS PostgreSQL, Secrets Manager, ACM certificate, ECR repositories, and bootstrap Kubernetes objects |
+| `aws-persistent` | Long-lived account-level resources that must outlive any single `aws-public` deployment: the NAT egress Elastic IP, S3 log bucket, CloudTrail, security alerting, and IAM Access Analyzer |
 
-**Public templates** are low-cost, "kick the tires" deployments with no deletion protection, designed for easy setup and teardown.
-
-**Private templates** are for organizations deploying TMI internally -- no public ingress, outbound NAT only, with deletion protection enabled.
-
-## Choosing a Template
-
-### Public Templates
-
-- Internet-accessible load balancer
-- Minimal cost (free tier where available)
-- No deletion protection -- easy `terraform destroy`
-- `build_mode=dev` with verbose logging
-- First user auto-promoted to admin
-- Best for: evaluation, demos, small teams
-
-### Private Templates
-
-- No public ingress -- internal load balancer only
-- Outbound NAT for reaching OAuth providers and container registries
-- Deletion protection enabled
-- `build_mode=production`
-- Best for: enterprise deployments, organizations with private network requirements
-- **Deployer is responsible for** establishing user connectivity (VPN, bastion, etc.) and IdP integration
+Terraform manages infrastructure and bootstrap objects only (namespace, `tmi-server-config` ConfigMap, secrets, ServiceAccount, AWS Load Balancer Controller). The workloads themselves (server, Redis, workers, ingress) are applied by `scripts/deploy-aws.sh` using the `deployments/k8s/dev/aws` kustomize overlay. For a full deployment, use `make deploy-aws` (see below) rather than running Terraform by hand.
 
 ## Architecture
 
-All templates deploy the same core components:
+```
+Route 53 -> ALB (HTTPS 443, ACM certificate, WebSocket-capable)
+        ↓
+EKS cluster (2 managed t3.medium nodes, private subnets)
+  ├── TMI Server pod (1 replica)
+  └── Redis pod (separate Deployment)
+        ↓
+RDS PostgreSQL (db.t3.micro, private subnet)
+        ↓
+AWS Secrets Manager
+```
 
-```
-Load Balancer (HTTP/HTTPS + WebSocket)
-        ↓
-Kubernetes Cluster (single node)
-  ├── TMI Server Pod (1 replica)
-  └── Redis Pod (separate Deployment)
-        ↓
-Managed PostgreSQL Database
-        ↓
-Secrets Manager / Vault
-```
+| Resource | Details |
+|----------|---------|
+| **Kubernetes** | EKS, managed node group of 2 × t3.medium in private subnets; public API endpoint restricted to a CIDR set by `deploy-aws.sh` |
+| **Database** | RDS PostgreSQL `db.t3.micro`, deletion protection enabled, final snapshot on destroy, storage autoscaling up to 100 GB |
+| **Load Balancer** | ALB (internet-facing) created by the AWS Load Balancer Controller from the ingress in the kustomize overlay |
+| **Certificates** | ACM certificate for `domain_name`, DNS-validated in Route 53 |
+| **Secrets** | AWS Secrets Manager (JWT secret, DB password, Redis password, settings encryption key) |
+| **Logging** | CloudWatch (30-day retention); ALB access logs and VPC flow logs go to the S3 log bucket owned by `aws-persistent` |
+| **Registry** | ECR (one repository per component: server, Redis, extractor, chunk-embed, controller) |
+| **Egress** | NAT gateway using the fixed Elastic IP owned by `aws-persistent` |
 
 **Key constraints:**
 - **Single TMI server instance always** -- TMI is stateful and not designed for HA
 - **Multi-arch container images** -- amd64 + arm64 support via Docker buildx
-- **Provider-native services** -- each template uses the cloud provider's managed database, secrets, logging, and certificate services
-- **TMI logs to stdout** -- each provider's Kubernetes log collection ships logs to their logging service
-
-## Provider-Specific Details
-
-### AWS
-
-| Resource | Public | Private |
-|----------|--------|---------|
-| **Kubernetes** | EKS + 1× t3.medium managed node | EKS + 1× t3.medium, private API endpoint |
-| **Database** | RDS PostgreSQL db.t3.micro | RDS PostgreSQL db.t3.small, private subnet |
-| **Load Balancer** | ALB (internet-facing) | ALB (internal) |
-| **Secrets** | AWS Secrets Manager | Secrets Manager |
-| **Logging** | CloudWatch via Fluent Bit DaemonSet | Same |
-| **Registry** | ECR | ECR |
-| **Est. Cost** | ~$140-150/mo | ~$150-180/mo |
-
-### OCI (Oracle Cloud)
-
-| Resource | Public | Private |
-|----------|--------|---------|
-| **Kubernetes** | OKE + 1× VM.Standard.A1.Flex (arm64) | OKE + 1× VM.Standard.A1.Flex, private API |
-| **Database** | ADB Always Free (23ai) | ADB non-free (private endpoint support) |
-| **Load Balancer** | OCI Flexible LB (10 Mbps free) | Internal OCI LB |
-| **Secrets** | OCI Vault | OCI Vault |
-| **Logging** | OCI Logging (Unified Monitoring Agent) | Same |
-| **Registry** | OCIR | OCIR |
-| **Est. Cost** | ~$0 (Always Free eligible) | ~$50-80/mo |
-
-> **OCI is the only provider with a permanent free tier** -- the public template can run indefinitely at zero cost using Always Free resources (Ampere arm64 nodes).
-
-### GCP (Google Cloud)
-
-| Resource | Public | Private |
-|----------|--------|---------|
-| **Kubernetes** | GKE Autopilot | GKE Autopilot, private cluster |
-| **Database** | Cloud SQL PostgreSQL db-custom-1-3840 | Cloud SQL, private IP only |
-| **Load Balancer** | GKE-managed ingress | Internal GKE ingress |
-| **Secrets** | Secret Manager | Secret Manager |
-| **Logging** | Cloud Logging (built-in) | Same |
-| **Registry** | Artifact Registry | Artifact Registry |
-| **Est. Cost** | ~$80-100/mo | ~$100-130/mo |
-
-### Azure
-
-| Resource | Public | Private |
-|----------|--------|---------|
-| **Kubernetes** | AKS Free + 1× B2s | AKS Standard + 1× B2ms, private cluster |
-| **Database** | PostgreSQL Flexible Server B1ms | Flexible Server B2s, VNet integration |
-| **Load Balancer** | NGINX Ingress Controller | Internal NGINX |
-| **Secrets** | Key Vault | Key Vault |
-| **Logging** | Azure Monitor Container Insights | Same |
-| **Registry** | ACR Basic | ACR Basic (public access -- Basic SKU does not support private endpoints) |
-| **Est. Cost** | ~$75-85/mo | ~$120-150/mo |
+- **TMI logs to stdout** -- collected by CloudWatch
 
 ## Prerequisites
 
 ### Required Tools
 
 - **Terraform 1.5+**
+- **AWS CLI** with a configured profile (`deploy-aws.sh` defaults to the `tmi` profile; override with `--profile`)
 - **kubectl** (for verifying deployment)
 - **Docker** (for building container images)
-- **Cloud provider CLI**: `aws`, `oci`, `gcloud`, or `az` depending on provider
+- An existing **Route 53 hosted zone** for the API hostname
+- **aws-persistent applied first**: `aws-public` reads the NAT egress EIP from it
 
 ### Container Images
 
-TMI container images must be pushed to the provider's container registry before deployment. The templates accept image URLs as variables.
-
-```bash
-# Build and push multi-arch images (amd64 + arm64)
-make build-app-aws
-
-# Or build for local platform only (testing)
-make build-app
-```
+`make build-app-aws` builds and pushes multi-arch images to ECR. For local-only builds use `make build-app`. The container build script accepts `--target local` or `--target aws`.
 
 ## Quick Start
 
-### 1. Choose a Template
+### 1. Deploy
 
 ```bash
-cd terraform/environments/<provider>-<variant>
-# Example: cd terraform/environments/oci-public
+make deploy-aws ARGS="--domain tmi.example.com --zone-id Z0123456789ABCDEFGHIJ"
 ```
 
-### 2. Configure
+`deploy-aws.sh` runs `terraform apply` for `aws-public`, builds and pushes images to ECR, configures kubeconfig, applies the kustomize overlay, upserts the server DNS record, and verifies. Useful options: `--region`, `--name-prefix`, `--profile`, `--skip-build`, `--dry-run` (plan only), `--auto-approve`, `--destroy`. Run `scripts/deploy-aws.sh --help` for the full list. Preview with `make deploy-aws-dry-run ARGS="--domain ... --zone-id ..."`.
+
+### 2. Running Terraform directly
+
+The `tf-*` Make targets wrap `scripts/manage-terraform.py`. `TF_ENV` selects the environment and defaults to `aws-public`:
 
 ```bash
-cp terraform.tfvars.example terraform.tfvars
-# Edit terraform.tfvars with your values
+make tf-init
+make tf-plan
+make tf-apply
+make tf-output
+make tf-destroy          # DESTRUCTIVE
+
+make tf-plan TF_ENV=aws-persistent   # operate on the persistent stack
 ```
 
-Each template requires provider-specific credentials and identifiers. See the `terraform.tfvars.example` file for required and optional variables.
-
-### 3. Deploy
+Or run Terraform by hand:
 
 ```bash
-terraform init
+cd terraform/environments/aws-public
+cp terraform.tfvars.example terraform.tfvars   # edit values
+terraform init -backend-config=backend.hcl
 terraform plan -out=tfplan
 terraform apply tfplan
 ```
 
-### 4. Configure kubectl
+Key `aws-public` variables (see `variables.tf` and `terraform.tfvars.example`):
 
-```bash
-# The exact command is in the terraform output
-terraform output kubernetes_config_command
-```
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `aws_region` | `us-east-1` | AWS region |
+| `name_prefix` | `tmi` | Prefix for resource names |
+| `domain_name` | (required) | API hostname for the ACM certificate |
+| `hosted_zone_id` | (required) | Route 53 zone containing `domain_name` |
+| `extra_env_vars` | `{}` | Extra server environment variables merged into the ConfigMap |
+| `eks_public_access_cidrs` | `null` | CIDRs allowed to reach the EKS public API endpoint (set by `deploy-aws.sh`) |
+| `tags` | `{}` | Additional resource tags |
 
-### 5. Verify
+### 3. Verify
 
 ```bash
 kubectl get pods -n tmi
-curl $(terraform output -raw tmi_api_endpoint)/
+curl https://<domain_name>/
 ```
 
 ## Configuration
 
 ### Environment Variables
 
-Templates set default environment variables via a Kubernetes ConfigMap. Public templates include verbose logging; private templates use production defaults.
-
-**Common defaults (all templates, both public and private):**
+Terraform sets the server's defaults through the `tmi-server-config` ConfigMap. Notable values for `aws-public`:
 
 | Variable | Value |
 |----------|-------|
-| `TMI_AUTH_AUTO_PROMOTE_FIRST_USER` | `true` |
-| `TMI_LOGGING_ALSO_LOG_TO_CONSOLE` | `true` |
-| `TMI_LOGGING_REDACT_AUTH_TOKENS` | `true` |
-| `TMI_LOGGING_SUPPRESS_UNAUTHENTICATED_LOGS` | `true` |
+| `TMI_BUILD_MODE` | `production` |
+| `TMI_AUTH_AUTO_PROMOTE_FIRST_USER` | `false` |
+| `TMI_AUTH_EVERYONE_IS_A_REVIEWER` | `true` |
+| `TMI_LOG_ALSO_LOG_TO_CONSOLE` | `true` |
+| `TMI_LOG_REDACT_AUTH_TOKENS` | `true` |
+| `TMI_LOG_SUPPRESS_UNAUTH_LOGS` | `true` |
 | `TMI_SERVER_INTERFACE` | `0.0.0.0` |
 | `TMI_SERVER_PORT` | `8080` |
+| `TMI_SERVER_TLS_ENABLED` | `true` (the ALB re-encrypts to the pod) |
+| `TMI_CORS_ALLOWED_ORIGINS` | Pinned browser origin (set in `terraform/modules/kubernetes/aws/k8s_resources.tf`) |
 
-**Public template additions** (added when `build_mode=dev`):
-
-| Variable | Value |
-|----------|-------|
-| `TMI_AUTH_BUILD_MODE` | `dev` |
-| `TMI_AUTH_EVERYONE_IS_A_REVIEWER` | `true` |
-| `TMI_LOGGING_LOG_API_REQUESTS` | `true` |
-| `TMI_LOGGING_LOG_API_RESPONSES` | `true` |
-| `TMI_LOGGING_LOG_WEBSOCKET_MESSAGES` | `true` |
-
-**Private template additions:**
-
-| Variable | Value |
-|----------|-------|
-| `TMI_AUTH_BUILD_MODE` | `production` |
+The ConfigMap is defined in `terraform/modules/kubernetes/aws/k8s_resources.tf`; that file is the source of truth for the complete list.
 
 ### Custom Environment Variables
 
@@ -213,127 +140,68 @@ Add custom environment variables (IdP configuration, timeouts, etc.) via the `ex
 extra_env_vars = {
   "OAUTH_PROVIDERS_GOOGLE_CLIENT_ID"     = "your-client-id"
   "OAUTH_PROVIDERS_GOOGLE_CLIENT_SECRET" = "your-client-secret"
-  "TMI_WEBSOCKET_INACTIVITY_TIMEOUT"     = "600"
+  "TMI_WEBSOCKET_INACTIVITY_TIMEOUT_SECONDS" = "600"
 }
 ```
 
 ### Secrets
 
-JWT secret, database password, and Redis password are automatically generated via Terraform's `random_password` resource and stored in the provider's secrets manager. They are stable across subsequent `terraform apply` runs.
+JWT secret, database password, Redis password, and the settings encryption key are generated via Terraform's `random_password` resource and stored in AWS Secrets Manager. They are stable across subsequent `terraform apply` runs.
 
 ## WebSocket Support
 
-TMI uses WebSockets for real-time collaborative diagram editing. All templates configure load balancer idle timeouts to support long-lived WebSocket connections:
-
-| Provider | Mechanism | Idle Timeout |
-|----------|-----------|-------------|
-| AWS | ALB `idle_timeout.timeout_seconds` | 3600s |
-| OCI | LB `connection-idle-timeout` annotation (when TLS is configured) | 300s |
-| GCP | `BackendConfig` `timeoutSec` | 3600s |
-| Azure | NGINX `proxy-read-timeout` / `proxy-send-timeout` | 3600s |
-
-### WebSocket Origin Checking
-
-- **Public templates** (`build_mode=dev`): All WebSocket origins accepted
-- **Private templates** (`build_mode=production`): Origins must match the request host, TLS subject name, or values in the `WEBSOCKET_ALLOWED_ORIGINS` environment variable
-
-If your client hostname differs from the TMI API hostname in a private deployment, set:
-
-```hcl
-extra_env_vars = {
-  "WEBSOCKET_ALLOWED_ORIGINS" = "https://tmi.internal.example.com"
-}
-```
+TMI uses WebSockets for real-time collaborative diagram editing. The ALB idle timeout is set to 3600 seconds (`idle_timeout.timeout_seconds=3600` in `deployments/k8s/dev/aws/ingress.yml`) to support long-lived connections. TMI's default WebSocket inactivity timeout is shorter, so the LB timeout is not the limiting factor.
 
 ## Post-Deployment Steps
 
-### Required for All Templates
-
 1. **Verify deployment**: `kubectl get pods -n tmi` -- confirm TMI and Redis pods are running
-2. **Test connectivity**: `curl <tmi_api_endpoint>/` -- should return TMI version info
-
-### Required for Public Templates
-
+2. **Test connectivity**: `curl https://<domain_name>/` -- should return TMI version info
 3. **Register OAuth provider**: Configure at least one OAuth identity provider:
-   - Set the callback URL at the IdP to `<tmi_external_url>/oauth2/callback`
+   - Set the callback URL at the IdP to `https://<domain_name>/oauth2/callback`
    - Add the IdP's client ID/secret via `extra_env_vars` and re-apply
-4. **DNS (optional)**: Point a custom domain at the load balancer IP/DNS
-5. **TLS (optional)**: Configure a certificate via the provider's certificate service
-
-### Required for Private Templates
-
-3. **Establish user connectivity**: Set up VPN, bastion, or other access method so users can reach the internal load balancer
-4. **Register OAuth provider**: Same as public, but callback URL uses the internal URL
-5. **DNS**: Configure internal DNS to resolve the TMI hostname to the internal LB IP
-6. **TLS**: Deploy a certificate and configure the LB for HTTPS
-7. **WebSocket origins**: Set `WEBSOCKET_ALLOWED_ORIGINS` if client hostname differs from API hostname
 
 ## CORS
 
-TMI's CORS middleware sets `Access-Control-Allow-Origin: *` -- all origins are accepted. No CORS configuration is needed at the infrastructure level. The tmi-ux client can be served from any domain and call the TMI API without issues.
-
-For stricter CORS in production, a TMI server code change would be needed (not part of the Terraform templates).
+The AWS deployment pins the allowed browser origin with `TMI_CORS_ALLOWED_ORIGINS` (default set in `terraform/modules/kubernetes/aws/k8s_resources.tf`). If the client is served from a different origin, update that value.
 
 ## Directory Structure
 
 ```
 terraform/
 ├── environments/
-│   ├── aws-public/          # AWS internet-accessible, minimal cost
-│   ├── aws-private/         # AWS internal, no public ingress
-│   ├── oci-public/          # OCI Always Free tier
-│   ├── oci-private/         # OCI internal deployment
-│   ├── gcp-public/          # GCP Autopilot, minimal cost
-│   ├── gcp-private/         # GCP private cluster
-│   ├── azure-public/        # Azure Free AKS, minimal cost
-│   └── azure-private/       # Azure private cluster
+│   ├── aws-public/          # Live EKS/RDS deployment
+│   └── aws-persistent/      # NAT EIP, log bucket, CloudTrail, alerts, Access Analyzer
 └── modules/
-    ├── certificates/        # TLS certificates (aws, azure, gcp, oci)
-    ├── compute/             # Container compute (oci only)
-    ├── database/            # Managed PostgreSQL (aws, azure, gcp, oci)
-    ├── dns/                 # DNS records (aws only -- Route 53)
-    ├── kubernetes/          # K8s cluster + workloads (aws, azure, gcp, oci)
-    ├── logging/             # Log collection (aws, azure, gcp, oci)
-    ├── network/             # VPC/VNet/VCN (aws, azure, gcp, oci)
-    └── secrets/             # Secrets management (aws, azure, gcp, oci)
+    ├── certificates/aws/    # ACM certificates
+    ├── database/aws/        # RDS PostgreSQL
+    ├── dns/aws/             # Route 53 records
+    ├── kubernetes/aws/      # EKS cluster + bootstrap objects
+    ├── logging/aws/         # CloudWatch log collection
+    ├── network/aws/         # VPC, subnets, NAT, security groups
+    └── secrets/aws/         # Secrets Manager
 ```
-
-## Kubernetes Service Choices
-
-| Provider | K8s Service | Node Type | Notes |
-|----------|------------|-----------|-------|
-| AWS | EKS + managed node group | t3.medium | Fargate costs more and doesn't support true CPU bursting |
-| OCI | OKE + managed node pool | VM.Standard.A1.Flex (arm64) | Virtual nodes blocked (no init containers) |
-| GCP | GKE Autopilot | Auto-provisioned | Pay-per-pod, no node management |
-| Azure | AKS | B2s (public) / B2ms (private) | Virtual nodes blocked (no init containers) |
 
 ## Terraform State
 
-Templates use **local state by default**. Each template includes a commented-out remote backend block with provider-appropriate configuration:
+Both environments use an **S3 backend** with a lockfile. The bucket and region are supplied at init time:
 
-- **AWS**: S3 backend
-- **OCI**: HTTP backend with OCI Object Storage (via Pre-Authenticated Request)
-- **GCP**: GCS backend
-- **Azure**: Azure Blob Storage backend
+```bash
+terraform init -backend-config=backend.hcl
+```
 
-Uncomment and configure the backend block in `main.tf` for remote state management.
+`aws-persistent` reuses `../aws-public/backend.hcl` with its own state key (`tmi/aws-persistent/terraform.tfstate`).
 
 ## Tearing Down
 
-### Public Templates
-
 ```bash
-terraform destroy
+make deploy-aws ARGS="--destroy --domain tmi.example.com --zone-id Z0123456789ABCDEFGHIJ"
+# or
+make tf-destroy
 ```
 
-No deletion protection is set -- all resources are removed cleanly.
+The RDS database has deletion protection enabled and takes a final snapshot, so `terraform destroy` requires disabling deletion protection first.
 
-### Private Templates
-
-Private templates have deletion protection enabled on databases. To tear down:
-
-1. Disable deletion protection (varies by provider)
-2. Run `terraform destroy`
+`aws-persistent` is never destroyed by a deploy or undeploy. In particular, the NAT egress Elastic IP is protected: it has `prevent_destroy` and an IAM deny on `ec2:ReleaseAddress`, because an external system depends on that address. Do not destroy the `aws-persistent` stack casually.
 
 ## Troubleshooting
 
@@ -344,28 +212,27 @@ kubectl describe pod -n tmi <pod-name>
 kubectl logs -n tmi <pod-name>
 ```
 
+A pod stuck `Pending` with "Too many pods" means the node has hit the VPC CNI pod-per-node ceiling (17 pods on t3.medium); the deployment uses two nodes to leave room for rolling updates.
+
 ### WebSocket Connections Dropping
 
-Check load balancer idle timeout configuration. TMI's default WebSocket inactivity timeout is 300 seconds -- the LB idle timeout must be >= this value.
+Check the ALB idle timeout. It must be >= the TMI WebSocket inactivity timeout (`TMI_WEBSOCKET_INACTIVITY_TIMEOUT_SECONDS`).
 
 ### OAuth Callback Failures
 
-Ensure `TMI_OAUTH_CALLBACK_URL` matches the URL registered with your identity provider. This is automatically set from the load balancer endpoint, but if you're using a custom domain, update it via `extra_env_vars`.
+Ensure `TMI_OAUTH_CALLBACK_URL` matches the URL registered with your identity provider. If you use a custom domain, set it via `extra_env_vars`.
 
-### Private Template -- Cannot Reach K8s API
+### Cannot Reach the K8s API
 
-During provisioning, private templates create temporary public access to the K8s API. If `terraform apply` fails mid-way, this access may remain. Run `terraform apply` again to complete provisioning and revoke access, or run `terraform destroy` to clean up.
+The EKS public API endpoint is restricted to a CIDR set by `deploy-aws.sh` (default: a /32 resolved from the deployer's dynamic-DNS host). If your IP changed, re-run the deploy script with `--api-cidr <your-ip>/32`.
 
 ## Multi-Arch Container Images
 
-OCI Always Free tier uses Ampere ARM64 nodes, while other providers typically use x86_64. TMI supports both via multi-architecture container images:
+TMI supports amd64 and arm64 via multi-architecture container images built with Docker buildx:
 
 ```bash
-# Build and push multi-arch images
-make build-app-aws
-
-# Build for local platform only (testing)
-make build-app
+make build-app-aws   # build and push to ECR
+make build-app       # local platform only (testing)
 ```
 
 The Chainguard base images and Go cross-compilation (`CGO_ENABLED=0`) make this work seamlessly. Oracle-tagged builds (requiring CGO) remain x86_64 only.
@@ -373,9 +240,8 @@ The Chainguard base images and Go cross-compilation (`CGO_ENABLED=0`) make this 
 ## Related Documentation
 
 - [[Planning-Your-Deployment]] -- Pre-deployment planning and decision matrix
-- [[OCI-Container-Deployment]] -- OCI-specific container images and Oracle ADB support
-- [[Certificate-Automation]] -- TLS certificate automation
-- [[Cloud-Logging]] -- Cloud provider logging integration
+- [[Oracle-Container-Images]] -- Oracle ADB server image variant
+- [[Cloud-Logging]] -- Cloud logging extension point and AWS CloudWatch logging
 - [[Database-Setup]] -- Database installation and configuration
 - [[Post-Deployment]] -- Verification, smoke tests, and next steps
 - [[Configuration-Reference]] -- Full configuration variable reference

@@ -47,7 +47,7 @@ TMI is a collaborative threat modeling platform with:
 **Pros**: Simple setup, low cost, easy maintenance
 **Cons**: No high availability, limited scalability, single point of failure
 
-**Estimated Cost**: $5-20/month (small VPS or Heroku Eco dynos)
+**Estimated Cost**: $5-20/month (small VPS)
 
 ### 2. Multi-Server Deployment
 **Best for**: Production environments with moderate load
@@ -62,31 +62,22 @@ TMI is a collaborative threat modeling platform with:
 **Pros**: Better performance, some redundancy, easier scaling
 **Cons**: More complex setup, higher cost, requires load balancer
 
-**Estimated Cost**: $100-300/month (cloud VMs or Heroku Standard dynos)
+**Estimated Cost**: $100-300/month (cloud VMs)
 
-### 3. Cloud Terraform Templates (Recommended)
-**Best for**: Deploying to AWS, OCI, GCP, or Azure with minimal effort
+### 3. AWS Terraform Deployment (Recommended for cloud)
+**Best for**: Deploying to AWS with minimal effort
 
-TMI provides **8 ready-to-use Terraform templates** -- public and private variants for each of 4 cloud providers. Each template deploys a complete TMI stack (Kubernetes cluster, managed PostgreSQL, Redis, load balancer, secrets, logging) with a single `terraform apply`.
+TMI provides a Terraform environment (`aws-public`) and a deploy script (`make deploy-aws`) that stand up a complete TMI stack on AWS: EKS cluster, RDS PostgreSQL, Redis, ALB with an ACM certificate, Secrets Manager, and CloudWatch logging. A companion `aws-persistent` environment holds long-lived account resources (fixed NAT egress IP, log bucket, CloudTrail, security alerts).
 
-**Public templates** are internet-accessible, low-cost deployments for evaluation:
+**Estimated cost**: ~$140-150/month (EKS + t3.medium nodes + RDS db.t3.micro; actual cost varies with node count and region)
 
-| Provider | Est. Monthly Cost | Notes |
-|----------|------------------|-------|
-| **OCI** | **$0** | Always Free tier (arm64 Ampere nodes) |
-| **Azure** | ~$75-85 | AKS Free tier + B2s node |
-| **GCP** | ~$80-100 | GKE Autopilot + Cloud SQL |
-| **AWS** | ~$140-150 | EKS + t3.medium node |
-
-**Private templates** are for internal deployments with no public ingress -- the deployer establishes connectivity (VPN, bastion, etc.).
-
-**Pros**: One-command deployment, provider-native services, automatic secret generation, WebSocket support configured
-**Cons**: Requires cloud provider account and Terraform knowledge
+**Pros**: One-command deployment, AWS-native services, automatic secret generation, WebSocket support configured
+**Cons**: Requires an AWS account and Terraform/Kubernetes knowledge
 
 See [[Terraform-Deployment]] for full details.
 
 ### 4. Container Orchestration (Custom)
-**Best for**: Organizations with existing Kubernetes infrastructure
+**Best for**: Organizations with existing Kubernetes infrastructure (TMI also ships a k3s deployment under `deployments/k8s/dev/k3s`)
 
 **Components**:
 - Existing Kubernetes cluster
@@ -95,7 +86,7 @@ See [[Terraform-Deployment]] for full details.
 - Custom ingress/load balancer configuration
 
 **Pros**: Integrates with existing infrastructure, full control
-**Cons**: More setup effort than Terraform templates, requires Kubernetes expertise
+**Cons**: More setup effort than the AWS Terraform deployment, requires Kubernetes expertise
 
 **Estimated Cost**: Varies (depends on existing infrastructure)
 
@@ -132,7 +123,7 @@ Each OAuth application needs:
 - Docker Engine 20.10+ or Docker Desktop
 - Docker Compose 2.0+ (for local development)
 - Kubernetes 1.24+ (for orchestration)
-- Container registry access (Docker Hub, GCR, ECR, etc.)
+- Container registry access (Docker Hub, ECR, etc.)
 
 ### For Kubernetes Deployments
 - kubectl configured and authenticated
@@ -156,23 +147,6 @@ Use this matrix to choose your deployment approach:
 | **Skillset Required** | Basic Linux | Moderate DevOps | Kubernetes expertise |
 
 ## Platform-Specific Considerations
-
-### Heroku Deployment
-**Best for**: Quick deployment, minimal DevOps overhead
-
-**Pros**:
-- Simple deployment from GitHub
-- Managed PostgreSQL and Redis addons
-- Automated scaling and health checks
-- Built-in SSL/TLS
-- Easy environment management
-
-**Cons**:
-- Higher per-unit cost
-- Less infrastructure control
-- Vendor lock-in
-
-See [[Deploying-TMI-Server|Heroku Deployment Guide]]
 
 ### Traditional Server (VPS/Bare Metal)
 **Best for**: Maximum control, existing infrastructure

@@ -413,10 +413,7 @@ TMI includes a unified secrets provider abstraction (`TMI_SECRETS_PROVIDER`) tha
 |----------|------------------------------|--------|
 | Environment variables | `env` | Supported (default) |
 | AWS Secrets Manager | `aws` | Supported |
-| OCI Vault | `oci` | Supported |
-| HashiCorp Vault | `vault` | Planned |
-| Azure Key Vault | `azure` | Planned |
-| GCP Secret Manager | `gcp` | Planned |
+| HashiCorp Vault | `vault` | Not yet implemented |
 
 **Standard secret keys** used by TMI:
 - `jwt_secret` - JWT signing secret
@@ -443,16 +440,6 @@ TMI_AWS_SECRET_NAME=tmi/production
 aws secretsmanager create-secret \
   --name tmi/production \
   --secret-string '{"jwt_secret":"<secret>","database_password":"<password>"}'
-```
-
-#### OCI Vault Provider
-
-```bash
-# Configure TMI to use OCI Vault
-TMI_SECRETS_PROVIDER=oci
-TMI_OCI_COMPARTMENT_ID=ocid1.compartment.oc1..example
-TMI_OCI_VAULT_ID=ocid1.vault.oc1..example
-TMI_OCI_SECRET_NAME=tmi-production-secrets
 ```
 
 ### Kubernetes Secrets
@@ -500,7 +487,7 @@ Rotate secrets regularly:
 NEW_SECRET=$(openssl rand -base64 32)
 
 # Update in environment/secrets manager
-heroku config:set TMI_JWT_SECRET=$NEW_SECRET --app tmi-production
+# e.g. update the secret in AWS Secrets Manager, the Kubernetes Secret, or your environment file, then restart TMI
 
 # Or for systemd service
 sudo systemctl edit tmi

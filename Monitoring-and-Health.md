@@ -107,7 +107,7 @@ redis-cli -h redis-host -a password info stats | grep keyspace_hits
 | **Alerting** | Proactive issue notification | Prometheus AlertManager |
 | **Dashboards** | Visualization | Grafana |
 
-> **Note**: Promtail reached End-of-Life on March 2, 2026. Use [Grafana Alloy](https://grafana.com/docs/alloy/latest/) for new deployments. See [[TMI-Promtail-Logger]] for the legacy Promtail setup reference.
+> **Note**: Promtail reached End-of-Life on March 2, 2026. Use [Grafana Alloy](https://grafana.com/docs/alloy/latest/) for new deployments.
 
 ## Metrics Collection
 
@@ -263,48 +263,9 @@ For the complete set of configuration options, see [[Configuration-Reference]].
 | **Error Logs** | Exceptions and error conditions |
 | **Performance Logs** | Request timing and resource usage |
 
-### Promtail Log Collection (Legacy)
+### Log Collection with Grafana Alloy
 
-TMI documentation includes a containerized Promtail setup for shipping logs to Grafana Cloud or Loki.
-
-> **Important**: Promtail reached End-of-Life on March 2, 2026. [Grafana Alloy](https://grafana.com/docs/alloy/latest/) is the recommended replacement for new deployments. The Promtail container setup documentation is retained for reference at `docs/migrated/developer/setup/promtail-container.md`. See also [[TMI-Promtail-Logger]].
-
-#### Starting Promtail
-
-The Promtail Make targets (`build-promtail`, `start-promtail`) are no longer included in the project Makefile. To run Promtail manually with Docker:
-
-```bash
-# Build and run the Promtail container manually
-# (see docs/migrated/developer/setup/promtail-container.md)
-# Or run with explicit credentials:
-LOKI_URL="https://user:pass@logs.grafana.net/api/prom/push" docker run ...
-
-# Check Promtail status
-docker logs promtail
-```
-
-#### Promtail Configuration
-
-Promtail monitors these log locations:
-
-- **Development**: `./logs/tmi.log`, `./logs/server.log`
-- **Production**: `/var/log/tmi/tmi.log`
-
-Configuration details are documented in `docs/migrated/developer/setup/promtail-container.md`.
-
-#### Verifying Log Collection
-
-```bash
-# Confirm Promtail is collecting logs
-docker logs promtail 2>&1 | grep "Adding target"
-
-# Expected output:
-# level=info msg="Adding target" key="/logs/tmi.log:..."
-# level=info msg="Adding target" key="/var/log/tmi/tmi.log:..."
-
-# Check for errors
-docker logs promtail 2>&1 | grep -i error
-```
+Ship TMI's log files (`./logs/tmi.log` in development, `/var/log/tmi/tmi.log` in production) to Loki or Grafana Cloud with [Grafana Alloy](https://grafana.com/docs/alloy/latest/). Promtail is end-of-life (March 2, 2026) and is no longer documented here. On AWS, the logging Terraform module ships pod logs to CloudWatch via Fluent Bit (see [[Cloud-Logging]]).
 
 ### ELK Stack Integration
 
@@ -457,7 +418,7 @@ readinessProbe:
   failureThreshold: 2
 ```
 
-For container deployment details, see [[OCI-Container-Deployment]].
+For deployment details, see [[Deploying-TMI-Server]] and [[Terraform-Deployment]].
 
 ## Alerting Configuration
 
@@ -756,17 +717,10 @@ curl http://prometheus:9090/api/v1/targets
 
 **Symptom**: Logs are not appearing in your log aggregation system.
 
-**For Promtail**:
+**For Grafana Alloy**: check the Alloy service logs and its UI for pipeline errors, and verify that the log files exist and are readable:
 
 ```bash
-# Check the Promtail container status
-docker logs promtail
-
-# Verify that log files exist and are readable
 ls -la /var/log/tmi/
-
-# Check the Promtail configuration
-docker exec promtail cat /tmp/promtail-config.yaml
 ```
 
 **For ELK**:
@@ -841,7 +795,7 @@ Configure appropriate retention periods:
 
 ## Additional Resources
 
-- [Promtail Container Setup](https://github.com/ericfitz/tmi/blob/main/docs/migrated/developer/setup/promtail-container.md) -- Detailed Promtail configuration (note: Promtail is EOL; use Grafana Alloy for new deployments)
+- [Grafana Alloy Documentation](https://grafana.com/docs/alloy/latest/)
 - [Prometheus Documentation](https://prometheus.io/docs/)
 - [Grafana Documentation](https://grafana.com/docs/)
 - [PostgreSQL Monitoring](https://www.postgresql.org/docs/current/monitoring.html)

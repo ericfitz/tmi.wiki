@@ -656,16 +656,6 @@ resources:
     cpu: "4000m"
 ```
 
-**Heroku dyno scaling**:
-
-```bash
-# Scale to larger dyno type
-heroku ps:resize web=standard-2x --app tmi-server
-
-# Or Performance tier
-heroku ps:resize web=performance-m --app tmi-server
-```
-
 #### Database Scaling
 
 **PostgreSQL vertical scaling**:

@@ -264,5 +264,5 @@ kubectl -n tmi-platform logs deploy/tmi-server -f
 - [Configuring Local Development](Configuring-Local-Development) — config file layout, secrets, and authenticating with the tmi OAuth provider
 - [Getting Started with Development](Getting-Started-with-Development) — overall dev onramp (server + web app)
 - [Database Setup](Database-Setup) — Postgres container details and schema migration
-- [OCI Container Deployment](OCI-Container-Deployment) — Oracle ADB and the Oracle image variant in production
+- [Oracle Container Images](Oracle-Container-Images) — building and running the Oracle ADB server image variant
 - [Component Integration](Component-Integration) — the `TMIComponent` platform that runs in the cluster
