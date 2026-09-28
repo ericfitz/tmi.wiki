@@ -27,7 +27,7 @@ This tool can be used as a CLI for interactive analysis or deployed as a webhook
     - Creates structured threat objects with STRIDE, CVSS, and CWE metadata
     - Attaches LLM metadata (model, token counts, cost) to all generated artifacts
 - **Refusal-Aware Analysis** -- Model refusals (`content_filter`) are never treated as a clean result; see [Model Refusals](#model-refusals)
-- **Webhook Server Mode** -- Runs as a FastAPI service processing analysis requests from a job queue (AWS SQS in the current deployment), triggered by TMI webhook events
+- **Webhook Server Mode** -- Runs as a FastAPI service processing analysis requests from a job queue (AWS SQS in the current deployment), triggered by TMI webhook events: `addon.invoked`, `threat_model.updated`, and `repository.*`. `threat_model.created` does not start an analysis, because a new threat model has no repositories yet; an imported threat model is analyzed once, via `repository.created`.
 
 ## Prerequisites
 
