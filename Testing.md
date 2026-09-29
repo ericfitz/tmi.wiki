@@ -1080,13 +1080,13 @@ make cats-fuzz ENDPOINT=/me/logout    # or: /cats:run --path /me/logout
 **Seeding runs over loopback, not the NodePort.** `hooks.seed` targets `http://localhost:8080` behind a `kubectl port-forward`, unlike the campaign itself. `tmi-dbtool` is a freshly built, unsigned Go binary, and macOS local-network restrictions can block such a binary from opening *any* TCP connection to a LAN host — every dial to the cluster node times out while `curl`, `nc` and the Homebrew-installed `cats` reach the same host and port instantly (#595). Loopback is exempt. Seeding is low volume, so the throughput limits that make a port-forward unacceptable for fuzzing do not apply. Both forwards must be up:
 
 ```bash
-kubectl --context k3s-rp -n tmi-platform port-forward svc/tmi-server 8080:8080
-kubectl --context k3s-rp -n tmi-platform port-forward svc/postgres 5432:5432
+kubectl --context <k3s-context> -n tmi-platform port-forward svc/tmi-server 8080:8080
+kubectl --context <k3s-context> -n tmi-platform port-forward svc/postgres 5432:5432
 ```
 
 ### Fuzzing Topology
 
-CATS drives a sustained request rate (`max_requests_per_minute`, default 3000 ≈ 50 req/s) against the dev server. **Fuzz the dev cluster's NodePort directly** (e.g. `http://<cluster-node>:30080` — the base `server.yml` manifest exposes the `tmi-server` Service on NodePort `30080`), **never through `kubectl port-forward`**. A userspace port-forward silently drops connections under CATS's rate — routing a full campaign through one lost ~46% of requests to connection errors in past runs (#463, #578), and those losses get absorbed by the `CONNECTION_ERROR_999` false-positive rule, so an under-fuzzed run can look clean at a glance.
+CATS drives a sustained request rate (`max_requests_per_minute`, default 3000 ≈ 50 req/s) against the dev server. **Fuzz the dev cluster's NodePort directly** (e.g. `http://<cluster-node>:<server-nodeport>` — the base `server.yml` manifest exposes the `tmi-server` Service on a NodePort), **never through `kubectl port-forward`**. A userspace port-forward silently drops connections under CATS's rate — routing a full campaign through one lost ~46% of requests to connection errors in past runs (#463, #578), and those losses get absorbed by the `CONNECTION_ERROR_999` false-positive rule, so an under-fuzzed run can look clean at a glance.
 
 This is now **enforced**, not just documented:
 

@@ -17,11 +17,11 @@ This page is the contributor onramp for the **cluster-based** TMI development en
 | `CLUSTER=` | Use | Kube context | Image delivery | Cluster lifecycle |
 |---|---|---|---|---|
 | `docker-desktop` | Laptop, Docker Desktop's built-in Kubernetes | `docker-desktop` | Built on the host and imported straight into the node's containerd (`docker save \| ctr import`); **no registry** | Docker Desktop owns it; TMI never creates or deletes it |
-| `k3s` | A dedicated, persistent k3s cluster (the maintainer's is `k3s-rp`) | `k3s-rp` | Pushed to an **in-cluster registry** at `rp2:30500` (deployed by `dev-up`) | You manage it; TMI never creates or deletes it |
+| `k3s` | A dedicated, persistent k3s cluster | Your k3s context (`<k3s-context>`) | Pushed to an **in-cluster registry** at `<k3s-node>:<registry-nodeport>` (deployed by `dev-up`) | You manage it; TMI never creates or deletes it |
 
 Example: `make dev-up CLUSTER=k3s DB=postgres`.
 
-TMI does not create, own, or delete either cluster, and it does not use `kind` itself. (Docker Desktop's Kubernetes node is internally a kind container, `desktop-control-plane`; that is Docker's implementation detail, and it is why the k3s-style NodePort `30080` is not reachable from the host on Docker Desktop.)
+TMI does not create, own, or delete either cluster, and it does not use `kind` itself. (Docker Desktop's Kubernetes node is internally a kind container, `desktop-control-plane`; that is Docker's implementation detail, and it is why the server's NodePort is not reachable from the host on Docker Desktop.)
 
 With `DB=postgres` (the default) the database is a **Postgres StatefulSet in the cluster** (`svc/postgres`), and its data lives on a PVC. With `DB=oracle` the server dials an external OCI Autonomous Database instead; that is supported on `CLUSTER=docker-desktop` only.
 
@@ -40,7 +40,7 @@ host: curl / tmi-ux / oauth-stub / postman / wstest
 
 Everything lands in the **`tmi-platform`** namespace.
 
-In-cluster Redis accepts only TLS with a password, and NATS accepts only mTLS clients. The certificates come from an internal CA that cert-manager runs (`deployments/k8s/platform/pki.yml`), and Stakater Reloader rolls pods when a certificate is renewed. `dev-up` installs the vendored cert-manager and Reloader, or reuses an existing Helm-managed install (as on k3s-rp); an existing cert-manager must run in the `cert-manager` namespace, or `dev-up` fails fast. On first start `dev-up` also seeds a random `TMI_REDIS_PASSWORD` into the `tmi-secrets` Secret. A cluster brought up before TLS was added (tmi 1.16.0) needs `make dev-up`, `make dev-reset`, or `make dev-restart` to pick it up.
+In-cluster Redis accepts only TLS with a password, and NATS accepts only mTLS clients. The certificates come from an internal CA that cert-manager runs (`deployments/k8s/platform/pki.yml`), and Stakater Reloader rolls pods when a certificate is renewed. `dev-up` installs the vendored cert-manager and Reloader, or reuses an existing Helm-managed install; an existing cert-manager must run in the `cert-manager` namespace, or `dev-up` fails fast. On first start `dev-up` also seeds a random `TMI_REDIS_PASSWORD` into the `tmi-secrets` Secret. A cluster brought up before TLS was added (tmi 1.16.0) needs `make dev-up`, `make dev-reset`, or `make dev-restart` to pick it up.
 
 ---
 
@@ -85,16 +85,16 @@ make dev-up CLUSTER=docker-desktop
 
 ### Option B — k3s (`CLUSTER=k3s`)
 
-`dev-up` does **not** create or delete a k3s cluster — you manage that, and `dev-cluster-up CLUSTER=k3s` only switches your context to `k3s-rp`. The images are pushed to a registry that `dev-up` itself deploys into the cluster (`deployments/k8s/dev/k3s/registry.yml`), exposed as `rp2:30500` over plain HTTP. You need two one-time steps, described in full in `deployments/k8s/dev/k3s/README-node-setup.md` in the tmi repo:
+`dev-up` does **not** create or delete a k3s cluster — you manage that, and `dev-cluster-up CLUSTER=k3s` only switches your context to your k3s context. The images are pushed to a registry that `dev-up` itself deploys into the cluster (`deployments/k8s/dev/k3s/registry.yml`), exposed on a NodePort over plain HTTP. You need two one-time steps:
 
-1. **Docker on your machine** must trust the registry: add `rp2:30500` to `insecure-registries` (Docker Desktop → Settings → Docker Engine), and make sure `rp2` resolves (for example a line in `/etc/hosts`).
+1. **Docker on your machine** must trust the registry: add `<k3s-node>:<registry-nodeport>` to `insecure-registries` (Docker Desktop → Settings → Docker Engine), and make sure `<k3s-node>` resolves (for example a line in `/etc/hosts`).
 2. **Each k3s node** must mirror the registry over HTTP. In `/etc/rancher/k3s/registries.yaml`:
 
 ```yaml
 mirrors:
-  "rp2:30500":
+  "<k3s-node>:<registry-nodeport>":
     endpoint:
-      - "http://192.168.1.2:30500"    # the IP of the node running the registry
+      - "http://<registry-node-ip>:<registry-nodeport>"    # the node running the registry
 ```
 
 Then restart k3s on each node so containerd picks up the change:
@@ -105,7 +105,7 @@ sudo systemctl restart k3s
 
 `DB=oracle` is **not** supported on `CLUSTER=k3s`; `dev-up` exits with an error.
 
-> **Context guard.** `dev-up`, `dev-restart`, `dev-reset`, `dev-nuke`, and `dev-deploy` check that the active kube context is the one `CLUSTER=` expects (`docker-desktop` or `k3s-rp`) or a recognized local context, and refuse otherwise, to avoid targeting a real cluster. Recognized local contexts: anything starting with `kind-` or `k3d-`, and the exact names `k3s`, `default`, `rancher-desktop`, `docker-desktop`, `minikube`. To override, pass `--yes` to the orchestrator directly, since the Makefile does not forward it: `uv run scripts/devenv.py --cluster k3s --yes up`.
+> **Context guard.** `dev-up`, `dev-restart`, `dev-reset`, `dev-nuke`, and `dev-deploy` check that the active kube context is the one `CLUSTER=` expects (`docker-desktop` or your k3s context) or a recognized local context, and refuse otherwise, to avoid targeting a real cluster. Recognized local contexts: anything starting with `kind-` or `k3d-`, and the exact names `k3s`, `default`, `rancher-desktop`, `docker-desktop`, `minikube`. To override, pass `--yes` to the orchestrator directly, since the Makefile does not forward it: `uv run scripts/devenv.py --cluster k3s --yes up`.
 
 ---
 
@@ -206,7 +206,7 @@ All `dev-*` targets require `CLUSTER=docker-desktop|k3s` (and accept `DB=postgre
 
 | Command | What it does |
 |---|---|
-| `make dev-cluster-up CLUSTER=<c>` | Switch the kube context to the cluster's context (`docker-desktop` or `k3s-rp`); does not create anything |
+| `make dev-cluster-up CLUSTER=<c>` | Switch the kube context to the cluster's context (`docker-desktop` or your k3s context); does not create anything |
 | `make dev-cluster-down CLUSTER=<c>` | No-op: TMI does not own either cluster |
 | `make dev-up CLUSTER=<c> [DB=oracle]` | Build, deliver, and deploy the full environment; port-forward to `:8080` |
 | `make dev-restart CLUSTER=<c> [DB=oracle]` | Rebuild the server image, redeliver config, roll the server pod (~20–60 s); cluster and DB untouched |
@@ -229,7 +229,7 @@ All `dev-*` targets require `CLUSTER=docker-desktop|k3s` (and accept `DB=postgre
 
 `make tilt-up` gives a sub-5-second server-only inner loop on top of an environment you already brought up with `make dev-up`. It takes over **only** `deploy/tmi-server`: on each save it cross-compiles the binary on the host (`CGO_ENABLED=0 GOOS=linux go build -tags=dev`), builds a one-COPY image on the prod static base, pushes it to the registry named in the `Tiltfile` (`localhost:5000`), and rolls the server in seconds — versus `make dev-restart`, which rebuilds all four images.
 
-> **Unverified:** the `Tiltfile` and `deployments/k8s/dev/server.yml` still reference `localhost:5000`, which neither `docker-desktop` (no registry) nor `k3s` (`rp2:30500`) provides now. Treat the Tilt loop as possibly out of date.
+> **Unverified:** the `Tiltfile` and `deployments/k8s/dev/server.yml` still reference `localhost:5000`, which neither `docker-desktop` (no registry) nor `k3s` (its in-cluster registry) provides now. Treat the Tilt loop as possibly out of date.
 
 ```bash
 make dev-up CLUSTER=docker-desktop      # bring the full environment up first
@@ -254,7 +254,7 @@ Notes:
 | `No reachable cluster` | Enable Kubernetes in Docker Desktop, or start your k3s cluster; `make dev-cluster-up CLUSTER=<c>` switches the context |
 | `Context '…' is not the expected '…' … nor a recognized local dev cluster` | The context guard fired — switch with `make dev-cluster-up CLUSTER=<c>`, or run `uv run scripts/devenv.py --cluster <c> --yes up` |
 | Server can't reach the database | Check `kubectl -n tmi-platform get pods` for `postgres-0` and the server logs; on `DB=oracle`, check the wallet and `tmi-oracle-db` Secrets |
-| `ImagePullBackOff` | On k3s, the node can't pull from `rp2:30500` — check `/etc/rancher/k3s/registries.yaml` and restart k3s, and that your Docker trusts `rp2:30500` for pushes. On docker-desktop there is no registry: re-run `make dev-up CLUSTER=docker-desktop` to re-import the images |
+| `ImagePullBackOff` | On k3s, the node can't pull from `<k3s-node>:<registry-nodeport>` — check `/etc/rancher/k3s/registries.yaml` and restart k3s, and that your Docker trusts `<k3s-node>:<registry-nodeport>` for pushes. On docker-desktop there is no registry: re-run `make dev-up CLUSTER=docker-desktop` to re-import the images |
 | `DB=oracle` exits immediately | `TMI_ORACLE_WALLET_ZIP` is unset or not a file, `TMI_DATABASE_URL`/`ORACLE_PASSWORD` are unset, or you used `CLUSTER=k3s` (unsupported for Oracle) |
 | `tilt: command not found` on `make tilt-up` | Install Tilt (https://docs.tilt.dev/install.html) — it's optional |
 | Lost connection to `localhost:8080` | The managed port-forward dropped; `make dev-restart CLUSTER=<c>` re-establishes it, or restart `kubectl port-forward -n tmi-platform svc/tmi-server 8080:8080` |
