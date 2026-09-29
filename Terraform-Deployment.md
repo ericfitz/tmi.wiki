@@ -13,6 +13,8 @@ TMI provides two Terraform environments under `terraform/environments/`:
 
 Terraform manages infrastructure and bootstrap objects only (namespace, `tmi-server-config` ConfigMap, secrets, ServiceAccount, AWS Load Balancer Controller). The workloads themselves (server, Redis, workers, ingress) are applied by `scripts/deploy-aws.sh` using the `deployments/k8s/dev/aws` kustomize overlay. For a full deployment, use `make deploy-aws` (see below) rather than running Terraform by hand.
 
+In-cluster Redis requires TLS and a password, and NATS requires mTLS (`TMI_NATS_URL=tls://nats.tmi-platform.svc:4222` in the ConfigMap). `deploy-aws.sh` applies the vendored cert-manager and Stakater Reloader, then the internal CA (`deployments/k8s/platform/pki.yml`) that issues the Redis and NATS certificates, before the workloads.
+
 ## Architecture
 
 ```
@@ -20,7 +22,8 @@ Route 53 -> ALB (HTTPS 443, ACM certificate, WebSocket-capable)
         ↓
 EKS cluster (2 managed t3.medium nodes, private subnets)
   ├── TMI Server pod (1 replica)
-  └── Redis pod (separate Deployment)
+  ├── Redis pod (separate Deployment; TLS + password)
+  └── NATS JetStream + workers (mTLS)
         ↓
 RDS PostgreSQL (db.t3.micro, private subnet)
         ↓

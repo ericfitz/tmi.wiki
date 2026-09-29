@@ -1461,9 +1461,12 @@ High priority areas for coverage:
 
 Coverage integration tests use the same test infrastructure as integration tests:
 - **PostgreSQL**: localhost:5433 (container: tmi-postgresql-test)
-- **Redis**: localhost:6380 (container: tmi-redis-test)
+- **Redis**: localhost:6380 (container: tmi-redis-test), TLS + password
+- **NATS**: localhost:4223 (container: tmi-nats-itest), mTLS
 
 These ports avoid conflicts with development databases (5432, 6379).
+
+The harness runs Redis and NATS in TLS mode. On first run it generates a throwaway CA, server and client certificates, and a Redis password into the gitignored `.local/test-tls/` directory, and starts the containers with `scripts/manage-redis.py` and `scripts/manage-nats.py` (both take `--tls-dir`). A `tmi-redis-test` container left over from before TLS (plaintext) is rejected; remove it with `uv run scripts/manage-redis.py --test clean`.
 
 #### Troubleshooting
 
@@ -1482,8 +1485,8 @@ docker info
 make clean-everything
 
 # Or manually clean up
-docker stop tmi-postgresql-test tmi-redis-test 2>/dev/null
-docker rm tmi-postgresql-test tmi-redis-test 2>/dev/null
+docker stop tmi-postgresql-test tmi-redis-test tmi-nats-itest 2>/dev/null
+docker rm tmi-postgresql-test tmi-redis-test tmi-nats-itest 2>/dev/null
 ```
 
 **Coverage Tool Missing:**

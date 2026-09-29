@@ -30,13 +30,15 @@ host: curl / tmi-ux / oauth-stub / postman / wstest
    tmi-server (pod)                 config: ConfigMap (your config-development.yml)
         │  database.url from config ─────► external DB (host PG / cloud PG / OCI ADB)
         │                                   (Oracle: wallet Secret mounted in the pod)
-        │  redis (in-cluster svc) ◄─ TMI_REDIS_HOST=redis (baked into server.yml)
-        │  TMI_NATS_URL=nats://nats.tmi-platform.svc:4222
+        │  redis (in-cluster svc) ◄─ TMI_REDIS_HOST=redis (baked into server.yml), TLS + password
+        │  TMI_NATS_URL=tls://nats.tmi-platform.svc:4222 (mTLS)
         ▼
    NATS JetStream ──► KEDA scales ──► tmi-extractor / tmi-chunk-embed (0→N)
 ```
 
 Everything lands in the **`tmi-platform`** namespace.
+
+In-cluster Redis accepts only TLS with a password, and NATS accepts only mTLS clients. The certificates come from an internal CA that cert-manager runs (`deployments/k8s/platform/pki.yml`), and Stakater Reloader rolls pods when a certificate is renewed. `dev-up` installs the vendored cert-manager and Reloader, or reuses an existing Helm-managed install (as on k3s-rp); an existing cert-manager must run in the `cert-manager` namespace, or `dev-up` fails fast. On first start `dev-up` also seeds a random `TMI_REDIS_PASSWORD` into the `tmi-secrets` Secret. A cluster brought up before TLS was added (tmi 1.16.0) needs `make dev-up`, `make dev-reset`, or `make dev-restart` to pick it up.
 
 ---
 
