@@ -21,7 +21,7 @@ This page is the contributor onramp for the **cluster-based** TMI development en
 
 Example: `make dev-up CLUSTER=k3s DB=postgres`.
 
-TMI does not create, own, or delete either cluster, and it does not use `kind` itself. (Docker Desktop's Kubernetes node is internally a kind container, `desktop-control-plane`; that is Docker's implementation detail, and it is why the server's NodePort is not reachable from the host on Docker Desktop.)
+TMI does not create, own, or delete either cluster, and `dev-up` does not use `kind`. (Separately, `make e2e-platform-up` creates its own kind cluster for platform end-to-end tests. Docker Desktop's Kubernetes node is internally a kind container, `desktop-control-plane`; that is Docker's implementation detail.) On Docker Desktop, reach the server through the port-forward `dev-up` starts on `localhost:8080`.
 
 With `DB=postgres` (the default) the database is a **Postgres StatefulSet in the cluster** (`svc/postgres`), and its data lives on a PVC. With `DB=oracle` the server dials an external OCI Autonomous Database instead; that is supported on `CLUSTER=docker-desktop` only.
 
@@ -53,8 +53,8 @@ In-cluster Redis accepts only TLS with a password, and NATS accepts only mTLS cl
 | A Kubernetes cluster | **Yes** | Docker Desktop's built-in Kubernetes (`CLUSTER=docker-desktop`) **or** a dedicated k3s cluster (`CLUSTER=k3s`) |
 | `uv` | **Yes** | The `make dev-*` targets run `scripts/devenv.py` through `uv run` |
 | `config-development.yml` | **Yes** | Your developer-owned config (gitignored); see [Configuring Local Development](Configuring-Local-Development) |
-| `tilt` | Optional | Only for the [fast inner loop](#optional-tilt-fast-inner-loop); never required |
-| `go` | For Tilt only | The Tilt loop cross-compiles the binary on the host |
+| `tilt` | No | The [Tilt loop](#optional-tilt-fast-inner-loop) is currently broken |
+| `go` | **Yes** | `dev-up`, `dev-down`, `dev-reset`, and `dev-nuke` build `bin/tmi-dbtool` to snapshot and restore operational settings |
 
 Create your config first if you haven't:
 
@@ -128,11 +128,11 @@ make dev-up CLUSTER=docker-desktop DB=oracle
 2. **Preflight + context guard** — checks `docker` and `kubectl`, that the cluster is reachable, and that the context is recognized (see the guard above).
 3. **Registry (k3s only)** — applies the in-cluster registry and waits for it.
 4. **Build + deliver** four images: the server (`tmi-server` for Postgres, or `tmi-server-oracle` for Oracle), the `tmi-component-controller`, and the `tmi-extractor` / `tmi-chunk-embed` workers. Docker Desktop imports them into the node; k3s pushes them to the registry.
-5. **Platform base** — creates the `tmi-platform` namespace and the Redis password Secret, then applies cert-manager, Reloader, NATS, KEDA, the CRD, and the in-cluster controller; waits for the controller rollout.
+5. **Platform base** — creates the `tmi-platform` namespace and the Redis password Secret, then applies cert-manager, Reloader, the internal PKI (`pki.yml`), NATS, KEDA, and the CRD.
 6. **Database** — applies the in-cluster Postgres StatefulSet and waits for it (Postgres only).
-7. **Config + secrets** — renders your current `config-development.yml` into the `tmi-server-config` ConfigMap (a `localhost` Postgres host is rewritten to the in-cluster `postgres` Service), creates the embedding Secret, the OAuth-provider Secret (from `.local/oauth-providers.env`, if present), and for Oracle the wallet and DB-connection Secrets.
-8. **Deploy** — applies the dev overlay (Redis, server) and the worker component CRs, then force-rolls the controller and server so the just-built images run.
-9. **Expose** — waits for the `tmi-server` rollout, starts managed `kubectl port-forward`s (server on `:8080`, plus Redis), and prints `http://localhost:8080`.
+7. **Config + secrets** — renders your current `config-development.yml` into the `tmi-server-config` ConfigMap (a `postgres://…@localhost` or `…@127.0.0.1` URL is rewritten to the in-cluster `postgres` Service), creates the embedding Secret, the OAuth-provider Secret (from `.local/oauth-providers.env`, if present), and for Oracle the wallet and DB-connection Secrets.
+8. **Deploy** — applies the dev overlay (controller, Redis, server, the worker component CRs, and on k3s the NetworkPolicies), then force-rolls the controller and server so the just-built images run.
+9. **Expose** — waits for the controller and `tmi-server` rollouts, starts managed `kubectl port-forward`s (server on `:8080`, plus Redis), and prints `http://localhost:8080`.
 10. **Restore settings** — if a `.local/dev-config-<cluster>.yaml` snapshot exists, restores the operational settings into the fresh database.
 
 Verify it's up:
@@ -148,7 +148,7 @@ For authentication, use the built-in **tmi** OAuth provider with the callback st
 
 ## Database configuration
 
-With `DB=postgres`, `dev-up` deploys Postgres into the cluster (StatefulSet + PVC, `svc/postgres:5432`) and the server connects to it. The server still reads `database.url` from `config-development.yml`; keep the host as `localhost` (as for host-side tools) and `dev-up` rewrites a `localhost`/`127.0.0.1` Postgres host to the in-cluster `postgres` Service when it renders the ConfigMap:
+With `DB=postgres`, `dev-up` deploys Postgres into the cluster (StatefulSet + PVC, `svc/postgres:5432`) and the server connects to it. The server still reads `database.url` from `config-development.yml`; keep the host as `localhost` (as for host-side tools) and `dev-up` rewrites it to the in-cluster `postgres` Service when it renders the ConfigMap. The rewrite only matches URLs of the form `postgres://<user>:<password>@localhost…` or `…@127.0.0.1…`; a `postgresql://` URL or one without credentials is left unchanged:
 
 ```yaml
 # config-development.yml
@@ -200,8 +200,6 @@ A content hash on the ConfigMap forces the pod to roll and pick up the change.
 
 ## Day-to-day commands
 
-| Command | What it does |
-|---|---|
 All `dev-*` targets require `CLUSTER=docker-desktop|k3s` (and accept `DB=postgres|oracle`, default `postgres`).
 
 | Command | What it does |
@@ -209,14 +207,14 @@ All `dev-*` targets require `CLUSTER=docker-desktop|k3s` (and accept `DB=postgre
 | `make dev-cluster-up CLUSTER=<c>` | Switch the kube context to the cluster's context (`docker-desktop` or your k3s context); does not create anything |
 | `make dev-cluster-down CLUSTER=<c>` | No-op: TMI does not own either cluster |
 | `make dev-up CLUSTER=<c> [DB=oracle]` | Build, deliver, and deploy the full environment; port-forward to `:8080` |
-| `make dev-restart CLUSTER=<c> [DB=oracle]` | Rebuild the server image, redeliver config, roll the server pod (~20–60 s); cluster and DB untouched |
+| `make dev-restart CLUSTER=<c> [DB=oracle]` | Rebuild all four images, re-apply the platform base and the overlay, and roll the pods; cluster and DB untouched |
 | `make dev-down CLUSTER=<c>` | Tear down the workloads `dev-up` deployed; **keeps DB data** and leaves the cluster intact |
 | `make dev-reset CLUSTER=<c>` | Soft known-state: `dev-down` then `dev-up` with fresh images; **keeps DB data** |
 | `make dev-nuke CLUSTER=<c>` | Hard known-state: deletes the whole `tmi-platform` namespace (**including DB data**), removes the built images, and rebuilds from scratch |
 | `make dev-deploy CLUSTER=<c>` | Re-run the deploy steps without recreating the cluster or DB |
 | `make dev-status CLUSTER=<c>` / `make dev-logs CLUSTER=<c>` | Status dashboard / stream the `tmi-server` logs |
 | `make dev-config-snapshot` / `dev-config-restore` / `dev-config-status` (with `CLUSTER=<c>`) | Save, restore, or check the operational-settings snapshot in `.local/dev-config-<cluster>.yaml` |
-| `make tilt-up` | Optional fast server-only loop (Postgres path; requires `tilt`) |
+| `make tilt-up` | Fast server-only loop — **currently broken**, see below |
 | `make tilt-down` | Stop Tilt and restore the prod-shaped server |
 
 ### What `dev-down` removes
@@ -229,7 +227,7 @@ All `dev-*` targets require `CLUSTER=docker-desktop|k3s` (and accept `DB=postgre
 
 `make tilt-up` gives a sub-5-second server-only inner loop on top of an environment you already brought up with `make dev-up`. It takes over **only** `deploy/tmi-server`: on each save it cross-compiles the binary on the host (`CGO_ENABLED=0 GOOS=linux go build -tags=dev`), builds a one-COPY image on the prod static base, pushes it to the registry named in the `Tiltfile` (`localhost:5000`), and rolls the server in seconds — versus `make dev-restart`, which rebuilds all four images.
 
-> **Unverified:** the `Tiltfile` and `deployments/k8s/dev/server.yml` still reference `localhost:5000`, which neither `docker-desktop` (no registry) nor `k3s` (its in-cluster registry) provides now. Treat the Tilt loop as possibly out of date.
+> **Currently broken.** The `Tiltfile` pushes to `localhost:5000` and applies the raw `deployments/k8s/dev/server.yml` (image `localhost:5000/tmi-server:dev`, pull policy `Always`), bypassing the overlays' image rewrites. Neither `docker-desktop` nor `k3s` provides `localhost:5000`, so the server ends in `ImagePullBackOff`, and `make tilt-down` re-applies that same manifest. Use `make dev-restart` instead until this is fixed.
 
 ```bash
 make dev-up CLUSTER=docker-desktop      # bring the full environment up first
