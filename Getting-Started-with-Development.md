@@ -16,11 +16,12 @@ TMI consists of two main components:
 
 #### For TMI Server (Go)
 - **Go 1.26+** - [Download](https://golang.org/dl/)
-- **Docker** - Builds images, hosts the local registry, and (on kind) the cluster
+- **Docker** - Builds the images (on Docker Desktop it also hosts the cluster node)
 - **kubectl** - The dev environment deploys into a local Kubernetes cluster
-- **A local cluster** - a [kind](https://kind.sigs.k8s.io/) cluster (`make dev-cluster-up`) or a dedicated k3s cluster
+- **A local cluster** - Docker Desktop's built-in Kubernetes (`CLUSTER=docker-desktop`) or a dedicated k3s cluster (`CLUSTER=k3s`)
+- **uv** - The `make dev-*` targets run `scripts/devenv.py` through `uv run`
 - **Make** - Build automation (pre-installed on macOS/Linux)
-- **tilt** *(optional)* - Only for the fast inner loop ([Tilt](https://docs.tilt.dev/install.html))
+- **tilt** *(optional)* - Only for the fast inner loop, which is currently broken; see [Local Development Cluster](Local-Development-Cluster#optional-tilt-fast-inner-loop)
 
 #### For TMI-UX (Angular)
 - **Node.js 22.x** (>=22.0.0 <23.0.0) - [Download](https://nodejs.org/)
@@ -33,7 +34,7 @@ TMI consists of two main components:
 
 ## Quick Start
 
-> **⚠️ Breaking change:** `make dev-up` now deploys into a **local Kubernetes cluster** — it no longer runs the server and workers as host Go processes. See **[Local Development Cluster](Local-Development-Cluster)** for the full cluster onramp (prerequisites, kind/k3s setup, database configuration, `DB=oracle`, and the optional Tilt fast loop). The summary below is the short version.
+> **⚠️ Breaking change:** `make dev-up` now deploys into a **local Kubernetes cluster** — it no longer runs the server and workers as host Go processes. See **[Local Development Cluster](Local-Development-Cluster)** for the full cluster onramp (prerequisites, Docker Desktop/k3s setup, database configuration, and `DB=oracle`). The summary below is the short version.
 
 ### Option 1: Server Only (Go Backend)
 
@@ -45,29 +46,28 @@ cd tmi
 # One-time: create your dev config
 cp config-example.yml config-development.yml   # then edit database.url, OAuth, JWT secret
 
-# Create a local kind cluster + registry (laptop path)
-make dev-cluster-up
-
 # Build images, deploy the platform, and port-forward to :8080
-make dev-up
+# CLUSTER is required: docker-desktop or k3s (DB=postgres|oracle, default postgres)
+make dev-up CLUSTER=docker-desktop
 
 # Server will be running on http://localhost:8080
 ```
 
 The `make dev-up` command:
-1. Builds and pushes the server + controller + worker images to a local registry (`localhost:5000`)
-2. Deploys the server, Redis, NATS, KEDA, the component controller, and the workers into the `tmi-platform` namespace of your current `kubectl` context
-3. Delivers your `config-development.yml` into the cluster as a ConfigMap (the server connects to whatever **external** database your config points at)
-4. Waits for the rollout and starts a managed `kubectl port-forward` to `http://localhost:8080`
+1. Builds the server + controller + worker images and delivers them to the cluster (imported into the Docker Desktop node, or pushed to the in-cluster registry on k3s)
+2. Deploys the server, Redis (TLS + password), NATS (mTLS), KEDA, the component controller, and the workers into the `tmi-platform` namespace, installing cert-manager and Reloader as needed
+3. With `DB=postgres` (the default), deploys an in-cluster Postgres StatefulSet
+4. Delivers your `config-development.yml` into the cluster as a ConfigMap; a `postgres://user:pass@localhost…` `database.url` is rewritten to the in-cluster `postgres` Service
+5. Waits for the rollout and starts a managed `kubectl port-forward` to `http://localhost:8080`
 
-The **database is external and developer-owned** (like production): a local Postgres container, cloud Postgres, or OCI ADB — selected entirely by `database.url` in your config. See [Local Development Cluster → Database configuration](Local-Development-Cluster#database-configuration-your-responsibility) for the `localhost` → `host.docker.internal` gotcha and the Oracle (`DB=oracle`) path.
+`go` is also required: `dev-up`/`dev-down`/`dev-reset`/`dev-nuke` build `bin/tmi-dbtool` to snapshot and restore operational settings. See [Local Development Cluster → Database configuration](Local-Development-Cluster#database-configuration) for cloud Postgres and the Oracle (`DB=oracle`, Docker Desktop only) path.
 
 ### Option 2: Full Stack (Server + Web App)
 
 **Terminal 1 - Start Server:**
 ```bash
 cd tmi
-make dev-up
+make dev-up CLUSTER=docker-desktop
 ```
 
 **Terminal 2 - Start Web Application:**
@@ -106,30 +106,17 @@ The configuration file covers:
 
 ### 2. Database Setup
 
-The database is **external and config-defined** — the server pod connects to whatever `database.url` your `config-development.yml` specifies. You own database connectivity, exactly as in production. The schema is built automatically by GORM `AutoMigrate()` on the server's first successful connect; there is no separate manual migration step in the dev loop.
-
-A local Postgres container is one convenient option:
-
-```bash
-# Start a local Postgres container (manage-database.py)
-make start-database
-```
-
-Then point your config at it. **Important:** from inside a pod, use `host.docker.internal` (kind/Docker Desktop) or the node IP (k3s) — `localhost` resolves to the pod, not your host:
+With `DB=postgres` (the default), `make dev-up` deploys Postgres **inside the cluster** (StatefulSet + PVC) and the server connects to it. Keep `database.url` pointing at `localhost` in `config-development.yml` (as host-side tools expect); when `dev-up` renders the ConfigMap it rewrites a `postgres://user:pass@localhost…` (or `@127.0.0.1`) URL to the in-cluster `postgres` Service. The schema is built automatically by GORM `AutoMigrate()` on the server's first successful connect; there is no separate manual migration step in the dev loop.
 
 ```yaml
 # config-development.yml
 database:
-  url: "postgres://tmi_dev:dev123@host.docker.internal:5432/tmi_dev?sslmode=disable"
+  url: "postgres://tmi_dev:dev123@localhost:5432/tmi_dev?sslmode=disable"
 ```
 
-**Local Postgres container defaults:**
-- Port: `5432`
-- User: `tmi_dev`
-- Password: `dev123`
-- Database: `tmi_dev`
+To reach the in-cluster Postgres from the host: `kubectl port-forward -n tmi-platform svc/postgres 5432:5432`. The standalone `make start-database` container still exists but `dev-up` does not use it. A remote `database.url` is left as written (works, untested), and `DB=oracle` targets an external OCI ADB (Docker Desktop only).
 
-For cloud Postgres or OCI ADB (`DB=oracle` + wallet), see [Local Development Cluster → Database configuration](Local-Development-Cluster#database-configuration-your-responsibility).
+For cloud Postgres or OCI ADB (`DB=oracle` + wallet), see [Local Development Cluster → Database configuration](Local-Development-Cluster#database-configuration).
 
 ### 3. OAuth Provider Configuration
 
@@ -192,16 +179,15 @@ curl "http://localhost:8080/oauth2/authorize?idp=tmi&login_hint=alice"
 ### 4. Available Make Commands
 
 ```bash
-# Cluster lifecycle (kind / laptop path)
-make dev-cluster-up     # Create the local kind cluster + registry
-make dev-cluster-down   # Delete the local kind cluster
-
-# Development environment
-make dev-up          # Build images + deploy the platform into the cluster (DB=oracle for Oracle)
-make dev-restart        # Rebuild + push the server, redeliver config, roll the server pod
-make dev-down           # Tear down everything dev-up deployed (cluster left intact)
-make tilt-up            # Optional fast server-only loop (requires tilt; Postgres path)
-make tilt-down          # Stop Tilt and restore the prod-shaped server
+# Development environment (CLUSTER=docker-desktop|k3s is REQUIRED on every dev-* target; DB=postgres|oracle, default postgres)
+make dev-cluster-up CLUSTER=<c>   # Only switches the kube context; creates nothing
+make dev-cluster-down CLUSTER=<c> # No-op (TMI does not own the cluster)
+make dev-up CLUSTER=<c>           # Build images + deploy the platform into the cluster
+make dev-restart CLUSTER=<c>      # Rebuild all four images, re-apply the platform, roll the pods
+make dev-down CLUSTER=<c>         # Tear down what dev-up deployed; keeps DB data and the cluster
+make dev-reset CLUSTER=<c>        # dev-down + dev-up with fresh images; keeps DB data
+make dev-nuke CLUSTER=<c>         # Delete the tmi-platform namespace (including DB data) and rebuild
+make tilt-up                      # Fast server-only loop: currently broken, use dev-restart
 
 # Building
 make build-server       # Build server binary
@@ -370,7 +356,7 @@ pnpm run dev
 ```bash
 # Terminal 1: Start services
 cd tmi
-make dev-up
+make dev-up CLUSTER=docker-desktop
 
 # Terminal 2: Run tests on code changes
 make test-unit
@@ -379,14 +365,14 @@ make test-unit
 kubectl -n tmi-platform logs deploy/tmi-server -f
 ```
 
-> For a fast edit-rebuild-reload loop on the server, use `make tilt-up` (optional; see [Local Development Cluster](Local-Development-Cluster#optional-tilt-fast-inner-loop)).
+> To pick up server code changes, run `make dev-restart CLUSTER=<c>` (rebuilds all four images and rolls the pods). The optional `make tilt-up` fast loop is currently broken; see [Local Development Cluster](Local-Development-Cluster#optional-tilt-fast-inner-loop).
 
 ### 2. Web Application Development
 
 ```bash
 # Terminal 1: Start server
 cd tmi
-make dev-up
+make dev-up CLUSTER=docker-desktop
 
 # Terminal 2: Start web app
 cd tmi-ux
@@ -400,7 +386,7 @@ pnpm run dev
 ```bash
 # Terminal 1: Start server
 cd tmi
-make dev-up
+make dev-up CLUSTER=docker-desktop
 
 # Terminal 2: Start web app
 cd tmi-ux
@@ -582,18 +568,18 @@ kubectl -n tmi-platform rollout status deploy/tmi-server
 # Read the server logs from the pod
 kubectl -n tmi-platform logs deploy/tmi-server -f
 
-# Common cause: database.url uses localhost (unreachable from a pod).
-# Use host.docker.internal (kind) or the node IP (k3s) instead.
+# With DB=postgres, a postgres://user:pass@localhost... database.url is rewritten
+# to the in-cluster Postgres; other URLs must be reachable from inside a pod.
 
-# Re-deliver config + roll the pod after editing config-development.yml
-make dev-restart
+# Re-deliver config + roll the pods after editing config-development.yml
+make dev-restart CLUSTER=docker-desktop
 ```
 
 See [Local Development Cluster → Troubleshooting](Local-Development-Cluster#troubleshooting) for `ImagePullBackOff`, context-guard, and port-forward issues.
 
 ### Database Issues
 
-The schema is built by GORM `AutoMigrate()` on the server's first successful connect — there is no manual migration step. If the server can't reach the database, it retries and logs a clear error; the most common cause in the cluster is `localhost` in `database.url` (use `host.docker.internal` or the node IP).
+The schema is built by GORM `AutoMigrate()` on the server's first successful connect — there is no manual migration step. If the server can't reach the database, it retries and logs a clear error; a common cause in the cluster is a `database.url` host that is unreachable from a pod (`localhost` is only rewritten for `postgres://user:pass@localhost…` URLs with `DB=postgres`).
 
 ```bash
 # Reset a local Postgres container (DESTRUCTIVE - deletes all data)

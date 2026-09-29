@@ -15,15 +15,14 @@ cp config-example.yml config-development.yml
 # 2. Open config-development.yml and replace the vault:// placeholders
 #    with real dev values (see "The dev config file" below)
 
-# 3. Create a local cluster and deploy the dev environment
-make dev-cluster-up    # local kind cluster + registry (laptop path)
-make dev-up
+# 3. Deploy the dev environment (CLUSTER is required on every dev-* target)
+make dev-up CLUSTER=docker-desktop    # or CLUSTER=k3s; DB=postgres|oracle (default postgres)
 
 # 4. Verify the server is up
 curl http://localhost:8080/
 ```
 
-`make dev-up` deploys the TMI server and the component platform (Redis, NATS, the controller, and the workers) into a **local Kubernetes cluster**, delivering `config-development.yml` as a ConfigMap, then port-forwards the server to port 8080. The **database is external** — the server connects to whatever `database.url` your config specifies. See **[Local Development Cluster](Local-Development-Cluster)** for prerequisites, kind/k3s setup, database options (including `DB=oracle`), and the optional Tilt fast loop.
+`make dev-up` deploys the TMI server and the component platform (Redis, NATS, the controller, and the workers) into a **local Kubernetes cluster**, delivering `config-development.yml` as a ConfigMap, then port-forwards the server to port 8080. With `DB=postgres` (the default) it also deploys an in-cluster Postgres, and a `postgres://user:pass@localhost…` `database.url` is rewritten to that in-cluster service; remote URLs are left as written. See **[Local Development Cluster](Local-Development-Cluster)** for prerequisites, Docker Desktop/k3s setup, database options (including `DB=oracle`, Docker Desktop only), and day-to-day commands.
 
 > **Note:** There is no `/health` endpoint. Use the root endpoint (`/`) to confirm the server is running.
 
@@ -198,5 +197,5 @@ This file is in the project root directory. It is the first place to look when d
 - [[Managing-Operational-Settings]] — How to inspect and update operational settings via the admin API
 - [[Bootstrapping-Production]] — Equivalent guide for production deployments
 - [[Getting-Started-with-Development]] — Cloning the repo, installing prerequisites, and the overall dev workflow
-- [[Local-Development-Cluster]] — The cluster-based `dev-up` onramp: prerequisites, kind/k3s, database targets (incl. `DB=oracle`), and the Tilt fast loop
+- [[Local-Development-Cluster]] — The cluster-based `dev-up` onramp: prerequisites, Docker Desktop/k3s, and database targets (incl. `DB=oracle`)
 - [[Database-Setup]] — Detailed PostgreSQL container setup and schema migration

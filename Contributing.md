@@ -31,15 +31,14 @@ Thank you for your interest in contributing to TMI (Threat Modeling Improved)! T
    # Add upstream remote
    git remote add upstream https://github.com/ericfitz/tmi.git
 
-   # One-time: create your dev config, then a local cluster
+   # One-time: create your dev config
    cp config-example.yml config-development.yml   # edit database.url, OAuth, JWT secret
-   make dev-cluster-up                            # local kind cluster + registry
 
-   # Deploy the dev environment into the cluster
-   make dev-up
+   # Deploy the dev environment into the cluster (CLUSTER=docker-desktop|k3s is required)
+   make dev-up CLUSTER=docker-desktop
    ```
 
-   `make dev-up` deploys into a **local Kubernetes cluster** (kind or k3s), not host processes. See [[Local-Development-Cluster]] for prerequisites, database options (incl. `DB=oracle`), and the optional Tilt fast loop.
+   `make dev-up` deploys into a **local Kubernetes cluster** (Docker Desktop or k3s, selected with the required `CLUSTER=`), not host processes. See [[Local-Development-Cluster]] for prerequisites, database options (incl. `DB=oracle`), and day-to-day commands.
 
    For the web app:
    ```bash
@@ -906,10 +905,10 @@ Need help contributing?
 
 ```bash
 # Server Development (Go 1.26.x)
-make dev-cluster-up     # Create the local kind cluster + registry (one-time)
-make dev-up          # Deploy the dev environment into the cluster (DB=oracle for Oracle)
-make dev-restart        # Rebuild + push the server, redeliver config, roll the pod
-make dev-down           # Tear down everything dev-up deployed
+# CLUSTER=docker-desktop|k3s is required on every dev-* target
+make dev-up CLUSTER=docker-desktop      # Deploy the dev environment into the cluster (DB=oracle for Oracle)
+make dev-restart CLUSTER=docker-desktop # Rebuild all four images, re-apply the platform, roll the pods
+make dev-down CLUSTER=docker-desktop    # Tear down what dev-up deployed (keeps DB data)
 make test-unit          # Run unit tests
 make test-integration   # Run integration tests (PostgreSQL)
 make test-api           # Run Postman/Newman API tests
