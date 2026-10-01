@@ -108,7 +108,7 @@ make test-integration
 make build-server
 ```
 
-#### For Web App Changes (Angular 21 / Vitest / Playwright)
+#### For Web App Changes (Angular 22 / Vitest / Playwright)
 
 ```bash
 cd tmi-ux
@@ -916,7 +916,7 @@ make lint               # Run the custom checks, ruff F on scripts/, and golangc
 make build-server       # Build binary
 make status             # Check status of all services
 
-# Web App Development (Angular 21.x / Vitest 4.x / Playwright)
+# Web App Development (Angular 22.x / Vitest 5.x / Playwright)
 cd tmi-ux
 pnpm run dev            # Start dev server (ng serve --open)
 pnpm run test           # Run unit tests (Vitest)
