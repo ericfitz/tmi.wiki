@@ -54,12 +54,10 @@ profiles:
   prod:
     server: https://api.tmi.dev
     idp: google
-    callback_port: 8765
   local:
     server: http://localhost:8080
     idp: tmi
     login_hint: alice
-    callback_port: 8765
 ```
 
 | Setting | Meaning |
@@ -76,15 +74,9 @@ profiles:
 
 Login uses an OAuth authorization-code flow with PKCE and a loopback redirect (`http://127.0.0.1:<port>/...`) on your machine. The TMI server must allow that callback URL, or login fails immediately with an error naming the missing entry.
 
-**Current requirement:** set `callback_port: 8765` on the profile (as in the example above) and make sure the server's allowlist contains:
+`api.tmi.dev` allows loopback callbacks on any port (`http://127.0.0.1:*`, the RFC 8252 loopback pattern), so no `callback_port` is needed there. Operators of other TMI servers add the entry through the `auth.oauth.client_callback_allowlist` setting (environment variable `TMI_OAUTH_CLIENT_CALLBACK_ALLOWLIST`, a JSON list). This setting is database-backed and editable at runtime by administrators; see [[Configuration-Reference]] and [[Configuration-Management]].
 
-```
-http://127.0.0.1:8765/*
-```
-
-`api.tmi.dev` is configured this way. Operators of other TMI servers add the entry through the `auth.oauth.client_callback_allowlist` setting (environment variable `TMI_OAUTH_CLIENT_CALLBACK_ALLOWLIST`, a JSON list). This setting is database-backed and editable at runtime by administrators; see [[Configuration-Reference]] and [[Configuration-Management]].
-
-> **Note (pending change):** TMI [PR #982](https://github.com/ericfitz/tmi/pull/982) will allow loopback callbacks on any port (`http://127.0.0.1:*`) on the AWS deployment, after which `callback_port` will no longer be needed there. It is not yet deployed; until it is, keep `callback_port: 8765`. Do not add a bare wildcard-port entry to the allowlist of a server whose matcher is a plain string-prefix check, because `http://127.0.0.1:*` would also match hosts such as `http://127.0.0.1:1@evil.example/`; see the [tmi-mcp README](https://github.com/ericfitz/tmi-mcp#server-prerequisite).
+On a server with the `http://127.0.0.1:*` entry, the random port works. To allow a single fixed port instead, set `callback_port` on the profile (for example `8765`) and add `http://127.0.0.1:8765/*` to the allowlist. Current TMI servers treat `http://127.0.0.1:*` as a loopback any-port pattern and always reject callback URLs with userinfo. Do not add that entry to an older server whose matcher is a plain string-prefix check, because `http://127.0.0.1:*` would also match hosts such as `http://127.0.0.1:1@evil.example/`; see the [tmi-mcp README](https://github.com/ericfitz/tmi-mcp#server-prerequisite).
 
 ## Tools
 
