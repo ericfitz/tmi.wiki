@@ -66,10 +66,12 @@ AWS Secrets Manager
 ### 1. Deploy
 
 ```bash
-make deploy-aws ARGS="--domain tmi.example.com --zone-id Z0123456789ABCDEFGHIJ"
+make deploy-aws ARGS="--domain tmi.example.com --zone-id Z0123456789ABCDEFGHIJ --api-cidr 203.0.113.5/32"
 ```
 
-`deploy-aws.sh` runs `terraform apply` for `aws-public`, builds and pushes images to ECR, configures kubeconfig, applies the kustomize overlay, upserts the server DNS record, and verifies. Useful options: `--region`, `--name-prefix`, `--profile`, `--skip-build`, `--dry-run` (plan only), `--auto-approve`, `--destroy`. Run `scripts/deploy-aws.sh --help` for the full list. Preview with `make deploy-aws-dry-run ARGS="--domain ... --zone-id ..."`.
+The EKS public API endpoint allowlist comes from `--api-cidr <ip>/32`, or, when that is not given, from the untracked `.local/aws-deploy.json` (`{"api_cidr_host": "<hostname that resolves to your public IP>"}`), which the script resolves to a /32. The deploy fails if neither is present.
+
+`deploy-aws.sh` runs `terraform apply` for `aws-public`, builds and pushes images to ECR, configures kubeconfig, applies the kustomize overlay, upserts the server DNS record, and verifies. Useful options: `--api-cidr`, `--region`, `--name-prefix`, `--profile`, `--skip-build`, `--dry-run` (plan only), `--auto-approve`, `--destroy`. Run `scripts/deploy-aws.sh --help` for the full list. Preview with `make deploy-aws-dry-run ARGS="--domain ... --zone-id ..."`.
 
 ### 2. Running Terraform directly
 
@@ -227,7 +229,7 @@ Ensure `TMI_OAUTH_CALLBACK_URL` matches the URL registered with your identity pr
 
 ### Cannot Reach the K8s API
 
-The EKS public API endpoint is restricted to a CIDR set by `deploy-aws.sh` (default: a /32 resolved from the deployer's dynamic-DNS host). If your IP changed, re-run the deploy script with `--api-cidr <your-ip>/32`.
+The EKS public API endpoint is restricted to a CIDR set by `deploy-aws.sh` (`--api-cidr`, or `api_cidr_host` from `.local/aws-deploy.json` resolved to a /32). If your IP changed, re-run the deploy script with `--api-cidr <your-ip>/32`, or let it re-resolve `api_cidr_host`.
 
 ## Multi-Arch Container Images
 

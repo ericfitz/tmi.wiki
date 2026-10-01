@@ -912,7 +912,7 @@ make dev-down CLUSTER=docker-desktop    # Tear down what dev-up deployed (keeps 
 make test-unit          # Run unit tests
 make test-integration   # Run integration tests (PostgreSQL)
 make test-api           # Run Postman/Newman API tests
-make lint               # Run golangci-lint
+make lint               # Run the custom checks, ruff F on scripts/, and golangci-lint
 make build-server       # Build binary
 make status             # Check status of all services
 

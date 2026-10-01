@@ -21,7 +21,6 @@ TMI consists of two main components:
 - **A local cluster** - Docker Desktop's built-in Kubernetes (`CLUSTER=docker-desktop`) or a dedicated k3s cluster (`CLUSTER=k3s`)
 - **uv** - The `make dev-*` targets run `scripts/devenv.py` through `uv run`
 - **Make** - Build automation (pre-installed on macOS/Linux)
-- **tilt** *(optional)* - Only for the fast inner loop, which is currently broken; see [Local Development Cluster](Local-Development-Cluster#optional-tilt-fast-inner-loop)
 
 #### For TMI-UX (Angular)
 - **Node.js 22.x** (>=22.0.0 <23.0.0) - [Download](https://nodejs.org/)
@@ -187,7 +186,6 @@ make dev-restart CLUSTER=<c>      # Rebuild all four images, re-apply the platfo
 make dev-down CLUSTER=<c>         # Tear down what dev-up deployed; keeps DB data and the cluster
 make dev-reset CLUSTER=<c>        # dev-down + dev-up with fresh images; keeps DB data
 make dev-nuke CLUSTER=<c>         # Delete the tmi-platform namespace (including DB data) and rebuild
-make tilt-up                      # Fast server-only loop: currently broken, use dev-restart
 
 # Building
 make build-server       # Build server binary
@@ -365,7 +363,7 @@ make test-unit
 kubectl -n tmi-platform logs deploy/tmi-server -f
 ```
 
-> To pick up server code changes, run `make dev-restart CLUSTER=<c>` (rebuilds all four images and rolls the pods). The optional `make tilt-up` fast loop is currently broken; see [Local Development Cluster](Local-Development-Cluster#optional-tilt-fast-inner-loop).
+> To pick up server code changes, run `make dev-restart CLUSTER=<c>` (rebuilds all four images and rolls the pods).
 
 ### 2. Web Application Development
 

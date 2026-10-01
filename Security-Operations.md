@@ -479,7 +479,7 @@ env:
 
 ### Secret Rotation
 
-Rotate secrets regularly:
+On Kubernetes deployments (server 1.17.0 and later), the `tmi-rotator` CronJob rotates the Redis password and the settings encryption key automatically; see [Secret Rotation](Secret-Rotation) for the schedule, forcing a rotation, and recovery. Rotate the remaining secrets manually:
 
 **JWT Secret rotation**:
 ```bash

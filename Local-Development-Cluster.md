@@ -17,7 +17,7 @@ This page is the contributor onramp for the **cluster-based** TMI development en
 | `CLUSTER=` | Use | Kube context | Image delivery | Cluster lifecycle |
 |---|---|---|---|---|
 | `docker-desktop` | Laptop, Docker Desktop's built-in Kubernetes | `docker-desktop` | Built on the host and imported straight into the node's containerd (`docker save \| ctr import`); **no registry** | Docker Desktop owns it; TMI never creates or deletes it |
-| `k3s` | A dedicated, persistent k3s cluster | Your k3s context (`<k3s-context>`) | Pushed to an **in-cluster registry** at `<k3s-node>:<registry-nodeport>` (deployed by `dev-up`) | You manage it; TMI never creates or deletes it |
+| `k3s` | A dedicated, persistent k3s cluster | Your k3s context (`context` in `.local/k3s.json`) | Pushed to an **in-cluster registry** at `<k3s-node>:<registry-nodeport>` (deployed by `dev-up`) | You manage it; TMI never creates or deletes it |
 
 Example: `make dev-up CLUSTER=k3s DB=postgres`.
 
@@ -53,7 +53,6 @@ In-cluster Redis accepts only TLS with a password, and NATS accepts only mTLS cl
 | A Kubernetes cluster | **Yes** | Docker Desktop's built-in Kubernetes (`CLUSTER=docker-desktop`) **or** a dedicated k3s cluster (`CLUSTER=k3s`) |
 | `uv` | **Yes** | The `make dev-*` targets run `scripts/devenv.py` through `uv run` |
 | `config-development.yml` | **Yes** | Your developer-owned config (gitignored); see [Configuring Local Development](Configuring-Local-Development) |
-| `tilt` | No | The [Tilt loop](#optional-tilt-fast-inner-loop) is currently broken |
 | `go` | **Yes** | `dev-up`, `dev-down`, `dev-reset`, and `dev-nuke` build `bin/tmi-dbtool` to snapshot and restore operational settings |
 
 Create your config first if you haven't:
@@ -85,10 +84,25 @@ make dev-up CLUSTER=docker-desktop
 
 ### Option B — k3s (`CLUSTER=k3s`)
 
-`dev-up` does **not** create or delete a k3s cluster — you manage that, and `dev-cluster-up CLUSTER=k3s` only switches your context to your k3s context. The images are pushed to a registry that `dev-up` itself deploys into the cluster (`deployments/k8s/dev/k3s/registry.yml`), exposed on a NodePort over plain HTTP. You need two one-time steps:
+`dev-up` does **not** create or delete a k3s cluster — you manage that, and `dev-cluster-up CLUSTER=k3s` only switches your context to your k3s context. The images are pushed to a registry that `dev-up` itself deploys into the cluster (`deployments/k8s/dev/k3s/registry.yml`), exposed on a NodePort over plain HTTP. You need three one-time steps:
 
-1. **Docker on your machine** must trust the registry: add `<k3s-node>:<registry-nodeport>` to `insecure-registries` (Docker Desktop → Settings → Docker Engine), and make sure `<k3s-node>` resolves (for example a line in `/etc/hosts`).
-2. **Each k3s node** must mirror the registry over HTTP. In `/etc/rancher/k3s/registries.yaml`:
+1. **Describe your cluster in `.local/k3s.json`** (untracked) in your tmi checkout. Copy the template and fill it in; all three keys are required strings:
+
+   ```bash
+   cp deployments/k8s/dev/k3s/k3s.json.example .local/k3s.json
+   ```
+
+   ```json
+   {
+     "context": "<k3s-context>",
+     "registry": "<k3s-node>:<registry-nodeport>",
+     "node_host": "<k3s-node>"
+   }
+   ```
+
+   `context` is your kube context for the cluster, `registry` is where `dev-up` pushes images, and `node_host` is the node's hostname. Every `CLUSTER=k3s` command fails until this file exists. `CLUSTER=docker-desktop` never reads it.
+2. **Docker on your machine** must trust the registry: add `<k3s-node>:<registry-nodeport>` to `insecure-registries` (Docker Desktop → Settings → Docker Engine), and make sure `<k3s-node>` resolves (for example a line in `/etc/hosts`).
+3. **Each k3s node** must mirror the registry over HTTP. In `/etc/rancher/k3s/registries.yaml`:
 
 ```yaml
 mirrors:
@@ -214,33 +228,10 @@ All `dev-*` targets require `CLUSTER=docker-desktop|k3s` (and accept `DB=postgre
 | `make dev-deploy CLUSTER=<c>` | Re-run the deploy steps without recreating the cluster or DB |
 | `make dev-status CLUSTER=<c>` / `make dev-logs CLUSTER=<c>` | Status dashboard / stream the `tmi-server` logs |
 | `make dev-config-snapshot` / `dev-config-restore` / `dev-config-status` (with `CLUSTER=<c>`) | Save, restore, or check the operational-settings snapshot in `.local/dev-config-<cluster>.yaml` |
-| `make tilt-up` | Fast server-only loop — **currently broken**, see below |
-| `make tilt-down` | Stop Tilt and restore the prod-shaped server |
 
 ### What `dev-down` removes
 
 `make dev-down` deletes the server and Redis (Deployments + Services), the controller (+ RBAC), the worker component CRs, the config ConfigMap, and the embedding and Oracle Secrets; and stops the managed port-forwards. It snapshots the dev database's operational settings first. It **keeps** the database and its data, the in-cluster Postgres, the OAuth-provider Secret (`tmi-oauth-providers`), the platform base (NATS, KEDA, cert-manager), and, on k3s, the in-cluster registry. It does not touch your cluster, and does not stop a local Postgres container or the OAuth stub if you started those separately. To wipe everything including DB data, use `make dev-nuke`.
-
----
-
-## Optional: Tilt fast inner loop
-
-`make tilt-up` gives a sub-5-second server-only inner loop on top of an environment you already brought up with `make dev-up`. It takes over **only** `deploy/tmi-server`: on each save it cross-compiles the binary on the host (`CGO_ENABLED=0 GOOS=linux go build -tags=dev`), builds a one-COPY image on the prod static base, pushes it to the registry named in the `Tiltfile` (`localhost:5000`), and rolls the server in seconds — versus `make dev-restart`, which rebuilds all four images.
-
-> **Currently broken.** The `Tiltfile` pushes to `localhost:5000` and applies the raw `deployments/k8s/dev/server.yml` (image `localhost:5000/tmi-server:dev`, pull policy `Always`), bypassing the overlays' image rewrites. Neither `docker-desktop` nor `k3s` provides `localhost:5000`, so the server ends in `ImagePullBackOff`, and `make tilt-down` re-applies that same manifest. Use `make dev-restart` instead until this is fixed.
-
-```bash
-make dev-up CLUSTER=docker-desktop      # bring the full environment up first
-make tilt-up        # foreground; edit Go sources and watch the server roll
-# Ctrl-C, then:
-make tilt-down      # stop Tilt and restore the prod-shaped server
-```
-
-Notes:
-
-- **Postgres path only.** The Tilt loop always builds/restores the Postgres `server.yml`. The Oracle CGO image is out of fast-loop scope — if you brought the environment up with `DB=oracle`, `make tilt-down` restores the *Postgres* server, so re-run `make dev-up CLUSTER=docker-desktop DB=oracle` to get the Oracle server back.
-- `tilt-down` re-applies the canonical `server.yml`, so the server returns to its prod-shaped, `dev-restart`-managed form.
-- The config ConfigMap is untouched by Tilt.
 
 ---
 
@@ -254,7 +245,7 @@ Notes:
 | Server can't reach the database | Check `kubectl -n tmi-platform get pods` for `postgres-0` and the server logs; on `DB=oracle`, check the wallet and `tmi-oracle-db` Secrets |
 | `ImagePullBackOff` | On k3s, the node can't pull from `<k3s-node>:<registry-nodeport>` — check `/etc/rancher/k3s/registries.yaml` and restart k3s, and that your Docker trusts `<k3s-node>:<registry-nodeport>` for pushes. On docker-desktop there is no registry: re-run `make dev-up CLUSTER=docker-desktop` to re-import the images |
 | `DB=oracle` exits immediately | `TMI_ORACLE_WALLET_ZIP` is unset or not a file, `TMI_DATABASE_URL`/`ORACLE_PASSWORD` are unset, or you used `CLUSTER=k3s` (unsupported for Oracle) |
-| `tilt: command not found` on `make tilt-up` | Install Tilt (https://docs.tilt.dev/install.html) — it's optional |
+| `.local/k3s.json not found` or `missing or empty string key` | `CLUSTER=k3s` needs `.local/k3s.json` in your tmi checkout; copy `deployments/k8s/dev/k3s/k3s.json.example` and fill in all three keys |
 | Lost connection to `localhost:8080` | The managed port-forward dropped; `make dev-restart CLUSTER=<c>` re-establishes it, or restart `kubectl port-forward -n tmi-platform svc/tmi-server 8080:8080` |
 
 Server logs are inside the pod:

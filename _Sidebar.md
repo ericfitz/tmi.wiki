@@ -42,6 +42,7 @@
 - [Transaction Isolation](Transaction-Isolation)
 - [Oracle Content Feedback FK Cleanup](Oracle-Content-Feedback-FK-Cleanup)
 - [Security Operations](Security-Operations)
+- [Secret Rotation](Secret-Rotation)
 - [Performance and Scaling](Performance-and-Scaling)
 - [Maintenance Tasks](Maintenance-Tasks)
 
