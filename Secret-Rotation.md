@@ -121,7 +121,7 @@ kubectl -n tmi-platform rollout restart deploy/redis
 
 The append-only file keeps data across the restart (sessions survive). Then re-run the rotator. The same command fixes a `tmi-server` that logs WRONGPASS: the restart reloads the password from the Secret.
 
-**Redis restart during a Redis rotation.** A Redis restart while a redis-password rotation is in progress can fail that run: the rotator's own Redis connection still uses the pre-swap password. The next forced run or the nightly job completes the rotation.
+**Redis restart during a Redis rotation.** Redis takes its password from `tmi-secrets` when its pod starts, and the rotator re-reads the password from the Secret each time it connects or reconnects. A Redis restart after the rotator swaps the Secret to the new password is harmless: Redis starts with the new password and the run completes. The bad case is a restart in the short window after the rotator adds the new password to Redis (in memory only) but before it swaps the Secret. Redis then starts with only the old password, but the Secret, `tmi-server` and the rotator all move to the new one, which Redis rejects. Later rotator runs cannot fix this. `tmi-server` cannot reach Redis until Redis restarts again and loads the new password; recover with the `rollout restart deploy/redis` command under "Redis rejected the password in tmi-secrets" above.
 
 **Orphaned Redis passwords.** If a run adds the new password to Redis and then loses the compare-and-swap on the Secret (see the conflict case), that password stays accepted by Redis but is not in `tmi-secrets`. No manual ACL cleanup is needed: when a rotation completes, the retire step (`ACL SETUSER default resetpass >NEW`) drops every password except the one in the Secret. A Redis restart also discards them.
 
@@ -146,7 +146,15 @@ Remove the two previous entries with `kubectl patch --patch-file` (a `umask 077`
 
 After re-encryption, the old settings key is kept for `TMI_ROTATOR_SETTINGS_PREVIOUS_GRACE` (Go duration, default `192h`, 8 days) because encrypted session and refresh-token entries in Redis may still be encrypted under the old key id until their TTLs expire. The default assumes a 7-day maximum lifetime. **If `auth.jwt.refresh_token_days` or `auth.jwt.session_lifetime_days` exceed 7, raise the grace to at least that many days plus one day.** Set it as a container env var on the `tmi-rotator` CronJob. Other rotator settings are `TMI_ROTATOR_NAMESPACE`, `TMI_ROTATOR_SECRET`, `TMI_ROTATOR_SERVER_DEPLOYMENT`, `TMI_ROTATOR_ROLLOUT_TIMEOUT` (see [Configuration Reference](Configuration-Reference#rotator)).
 
-## CloudWatch alarm (AWS)
+## CloudWatch alarms (AWS)
+
+Two alarms notify the security alerts topic: `tmi-secret-rotation-failing` catches a failed run within a day, and `tmi-secret-rotation-stale` catches a secret that has gone too long without rotating.
+
+### tmi-secret-rotation-failing
+
+Every rotator run that fails logs "Rotation run failed: ...". A log metric filter counts these lines (`TMI/Rotator` `RotationRunFailed`), and the alarm fires when there is at least one in a day. Without it, a rotation that fails every night would go unnoticed until the stale alarm fires at 100 days. Days with no failures produce no datapoints, which counts as healthy. When it fires, read the newest Job log.
+
+### tmi-secret-rotation-stale
 
 The rotator's `rotation status` log line feeds a metric (`TMI/Rotator` `SecretAgeDays`, taken from `age_days`). The alarm `tmi-secret-rotation-stale` fires when the daily maximum exceeds 100 days for two consecutive days, and notifies the security alerts topic.
 
@@ -169,7 +177,7 @@ Redis stores an append-only file on the `redis-data` PVC, so sessions and other 
 
 - `make dev-down` keeps both the PVC and `tmi-secrets`.
 - `make dev-nuke` deletes the namespace, removing `tmi-secrets` and the PVC together, and the next start reseeds a fresh password.
-- Redis runs with `--maxmemory 160mb --maxmemory-policy allkeys-lru`, which leaves headroom for the append-only-file rewrite and prevents an out-of-memory crash loop. Trade-off: under memory pressure Redis may evict keys, including token-blacklist entries.
+- Redis runs with `--maxmemory 384mb --maxmemory-policy noeviction` under a 640Mi container limit. That cap keeps an append-only-file rewrite inside the 1Gi PVC. With `noeviction`, Redis never drops keys, so a revoked token cannot become valid again through eviction. At the cap Redis refuses writes instead. Token revocation (`POST /oauth2/revoke`) and client-credential deletion (`DELETE /me/client_credentials/{id}`) then fail closed with 503 and `Retry-After`, and nothing is deleted, so the call can be retried. Every key has a TTL and the working set is small, so this is unlikely.
 - `redis-data` survives `make dev-down` and `make dev-up`.
 - Never delete one without the other: a PVC without its Secret holds entries no key can read, and a Secret without its PVC loses sessions.
 

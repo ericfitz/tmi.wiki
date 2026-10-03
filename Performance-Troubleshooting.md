@@ -193,7 +193,7 @@ ps aux --sort=-%mem | head -10
    ```bash
    # Set Redis maxmemory
    redis-cli CONFIG SET maxmemory 2gb
-   redis-cli CONFIG SET maxmemory-policy allkeys-lru
+   redis-cli CONFIG SET maxmemory-policy noeviction  # never an evicting policy: TMI's token revocations live here
 
    # Monitor cache size
    redis-cli INFO memory
@@ -678,7 +678,7 @@ redis-cli --sample
 1. **Set maxmemory limit**:
    ```bash
    redis-cli CONFIG SET maxmemory 2gb
-   redis-cli CONFIG SET maxmemory-policy allkeys-lru
+   redis-cli CONFIG SET maxmemory-policy noeviction  # never an evicting policy: TMI's token revocations live here
    ```
 
 2. **Clean up old keys**:

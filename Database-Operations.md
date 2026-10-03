@@ -713,7 +713,7 @@ requirepass your_redis_password
 
 # Memory management
 maxmemory 1gb
-maxmemory-policy allkeys-lru
+maxmemory-policy noeviction  # required: eviction can drop token revocations
 
 # Persistence
 save 900 1

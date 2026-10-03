@@ -412,7 +412,7 @@ appendfsync everysec
 
 # Memory management
 maxmemory 1gb
-maxmemory-policy allkeys-lru
+maxmemory-policy noeviction  # required: eviction can drop token revocations
 
 # Disable dangerous commands
 rename-command FLUSHDB ""
@@ -783,8 +783,9 @@ Add the following to `redis.conf`:
 # Set memory limit
 maxmemory 1gb
 
-# Eviction policy
-maxmemory-policy allkeys-lru
+# Eviction policy: TMI requires noeviction. Any evicting policy can drop
+# token-revocation entries, which makes revoked tokens valid again.
+maxmemory-policy noeviction
 
 # Memory sampling
 maxmemory-samples 5

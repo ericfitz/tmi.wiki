@@ -559,10 +559,10 @@ redis-cli INFO memory
 
    # Set maxmemory limit
    redis-cli CONFIG SET maxmemory 2gb
-   redis-cli CONFIG SET maxmemory-policy allkeys-lru
+   redis-cli CONFIG SET maxmemory-policy noeviction  # never an evicting policy: TMI's token revocations live here
 
-   # Clean up expired keys
-   redis-cli --scan --pattern "*" | xargs redis-cli DEL
+   # Expired keys are removed automatically. Do not bulk-delete keys:
+   # that drops token revocations (revoked tokens become valid) and sessions.
    ```
 
 2. **Application memory leaks**:

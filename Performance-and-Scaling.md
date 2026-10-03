@@ -464,8 +464,9 @@ POSTGRES_PORT=6432
 maxmemory 1gb
 
 # Eviction policy
-maxmemory-policy allkeys-lru  # Evict least recently used keys
-# Or: volatile-lru (only evict keys with TTL)
+# TMI requires noeviction: any evicting policy (allkeys-lru, volatile-lru, ...) can drop
+# token-revocation entries, which makes revoked tokens valid again
+maxmemory-policy noeviction
 
 # Memory optimization
 hash-max-ziplist-entries 512
