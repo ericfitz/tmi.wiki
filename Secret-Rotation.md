@@ -44,7 +44,7 @@ Phase is stored in `tmi.dev/rotation-phase.<name>`. No annotation means idle.
 | Phase | Meaning |
 |---|---|
 | (idle) | Nothing in progress. |
-| `staged` | A new key is in `_PREVIOUS_KEY` with the next context id. Waiting for the server to roll so every replica can decrypt with it before it becomes current. |
+| `staged` | A new key is in `_PREVIOUS_KEY` with the next context id. Waiting for the server to roll so every replica can decrypt with it before it becomes current. On AWS, the rotator then escrows the key pair to Secrets Manager before promoting (see [Settings-key escrow (AWS)](#settings-key-escrow-aws)). |
 | `promoted` | The new key is current and the old key is now `_PREVIOUS_KEY`. Waiting for the roll, then all settings rows are re-encrypted under the new key. |
 | `reencrypted` | Rows are re-encrypted. The old key is kept for the grace period (see [Grace period](#grace-period)), then dropped once no row still uses its id. |
 
@@ -101,7 +101,9 @@ Every run logs one `rotation status` line per rotation before deciding what to d
 
 Phases are resumable: fix the cause, then re-run (`make rotate-secret ...` or wait for the next CronJob run). Do not clear a phase annotation unless a case below says so.
 
-**Stuck phase.** Read the `Rotation failed` line in the last Job log. Common causes: `tmi-server` did not finish rolling within `TMI_ROTATOR_ROLLOUT_TIMEOUT` (default 10m; fix the rollout, then re-run), or the database or Redis was unreachable.
+**Stuck phase.** Read the `Rotation failed` line in the last Job log. Common causes: `tmi-server` did not finish rolling within `TMI_ROTATOR_ROLLOUT_TIMEOUT` (default 10m; fix the rollout, then re-run), the database or Redis was unreachable, or, on AWS, the settings-key escrow write failed (the rotation stays in `staged` until a run can write it).
+
+**Lost `tmi-secrets` or namespace (AWS).** Restore the settings key from escrow; see [Restoring the settings key from escrow](#restoring-the-settings-key-from-escrow).
 
 **"another rotator run is active?" (conflict).** The phase changed between the rotator's read and write, meaning a second run overlapped or someone edited the annotation. Overlapping forced runs behave this way: one exits with the conflict (also reported as "secret changed since it was read") and writes nothing, and the other completes. Check `kubectl get jobs -l app=tmi-rotator` for a running Job and re-run once it ends.
 
@@ -144,7 +146,7 @@ Remove the two previous entries with `kubectl patch --patch-file` (a `umask 077`
 
 ## Grace period
 
-After re-encryption, the old settings key is kept for `TMI_ROTATOR_SETTINGS_PREVIOUS_GRACE` (Go duration, default `192h`, 8 days) because encrypted session and refresh-token entries in Redis may still be encrypted under the old key id until their TTLs expire. The default assumes a 7-day maximum lifetime. **If `auth.jwt.refresh_token_days` or `auth.jwt.session_lifetime_days` exceed 7, raise the grace to at least that many days plus one day.** Set it as a container env var on the `tmi-rotator` CronJob. Other rotator settings are `TMI_ROTATOR_NAMESPACE`, `TMI_ROTATOR_SECRET`, `TMI_ROTATOR_SERVER_DEPLOYMENT`, `TMI_ROTATOR_ROLLOUT_TIMEOUT` (see [Configuration Reference](Configuration-Reference#rotator)).
+After re-encryption, the old settings key is kept for `TMI_ROTATOR_SETTINGS_PREVIOUS_GRACE` (Go duration, default `192h`, 8 days) because encrypted session and refresh-token entries in Redis may still be encrypted under the old key id until their TTLs expire. The default assumes a 7-day maximum lifetime. **If `auth.jwt.refresh_token_days` or `auth.jwt.session_lifetime_days` exceed 7, raise the grace to at least that many days plus one day.** Set it as a container env var on the `tmi-rotator` CronJob. Other rotator settings are `TMI_ROTATOR_NAMESPACE`, `TMI_ROTATOR_SECRET`, `TMI_ROTATOR_SERVER_DEPLOYMENT`, `TMI_ROTATOR_ROLLOUT_TIMEOUT`, `TMI_ROTATOR_SETTINGS_ESCROW_SECRET_ARN` (see [Configuration Reference](Configuration-Reference#rotator)).
 
 ## CloudWatch alarms (AWS)
 
@@ -169,7 +171,113 @@ Terraform seeds `tmi-secrets` once, then ignores its data and annotations (`igno
 
 - To change a value Terraform seeded but the rotator does not rotate (database URL, JWT secret), patch the Secret manually with a `umask 077` patch file so the value never reaches argv or history: `kubectl -n tmi-platform patch secret tmi-secrets --patch-file <file>`, then delete the file.
 - **Never** `terraform apply -replace`, taint, or delete `tmi-secrets` or its namespace while RDS holds encrypted settings. Terraform would reseed the original settings key, and rows encrypted under a rotated key become unreadable.
-- There is currently no off-cluster copy of the rotated settings key. This is an open decision; until it is made, treat the in-cluster Secret as the only copy.
+- Since server 1.18.0, the rotated settings key has an off-cluster copy in Secrets Manager (see [Settings-key escrow (AWS)](#settings-key-escrow-aws)). The escrow covers only the settings key: recreating `tmi-secrets` still resets every other rotated value, such as the Redis password, to its seed.
+
+## Settings-key escrow (AWS)
+
+Since server 1.18.0, the rotator on AWS copies the settings key to AWS Secrets Manager before each promotion ([tmi#1009](https://github.com/ericfitz/tmi/issues/1009)). Without that copy, losing `tmi-secrets` or the `tmi-platform` namespace after a rotation would make every encrypted (`ENC:`) settings row permanently unreadable.
+
+- **Where:** the Secrets Manager secret `tmi-settings-key-escrow`, created by the `aws-persistent` Terraform stack with `prevent_destroy`, so destroying a deployment does not delete it. Apply `aws-persistent` before `aws-public`: `aws-public` looks the secret up by name and fails if it does not exist.
+- **Configuration:** the rotator reads the secret's ARN from `TMI_ROTATOR_SETTINGS_ESCROW_SECRET_ARN`, which the `tmi-rotator-config` ConfigMap supplies. If it is unset, as on the docker-desktop and k3s dev clusters, there is no escrow.
+- **Access:** on AWS the CronJob runs as the ServiceAccount `tmi-rotator-aws`, whose IRSA role may only call `secretsmanager:PutSecretValue` on that one secret.
+- **When:** in the `staged` phase, after the server has rolled and the key pair has been checked, and strictly before the move to `promoted`. The payload holds the post-promotion pair: `current` is the new key and `previous` is the key it replaces. A rerun after a failure writes the escrow again, which only adds a version.
+- **Failure:** if the escrow write fails, the rotation does not promote and stays in `staged` (it fails closed). The run fails, so [tmi-secret-rotation-failing](#tmi-secret-rotation-failing) fires, and if it keeps failing, so does [tmi-secret-rotation-stale](#tmi-secret-rotation-stale).
+- Terraform creates no version of the secret. The secret has no value until the first settings-key rotation reaches `staged`.
+
+### Restoring the settings key from escrow
+
+**Status: Untested.** This runbook has not been exercised end to end. Rehearse it against a non-production cluster before relying on it.
+
+Use this when the `tmi-secrets` Kubernetes Secret (or the `tmi-platform` namespace) is lost and the settings-encryption key must be recovered, or when a rotation left the Secret inconsistent. The escrow secret is `tmi-settings-key-escrow` in the deployment's AWS account and region. The commands below use the `tmi` profile and `us-east-1`, the `deploy-aws.sh` defaults; change them to match your deployment. As elsewhere on this page, add `--context <your-context>` to every `kubectl` call. Background: [ADR: settings-key escrow](https://github.com/ericfitz/tmi/blob/main/docs/superpowers/specs/2026-10-01-adr-settings-key-escrow.md).
+
+#### 1. Fetch the escrow into private files (values are never displayed)
+
+Never print the payload or the key. Do not `cat`, `echo` or paste these files anywhere. Run this in your own terminal. It aborts on any failure and validates every file; files land in a mode-700 directory with mode-600 permissions:
+
+```bash
+(
+  set -euo pipefail
+  umask 077
+  d=$(mktemp -d)
+  wipe() { rm -P "$@" 2>/dev/null || shred -u "$@" 2>/dev/null || rm -f "$@"; }
+  trap 'rc=$?; if [ $rc -ne 0 ]; then wipe "${d:?}"/*; rmdir "${d:?}"; else wipe "${d:?}/escrow.json"; fi' EXIT
+  aws secretsmanager get-secret-value --secret-id tmi-settings-key-escrow --profile tmi --region us-east-1 --query SecretString --output text > "$d/escrow.json"
+  jq -er '.current.key_hex'  "$d/escrow.json" | tr -d '\n' > "$d/TMI_SECRET_SETTINGS_ENCRYPTION_KEY"
+  jq -er '.current.id'       "$d/escrow.json" | tr -d '\n' > "$d/TMI_SECRET_SETTINGS_ENCRYPTION_CONTEXT_ID"
+  jq -er '.previous.key_hex' "$d/escrow.json" | tr -d '\n' > "$d/TMI_SECRET_SETTINGS_ENCRYPTION_PREVIOUS_KEY"
+  jq -er '.previous.id'      "$d/escrow.json" | tr -d '\n' > "$d/TMI_SECRET_SETTINGS_ENCRYPTION_PREVIOUS_CONTEXT_ID"
+  for f in TMI_SECRET_SETTINGS_ENCRYPTION_KEY TMI_SECRET_SETTINGS_ENCRYPTION_PREVIOUS_KEY; do
+    [[ $(wc -c < "$d/$f") -eq 64 ]] && LC_ALL=C grep -Eq '^[0-9a-fA-F]{64}$' "$d/$f" || { echo "ABORT: $f is not 64 hex chars" >&2; exit 1; }
+  done
+  for f in TMI_SECRET_SETTINGS_ENCRYPTION_CONTEXT_ID TMI_SECRET_SETTINGS_ENCRYPTION_PREVIOUS_CONTEXT_ID; do
+    LC_ALL=C grep -Eq '^[1-9][0-9]*$' "$d/$f" || { echo "ABORT: $f is not a positive integer" >&2; exit 1; }
+  done
+  echo "files in: $d"   # prints only the directory name
+)
+```
+
+If it aborts, the trap has already deleted the directory and every file in it; do not continue. On success only the four value files remain, and `escrow.json` is removed. Afterwards run `d=<the printed path>` in the same terminal before steps 3 and 4.
+
+The payload is `{"rotation":"settings-key","escrowed_at":...,"current":{"id","key_hex"},"previous":{"id","key_hex"}}`. The roles are post-promotion: `current` is the key the server should use now, `previous` is the key it replaced. The rotator always writes a previous entry (it is the keyring's old current key), so all four values exist.
+
+#### 2. Field mapping
+
+| Escrow field | `tmi-secrets` key (also the file name) |
+|---|---|
+| `current.key_hex` | `TMI_SECRET_SETTINGS_ENCRYPTION_KEY` |
+| `current.id` | `TMI_SECRET_SETTINGS_ENCRYPTION_CONTEXT_ID` |
+| `previous.key_hex` | `TMI_SECRET_SETTINGS_ENCRYPTION_PREVIOUS_KEY` |
+| `previous.id` | `TMI_SECRET_SETTINGS_ENCRYPTION_PREVIOUS_CONTEXT_ID` |
+
+The ids are JSON integers in the escrow; `jq` writes them as their decimal string, which is the form the Secret needs. The server (`internal/crypto/settings_encryptor.go`) and the rotator (`internal/rotator/settings_key.go`) both parse the value with `strconv.Atoi` and require it to be greater than 0. The key values are 64 hex characters.
+
+#### 3. Load the values into tmi-secrets
+
+Never pass a value in argv or an environment variable; use the files from step 1 (`$d`).
+
+**Preferred: patch the existing Secret.** Merge only these four keys so everything else is untouched. Optionally scale the server to zero first (`kubectl -n tmi-platform scale deployment/tmi-server --replicas=0`, restore the previous replica count afterwards) so nothing writes settings with the wrong key meanwhile.
+
+```bash
+kubectl create secret generic x --from-file="${d:?}" --dry-run=client -o json \
+  | jq '{data: .data}' \
+  | kubectl -n tmi-platform patch secret tmi-secrets --type=merge --patch-file=/dev/stdin
+```
+
+The jq filter drops the throwaway name and metadata so the patch carries only the four base64 data entries; they travel through the pipe, never argv.
+
+**If `tmi-secrets` is gone.** Recreating it from only these four keys is incomplete: the server also needs the database URL, JWT secret and Redis password, among other keys. On AWS the Secret is owned by Terraform (`kubernetes_secret_v1.tmi` in `terraform/modules/kubernetes/aws/k8s_resources.tf`, applied through `scripts/deploy-aws.sh`, which also applies the server). Re-run `AWS_PROFILE=tmi make deploy-aws` to recreate the Secret with its seed values. That seed contains the original settings key from Terraform variables, NOT the rotated one, and the server may start with it. So right after the deploy, scale `tmi-server` to 0, apply the patch above, then scale it back up. Rotated Redis and other values are also reset to seeds by recreation and need their own recovery.
+
+Afterwards remove the files securely (`rm -P "${d:?}"/* 2>/dev/null || shred -u "${d:?}"/*`, then `rmdir "${d:?}"`) and roll the server: `kubectl -n tmi-platform rollout restart deployment/tmi-server`.
+
+#### 4. Restore rotator state
+
+Rotation progress lives in annotations on `tmi-secrets`, suffixed `.settings-key`. A restore always puts a PREVIOUS key and id into the Secret. With no phase annotation the rotator refuses every run ("previous key id N still present; refusing to start a new rotation"), so pick one of these:
+
+**Option A (preferred): let the normal drop logic clean up.** Set the phase to `reencrypted` and stamp promoted-at with the current time (RFC3339 UTC). After the previous-key grace period (default 192h) the rotator drops the previous key once no rows use the old id:
+
+```bash
+now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+kubectl -n tmi-platform annotate secret tmi-secrets --overwrite \
+  tmi.dev/rotation-phase.settings-key=reencrypted \
+  tmi.dev/rotation-promoted-at.settings-key="$now" \
+  tmi.dev/rotated-at.settings-key="$now"
+```
+
+**Option B: remove the previous key yourself.** Only once you have confirmed no settings rows still use the previous id:
+
+```bash
+kubectl -n tmi-platform patch secret tmi-secrets --type=json -p '[
+ {"op":"remove","path":"/data/TMI_SECRET_SETTINGS_ENCRYPTION_PREVIOUS_KEY"},
+ {"op":"remove","path":"/data/TMI_SECRET_SETTINGS_ENCRYPTION_PREVIOUS_CONTEXT_ID"}]'
+kubectl -n tmi-platform annotate secret tmi-secrets tmi.dev/rotation-phase.settings-key- tmi.dev/rotation-promoted-at.settings-key-
+kubectl -n tmi-platform annotate secret tmi-secrets --overwrite tmi.dev/rotated-at.settings-key="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+```
+
+Other annotations: `tmi.dev/rotate-every.settings-key` (default 90 days) with rotated-at decides when the next rotation starts (a missing or unreadable rotated-at counts as due); `tmi.dev/rotation-generation.settings-key` is bookkeeping for the rollout check, leave it alone. If the Secret still carries a stale `staged` or `promoted` phase from before the loss, replace it with `reencrypted` as in Option A only when the restored pair is consistent with the database rows; if you are unsure, leave the phase alone until you have confirmed which key id the rows use.
+
+#### 5. Version history
+
+Each rotation writes a new version of the escrow secret. The latest is `AWSCURRENT` and the one before it is `AWSPREVIOUS`. Secrets Manager deprecates versions beyond the latest two, so older versions are not reliably recoverable. To restore from the prior version, add `--version-stage AWSPREVIOUS` to the `get-secret-value` command in step 1; the same no-display handling applies.
 
 ## Redis persistence
 

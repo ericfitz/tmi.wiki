@@ -577,7 +577,7 @@ See [Local Development Cluster → Troubleshooting](Local-Development-Cluster#tr
 
 ### Database Issues
 
-The schema is built by GORM `AutoMigrate()` on the server's first successful connect — there is no manual migration step. If the server can't reach the database, the pod logs the connection error and Kubernetes restarts it; a common cause in the cluster is a `database.url` host that is unreachable from a pod (`localhost` is only rewritten for `postgres://user:pass@localhost…` URLs with `DB=postgres`).
+The schema is built by GORM `AutoMigrate()` on the server's first successful connect — there is no manual migration step. Since server 1.18.0, the server retries the database and Redis connections at startup with exponential backoff (0.5s, doubling to at most 5s) for up to 30 seconds of wall-clock time. It does not retry database errors a retry cannot fix, such as bad or locked credentials, an unknown TNS alias, wallet or certificate failures, a missing Oracle client, or a missing Postgres database. Redis connection errors are always retried until the 30 seconds run out. If it still can't connect, it exits, the pod logs the connection error, and Kubernetes restarts it. A common cause in the cluster is a `database.url` host that is unreachable from a pod (`localhost` is only rewritten for `postgres://user:pass@localhost…` URLs with `DB=postgres`).
 
 ```bash
 # Reset a local Postgres container (DESTRUCTIVE - deletes all data)
