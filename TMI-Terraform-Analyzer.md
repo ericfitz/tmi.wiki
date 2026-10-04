@@ -391,8 +391,8 @@ A model refusal (`finish_reason=content_filter`, even when partial text came bac
 - **Script review**: a refused chunk of scripts is re-reviewed one script at a time. A script the model refuses on its own becomes a High-severity threat named "Model refused to review script in ..." whose description asks for manual review (a refusal usually means the script looks malicious). Static rules still apply to that script.
 - **Phase 3b (per-threat analysis)**: a refused threat is skipped and counted, and the run continues.
 - **Phases 1 and 2** (inventory, infrastructure analysis): a refusal fails the phase explicitly instead of producing an empty or clean-looking result.
-- **DFD generation** does not check for refusals: an empty response skips the diagram, and a partial response is parsed as a normal result.
-- **Reporting**: refusal counts appear in the job status line and in the analysis note as "Model refusals (content_filter)" (for example `script review: 1 script(s); phase 3b: 1 threat(s)`).
+- **DFD generation**: a refusal produces no diagram, even when partial output came back. An empty response that stopped normally is retried once, like phases 1-3; if it is still empty, the diagram is skipped.
+- **Reporting**: refusal counts appear in the job status line and in the analysis note as "Model refusals (content_filter)" (for example `script review: 1 script(s); phase 3b: 1 threat(s)`). A DFD refusal adds the status line "Model refusals (content_filter): DFD generation", and the analysis note's job information lists it.
 
 ## Optional: Jev Shadow Comparison
 
