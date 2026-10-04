@@ -160,40 +160,35 @@ git commit -m "test(integration): add authorization tests"
 
 ### Automatic Semantic Versioning
 
-<!-- Migrated from: docs/developer/setup/automatic-versioning.md on 2025-01-24 -->
+**Version Format**: `MAJOR.MINOR.PATCH` (optionally with a prerelease suffix, e.g. `1.6.0-rc.0`)
 
-TMI uses automatic semantic versioning based on conventional commit types. Commits to the `main` branch trigger a post-commit hook that updates the version automatically.
+#### TMI Server (tmi)
 
-**Version Format**: `MAJOR.MINOR.PATCH` (optionally with a prerelease suffix, e.g. `1.4.0-rc.0`)
-- **MAJOR**: Incremented for breaking changes
-- **MINOR**: Incremented on `feat:` commits (server only; in tmi-ux, minor bumps occur only when a release branch merges into `main`)
-- **PATCH**: Incremented on all other commits (`fix:`, `refactor:`, `docs:`, etc.)
+Since server 1.18.1, versions are bumped automatically **after merge** on `main` by [version-bump-bot](https://github.com/ericfitz/version-bump-bot) (configuration in `.github/version-bump.toml`, workflow `.github/workflows/version.yml`; see the [ADR](https://github.com/ericfitz/tmi/blob/main/docs/superpowers/specs/2026-10-03-adr-adopt-version-bump-bot.md)).
 
-**How It Works**:
+- **Never edit version files in a PR**: not `.version`, not `api/version.go`, and not `info.version` in the OpenAPI spec. The required check **guard / Version Guard** fails a PR that does. It also fails if the spec embedded in `api/api.go` disagrees with `api-schema/tmi-openapi.json` (`scripts/check-embedded-spec.sh`).
+- **The PR title decides the bump.** Merges are squash-only, and the squash commit's subject is the PR title, so write the title in conventional commit format:
 
-The post-commit hook runs only on the `main` branch. When you commit to `main`, it automatically:
-1. Checks whether production-relevant files were modified (Go source in `api/`, `auth/`, `cmd/server/`, `internal/`, or files in `static/`)
-2. Reads the commit message and parses the conventional commit type
-3. Updates version: `feat:` increments MINOR (resets PATCH), others increment PATCH
-4. Updates `.version` file and `api/version.go`
-5. Amends the commit with version changes
+| PR title | Server version |
+|---|---|
+| `feat: ...` | MINOR (PATCH reset to 0) |
+| `type!: ...` (breaking) | MINOR |
+| any other type (`fix:`, `refactor:`, `chore:`, ...) | PATCH |
+| PR changes only `docs/**`, `PROGRESS.md`, or `*.md` files | no bump |
 
-On feature branches (e.g. `dev/*`, `feature/*`, `fix/*`), the hook is a no-op.
+- **The API schema version is separate.** The OpenAPI `info.version` bumps only for PRs that change the spec: `type!:` is a MAJOR bump, and the version then follows the same `feat`/other rules as above. After a schema bump the bot regenerates `api/api.go` (`make generate-api`).
+- **What the bot does.** On each push to `main`, it folds every merged commit since the last version change into one `chore(version): ...` commit, still counting each PR in merge order, and pushes it together with a `v<server version>` tag (the first was `v1.18.1`). The bump commit usually lands a minute or two after the merge; a build of the squash commit alone reports the previous version.
 
-**Example Progression** (server, on `main` branch):
-```bash
-# Starting at 1.4.0
-git commit -m "fix(api): correct JWT validation"     # → 1.4.1 (patch++)
-git commit -m "refactor(auth): simplify login flow"  # → 1.4.2 (patch++)
-git commit -m "feat(api): add user deletion endpoint" # → 1.5.0 (minor++, patch=0)
-git commit -m "docs: update API documentation"       # → 1.5.1 (patch++)
-git commit -m "feat(websocket): add heartbeat"       # → 1.6.0 (minor++, patch=0)
-```
+`scripts/ci-version-bump.sh` and `scripts/update-version.sh` no longer exist, and the post-commit hook no longer bumps anything.
+
+#### TMI Web Application (tmi-ux)
+
+tmi-ux bumps the version **on the pull request**: a workflow (`.github/workflows/version-bump.yml`) derives the bump from the PR's conventional commits and commits it to the PR branch. `feat:` and `refactor:` bump MINOR; `fix:`, `docs:`, `perf:`, `test:`, `build:`, `ci:`, `chore:`, `deps:` and `ops:` bump PATCH; other types don't bump. Only changes to `package.json` or `src/` count, excluding `*.spec.ts`, `src/testing/` and `src/environments/`. MAJOR bumps are manual. On merge to `main`, the workflow tags `vX.Y.Z`. Release branches (`release/<semver>`) carry a prerelease version such as `1.6.0-rc.0`, and the merge to `main` drops the suffix without a further bump.
 
 **Version Storage**:
-- `.version` - JSON file tracking current version state including major, minor, patch, and optional prerelease fields (tracked in git)
-- `api/version.go` - Go variables set at build time via `-ldflags`
-- `package.json` (tmi-ux) - The `version` field is updated by the tmi-ux post-commit hook
+- `.version` (tmi) - JSON file with major, minor, patch, and optional prerelease fields
+- `api/version.go` (tmi) - Go variables, also set at build time via `-ldflags`
+- `package.json` (tmi-ux) - the `version` field
 
 **Checking Version**:
 ```bash
@@ -202,13 +197,8 @@ cat .version
 
 # Query running server
 curl http://localhost:8080/ | jq '.service.build'
-# Output: "1.4.0-abc1234"
+# Output: "1.18.1-abc1234"
 ```
-
-**Troubleshooting**:
-- Hook not running? Ensure executable: `chmod +x .git/hooks/post-commit`
-- Version not updating? Verify `jq` is installed: `which jq`
-- Files out of sync? Make any commit to trigger sync: `git commit --allow-empty -m "chore: sync version files"`
 
 ### 4. Push Changes
 

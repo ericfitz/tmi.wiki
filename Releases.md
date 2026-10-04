@@ -8,7 +8,7 @@ TMI is actively patched weekly or more often. Patch releases address bug fixes a
 
 Development for each minor release happens on a `dev/X.Y.0` branch. When the release is ready, a `release/X.Y.0` branch is cut, stabilized, and then merged into `main`. After the merge, the release branch may be kept (as with `release/1.2.0`) or deleted (as with `release/1.3.0`).
 
-Patch releases are tagged on `main` after the merge. TMI-UX uses version tags (`vX.Y.Z`) tracked in the repository; TMI Server tracks versions in `api/version.go` and does not currently use git tags.
+Patch releases are tagged on `main` after the merge. Both components tag versions as `vX.Y.Z`. TMI Server tags each automatic version bump on `main`, starting with `v1.18.1`; see [Automatic Semantic Versioning](Contributing#automatic-semantic-versioning).
 
 ## Release 1.4.0
 
