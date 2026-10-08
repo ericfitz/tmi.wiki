@@ -1474,7 +1474,6 @@ All errors return JSON with a consistent structure:
   "error": "invalid_input",
   "error_description": "The provided data does not meet validation requirements",
   "details": {
-    "code": "VALIDATION_ERROR",
     "context": {
       "field": "name",
       "error": "must not be empty"
@@ -1483,6 +1482,8 @@ All errors return JSON with a consistent structure:
   }
 }
 ```
+
+The `error` field is a closed vocabulary (`invalid_input`, `not_found`, `conflict`, `rate_limit_exceeded`, `server_error`, and so on), and `details.code`, when present, is a lowercase snake_case reason. Branch on `error` first. OAuth, SAML and discovery routes use RFC 6749 codes instead. See [API Error Codes](API-Error-Codes).
 
 ### WebSocket Errors
 

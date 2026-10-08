@@ -290,11 +290,11 @@ List responses use a resource-specific key (e.g., `threat_models`, `threats`, `a
 
 ```json
 {
-  "error": "error_code",
+  "error": "invalid_input",
   "error_description": "Human-readable error description",
-  "error_uri": "https://docs.example.com/errors/error_code",
+  "error_uri": "https://docs.example.com/errors/invalid_input",
   "details": {
-    "code": "MACHINE_READABLE_CODE",
+    "code": "machine_readable_reason",
     "context": { "field": "value" },
     "suggestion": "Human-readable suggestion for resolving the error"
   }
@@ -302,6 +302,8 @@ List responses use a resource-specific key (e.g., `threat_models`, `threats`, `a
 ```
 
 Required fields are `error` and `error_description`. The `error_uri` and `details` fields are optional.
+
+The `error` field is a closed vocabulary (for example `invalid_input`, `not_found`, `conflict`, `rate_limit_exceeded`, `server_error`). A domain-specific reason a client can act on is in `details.code` (lowercase snake_case). The `/oauth2/*`, `/saml/*` and `/.well-known/*` routes use RFC 6749 codes such as `invalid_request` and `invalid_grant`. See [API Error Codes](API-Error-Codes) for the full list, status mapping and migration table.
 
 **Common HTTP status codes:**
 
@@ -315,7 +317,7 @@ Required fields are `error` and `error_description`. The `error_uri` and `detail
 | `406 Not Acceptable` | Requested content type not supported |
 | `409 Conflict` | Resource conflict (e.g., duplicate) |
 | `415 Unsupported Media Type` | Request Content-Type not supported |
-| `422 Unprocessable Entity` | Validation failed |
+| `422 Unprocessable Entity` | Well-formed request that cannot be processed in the current state |
 | `429 Too Many Requests` | Rate limit exceeded |
 | `500 Internal Server Error` | Unexpected server error |
 | `503 Service Unavailable` | Service temporarily unavailable |
@@ -324,10 +326,9 @@ Required fields are `error` and `error_description`. The `error_uri` and `detail
 
 ```json
 {
-  "error": "invalid_request",
+  "error": "invalid_input",
   "error_description": "Request validation failed",
   "details": {
-    "code": "VALIDATION_ERROR",
     "context": {
       "name": "Name is required",
       "description": "Description must be at least 10 characters"

@@ -34,7 +34,6 @@ All errors follow a consistent format:
   "error": "not_found",
   "error_description": "Threat model not found",
   "details": {
-    "code": "resource_not_found",
     "suggestion": "Check the threat model ID and try again",
     "context": {
       "resource_type": "threat_model"
@@ -46,9 +45,9 @@ All errors follow a consistent format:
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `error` | string | Yes | Machine-readable error code |
+| `error` | string | Yes | Machine-readable error code from a closed vocabulary (see [API Error Codes](API-Error-Codes)) |
 | `error_description` | string | Yes | Human-readable error description |
-| `details` | object | No | Additional context with `code`, `suggestion`, and `context` sub-fields |
+| `details` | object | No | Additional context with `code` (domain reason), `suggestion`, and `context` sub-fields |
 | `error_uri` | string | No | Link to error documentation |
 
 ### Pagination

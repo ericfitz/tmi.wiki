@@ -82,6 +82,7 @@
 ## API Reference
 - [API Overview](API-Overview)
 - [REST API Reference](REST-API-Reference)
+- [API Error Codes](API-Error-Codes)
 - [Admin Audit API](Admin-Audit-API)
 - [WebSocket API Reference](WebSocket-API-Reference)
 - [API Rate Limiting](API-Rate-Limiting)
