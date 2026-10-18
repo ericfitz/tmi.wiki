@@ -565,7 +565,7 @@ const { ticket } = await response.json();
 2. **Connect to WebSocket** using the ticket:
 ```javascript
 const ws = new WebSocket(
-  `wss://api.tmi.example.com/ws/diagrams/${diagramId}?ticket=${ticket}&session_id=${sessionId}`
+  `wss://api.tmi.example.com/threat_models/${threatModelId}/diagrams/${diagramId}/ws?ticket=${ticket}&session_id=${sessionId}`
 );
 ws.onopen = () => console.log('WebSocket connected');
 ws.onerror = (error) => console.error('WebSocket error:', error);
@@ -627,7 +627,7 @@ TICKET=$(curl -s -H "Authorization: Bearer YOUR_TOKEN" \
 
 # Then connect using the ticket (requires wscat)
 npm install -g wscat
-wscat -c "wss://api.tmi.example.com/ws/diagrams/test-id?ticket=${TICKET}&session_id=test-session-id"
+wscat -c "wss://api.tmi.example.com/threat_models/test-tm-id/diagrams/test-id/ws?ticket=${TICKET}&session_id=test-session-id"
 ```
 
 **Note**: The ticket expires after 30 seconds and is single-use, so obtain it immediately before connecting.

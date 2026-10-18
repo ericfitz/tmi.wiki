@@ -499,7 +499,7 @@ Returns a derived model representation of the diagram.
 
 - **POST** `/threat_models/{threat_model_id}/diagrams/{diagram_id}/collaborate` - Create session
 - **GET** `/threat_models/{threat_model_id}/diagrams/{diagram_id}/collaborate` - Get session
-- **DELETE** `/threat_models/{threat_model_id}/diagrams/{diagram_id}/collaborate` - End session
+- **DELETE** `/threat_models/{threat_model_id}/diagrams/{diagram_id}/collaborate` - If the caller is the session host, terminates the session for all participants; otherwise the caller leaves the session (204 in both cases)
 
 For real-time collaborative editing, use the WebSocket API. See [[WebSocket-API-Reference]].
 

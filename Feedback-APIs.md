@@ -60,7 +60,7 @@ Server responses:
 | Status | Body | Meaning |
 |--------|------|---------|
 | `201 Created` | `UsabilityFeedback` (input + `id`, `created_by`, `created_at`) | Stored. |
-| `400 Bad Request` | `Error` | Validation failure (regex, enum, missing required field). |
+| `400 Bad Request` | `Error` | Validation failure (regex, enum, missing required field) or a database constraint violation. |
 | `401 Unauthorized` | `Error` | Missing/invalid JWT. |
 | `413 Payload Too Large` | `Error` | `verbatim` over 2048 bytes or `user_agent_data` over 4 KB. |
 
@@ -111,6 +111,16 @@ Content-Type: application/json
 | `verbatim` | No | Free text, max 2048 bytes. The UX rule is to require verbatim when the user picks any "wrong" reason — see below. |
 | `client_id` | Yes | Pattern as above. |
 | `client_version` | No | Max 32 chars. |
+
+Server responses:
+
+| Status | Meaning |
+|--------|---------|
+| `201 Created` | Stored. |
+| `400 Bad Request` | Validation failure (enum, pattern, reason/subreason rules), a `target_id` that does not exist in this threat model, or a database constraint violation. |
+| `401 Unauthorized` | Missing/invalid JWT. |
+| `403 Forbidden` / `404 Not Found` | The caller cannot access the threat model, or it does not exist. |
+| `413 Payload Too Large` | `verbatim` over 2048 bytes. |
 
 ##### False-positive reason ↔ subreason taxonomy
 

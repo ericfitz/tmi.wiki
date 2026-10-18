@@ -202,6 +202,10 @@ The collaborative diagram editing system uses a server-authoritative architectur
 3. The server creates the session and returns a WebSocket URL along with session metadata.
 4. Only users with "owner" or "writer" threat model permissions can start collaboration sessions.
 
+#### Ending a Session
+
+`DELETE /threat_models/{threat_model_id}/diagrams/{diagram_id}/collaborate` terminates the session for all participants if the caller is the session host; otherwise the caller simply leaves the session. The response is `204` in both cases.
+
 #### Joining a Session
 
 1. The user navigates to the list of available collaboration sessions, filtered by their permissions.

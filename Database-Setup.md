@@ -35,7 +35,7 @@ See [Oracle ADB Configuration](#oracle-autonomous-database-setup) for Oracle-spe
       ↓
 [Persistent Storage]
 
-[TMI Server]  →  [Redis]  →  [In-Memory Storage]
+[TMI Server]  →  [Redis]  (cache, sessions, WebSocket tickets)
 ```
 
 ## PostgreSQL Setup

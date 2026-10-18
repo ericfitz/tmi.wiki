@@ -31,8 +31,8 @@ size_download:     %{size_download}\n
 ab -n 1000 -c 10 https://api.tmi.example.com/version
 
 # WebSocket connection test
-wscat -c "wss://api.tmi.example.com/ws/diagrams/{id}" \
-  -H "Authorization: Bearer $TOKEN"
+# Obtain a ticket first (GET /ws/ticket?session_id=...); the upgrade accepts only the ticket
+wscat -c "wss://api.tmi.example.com/threat_models/{threat_model_id}/diagrams/{diagram_id}/ws?ticket=$TICKET"
 ```
 
 ### Database Performance
@@ -777,8 +777,8 @@ ab -n 10000 -c 100 -H "Authorization: Bearer $TOKEN" \
 
 # WebSocket benchmarking
 # Install: npm install -g websocket-bench
-wsbench -c 100 -n 1000 wss://api.tmi.example.com/ws/diagrams/{id} \
-  -H "Authorization: Bearer $TOKEN"
+# Each connection needs its own single-use ticket (GET /ws/ticket)
+wsbench -c 100 -n 1000 "wss://api.tmi.example.com/threat_models/{threat_model_id}/diagrams/{diagram_id}/ws?ticket=$TICKET"
 
 # Full load testing with k6
 k6 run load-test.js
