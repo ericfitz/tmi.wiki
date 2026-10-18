@@ -118,13 +118,15 @@ The `secrets.provider` key selects which backend handles `vault://` references. 
 
 ### Timmy as a worked example
 
-Timmy (the AI assistant) is **entirely operational**. There is no `timmy:` block in any bootstrap config file, and no `TMI_TIMMY_*` environment variables are required. Every `timmy.*` key — including the model selection, the provider, all API keys, and all tuning knobs — lives in `system_settings`.
+Timmy (the AI assistant) is **entirely operational**. No Timmy key is a bootstrap or required setting. Every `timmy.*` key — including the model selection, the provider, all API keys, and all tuning knobs — lives in `system_settings`, but each also accepts a YAML or `TMI_TIMMY_*` environment override. When an override is set, it wins over the database value ("db unless config explicit").
+
+Two Timmy values are validated. In a production build (`auth.build_mode == "production"`) the server refuses to start if `timmy.dump_extracted_text_to_note` is true. In any build mode it refuses to start if `timmy.llm_provider` is set to anything other than a recognized provider (`openai` or `anthropic`). The check covers both the env/YAML configuration and the effective value from the database, and writing an invalid value for either key through the settings API returns `400 invalid_input`.
 
 This means:
 
 - You can enable or disable Timmy at runtime through the admin API without restarting the server.
 - You can rotate Timmy API keys through `/admin/settings/reencrypt` without touching config files.
-- A fresh development instance with no Timmy-related environment variables will pick up Timmy's configuration from the database defaults seeded on first run.
+- A fresh development instance with no Timmy-related environment variables picks up Timmy's configuration from the database defaults seeded on first run.
 
 The broader principle: do not assume that because a setting holds a sensitive value, it must be a bootstrap setting. Check [[Configuration-Reference]] for each key's actual category.
 

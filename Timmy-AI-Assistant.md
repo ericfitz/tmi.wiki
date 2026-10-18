@@ -1,8 +1,8 @@
 # Timmy AI Assistant
 
-Timmy is TMI's planned conversational AI assistant for threat model analysis. Timmy operates within the scope of a single threat model and reasons over its data -- assets, threats, diagrams, documents, repositories, and notes -- to help you understand, analyze, and improve your threat models.
+Timmy is TMI's conversational AI assistant for threat model analysis. Timmy operates within the scope of a single threat model and reasons over its data -- assets, threats, diagrams, documents, repositories, and notes -- to help you understand, analyze, and improve your threat models.
 
-> **Status:** Timmy is under active development on the `dev/1.4.0` branch. The backend is functional: chat API endpoints, LLM integration via LangChainGo, vector embedding pipeline, content providers, and streaming responses are all implemented. The frontend chat UI is not yet implemented. See [Implementation Status](#implementation-status) below for details.
+> **Status:** Timmy is released and ships in the main server. It is disabled by default; enable it with `timmy.enabled`. The backend (chat API endpoints, LLM integration via LangChainGo, vector embedding pipeline, content providers, and streaming responses) is implemented. See [Implementation Status](#implementation-status) below for details.
 
 [Development demo video](https://youtu.be/CXW6PCrnZ1Q) (YouTube)
 
@@ -43,7 +43,7 @@ Previous chat sessions will be preserved and can be resumed.
 
 ## Implementation Status
 
-### Completed (dev/1.4.0)
+### Features
 
 - **`timmy_enabled` field** on all threat model sub-entity types: diagrams, assets, threats, documents, notes, and repositories. Defaults to `true`. Also present on team notes and project notes
 - **Database models** for chat sessions, messages, embeddings, and usage tracking (`TimmySession`, `TimmyMessage`, `TimmyEmbedding`, `TimmyUsage`)
@@ -68,17 +68,11 @@ Previous chat sessions will be preserved and can be resumed.
 - **Optional query decomposition** -- LLM-driven splitting of user queries into index-specific sub-queries (off by default)
 - **Optional cross-encoder reranking** -- API-based reranker rescores merged results from both indexes for higher-precision context
 
-### In Progress (dev/1.4.0)
-
-- **Additional content providers** ([#249](https://github.com/ericfitz/tmi/issues/249)) -- Confluence, OneDrive/SharePoint, and Google Workspace delegated access
-
-### Not Yet Implemented
-
-- **Frontend chat UI** -- Angular components for the chat page, source sidebar, and session management
+- **Additional content providers** ([#249](https://github.com/ericfitz/tmi/issues/249)) -- Confluence, OneDrive/SharePoint, and Google Workspace delegated access (closed)
 
 ### Architecture Decisions
 
-Key decisions from the [backend design discussion](https://github.com/ericfitz/tmi/blob/dev/1.4.0/docs/timmy-backend-design-discussion.md):
+Key decisions from the [backend design discussion](https://github.com/ericfitz/tmi/blob/main/docs/timmy-backend-design-discussion.md):
 
 1. **LLM integration:** Provider-agnostic via LangChainGo, allowing operators to choose their LLM provider.
 2. **Vector store:** In-memory brute-force cosine similarity search with database-serialized embeddings (rows-per-embedding). No separate vector database required. Dual indexes (text + code) with composite keys per threat model.
@@ -127,7 +121,7 @@ Verifying extractor output (PDF, DOCX, PPTX, XLSX, HTML, plain text) on real-wor
 | YAML key | `timmy.dump_extracted_text_to_note` |
 | Environment variable | `TMI_TIMMY_DUMP_EXTRACTED_TEXT_TO_NOTE` |
 | Default | `false` |
-| Allowed in production | **No** — the server refuses to start if the flag is on and `auth.build_mode == "production"` |
+| Allowed in production | **No** — the server refuses to start if the flag is on and `auth.build_mode == "production"`. This is checked on both the env/YAML value and the effective value stored in the database. Writing `true` to this setting through the settings API in a production build returns `400 invalid_input`. |
 | Note title format | `[extracted] {document.name} @ {ISO8601 timestamp}` |
 | Note body | Extracted markdown (verbatim) |
 | Trigger | Each successful extraction run by the access poller after a document transitions to accessible. Failed extractions still classify and persist diagnostics; they do **not** create a Note. |
@@ -135,7 +129,7 @@ Verifying extractor output (PDF, DOCX, PPTX, XLSX, HTML, plain text) on real-wor
 **Operator notes:**
 
 - Strictly an inspection aid. Note creation failures are logged and silently swallowed — the dump must never alter the production behavior of the pipeline.
-- The dumper is wired only when the flag is on at startup; an attempt to start with the flag enabled in a production build aborts with a clear error.
+- The dumper is wired only when the flag is on at startup; an attempt to start with the flag enabled in a production build aborts with a clear error, whether the flag comes from the environment/YAML or from the database setting.
 - When enabled, the server emits a startup `WARN` log so it's visible in dev/test that "every successful extraction will be persisted as a Note".
 
 ## Related Pages

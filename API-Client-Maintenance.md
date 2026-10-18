@@ -77,8 +77,8 @@ Client versions track the `info.version` field in the OpenAPI specification. The
 
 The OpenAPI spec lives on multiple branches of the `ericfitz/tmi` repository:
 
-- `main` -- current stable spec (currently version 1.3.0)
-- `dev/1.4.0` -- next development spec (version 1.4.0)
+- `main` -- current stable spec (OpenAPI `info.version` 2.2.0)
+- `dev/X.Y.0` -- next development spec, when a development branch exists
 
 ### Release Tags
 
@@ -115,9 +115,9 @@ python3 regenerate_go.py
 python3 regenerate_ts.py
 
 # Regenerate from a specific branch
-python3 regenerate_python.py --branch dev/1.4.0
-python3 regenerate_go.py --branch dev/1.4.0
-python3 regenerate_ts.py --branch dev/1.4.0
+python3 regenerate_python.py --branch dev/X.Y.0
+python3 regenerate_go.py --branch dev/X.Y.0
+python3 regenerate_ts.py --branch dev/X.Y.0
 
 # Regenerate from a local spec file
 python3 regenerate_python.py /path/to/tmi-openapi.json
