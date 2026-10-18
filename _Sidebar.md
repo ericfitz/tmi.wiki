@@ -10,6 +10,7 @@
 - [Authentication](Authentication)
 - [Identity Linking](Identity-Linking)
 - [Creating Your First Threat Model](Creating-Your-First-Threat-Model)
+- [Surveys and Intake](Surveys-and-Intake)
 - [Understanding the User Interface](Understanding-the-User-Interface)
 - [Working with Data Flow Diagrams](Working-with-Data-Flow-Diagrams)
 - [Managing Threats](Managing-Threats)
