@@ -63,7 +63,7 @@ TMI uses [Chainguard](https://chainguard.dev/) container images for enhanced sec
 - Daily security updates from Chainguard
 - ~57MB total image size for TMI server
 
-**Note**: Container builds exclude Oracle database support (requires CGO). For Oracle, build locally with `go build -tags oracle`.
+**Note**: The default container image (`CGO_ENABLED=0`) excludes Oracle database support. For Oracle, use the dedicated Oracle image (`Dockerfile.server-oracle`; for local development, `make dev-up DB=oracle`).
 
 ### Vulnerability Scanning
 

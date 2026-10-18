@@ -1303,7 +1303,7 @@ The tmi-ux application implements client-side session management that automatica
 
 #### Security Considerations
 
-- **Token Encryption**: Tokens are encrypted in localStorage using a browser fingerprint.
+- **Token Storage**: The server issues HttpOnly session cookies and the SPA does not need to handle the JWT directly. See [[Authentication]] (Model 1: HttpOnly Cookies).
 - **Session Fixation Prevention**: OAuth flows include CSRF protection via state parameters.
 - **Token Rotation**: Refresh tokens are rotated on each refresh.
 - **Cross-tab Behavior**: All tabs share the same token storage; logging out in one tab affects all tabs.
@@ -1345,9 +1345,9 @@ For complete session management details including sequence diagrams, see the sou
 
 6. **Owner Transfer Protection**: When an owner changes the owner field to a different user, the handler automatically adds the original owner as a principal in the authorization field with "owner" role. This prevents owners from losing access when transferring ownership.
 
-7. **Principal Duplication Validation**: Input validation prevents duplicate principals in the authorization field to maintain data integrity. Requests containing duplicate principals will be rejected as invalid.
+7. **Principal Duplication Validation**: Input validation prevents duplicate principals in the authorization field to maintain data integrity. "Duplicate" means the same principal regardless of role, so a same-principal/different-role pair is also rejected (400 `invalid_input`). Duplicate validation currently runs on threat model create, PUT and PATCH.
 
-8. **Permission Resolution for Multiple Roles**: If a user appears multiple times in the authorization field with different roles, the system grants the highest role (owner > writer > reader). However, input validation should prevent this scenario.
+8. **Permission Resolution for Multiple Roles**: A user may match several authorization entries through different principals (a direct user entry, one or more group entries, and `everyone`). When more than one entry matches, the highest matching role wins (owner > writer > reader).
 
 9. **Role Updates**: If a patch request for the authorization field includes a principal that already exists in the authorization field, the new role value will overwrite the existing role for that principal.
 
@@ -1365,7 +1365,7 @@ The system uses the following logic to determine a user's effective permissions:
 
 **Authorization List Check**: If the user is not the owner, the system checks the authorization list for their permissions. All entries in authorization are checked in accordance with rule 11.
 
-**Multiple Role Resolution**: If a user appears multiple times in the authorization list with different roles (which should be prevented by input validation), the system grants the highest role.
+**Multiple Role Resolution**: If a user matches several authorization entries (for example a direct user entry plus group entries or `everyone`), the system grants the highest matching role.
 
 **Owner-Principal Duplication**: The system gracefully handles cases where the owner also appears in the authorization list:
 - Owner in auth list with lower role: Owner field wins
@@ -1788,7 +1788,7 @@ For complete implementation details, see the source repository: `docs/reference/
 
 - **Middleware-based Authorization**: Every request is checked before reaching the handler.
 - **Resource-level Permissions**: Permissions are checked for specific resources, not just endpoints.
-- **Principle of Least Privilege**: The default role is reader; higher permissions require explicit grants.
+- **Deny by Default**: A user with no matching authorization entry (own identity, a group, or `everyone`) has no access. Reader is the lowest grantable role, not a default.
 
 ### Container Security [Backend: tmi]
 
@@ -1829,15 +1829,17 @@ For complete implementation details, see the source repository: `docs/reference/
 - Builder: `cgr.dev/chainguard/go:latest` for secure Go compilation.
 - Runtime: `cgr.dev/chainguard/static:latest` for minimal attack surface (~57 MB).
 
-**Static Binaries**: Built with `CGO_ENABLED=0` for maximum portability.
+**Static Binaries**: The default image is built with `CGO_ENABLED=0` for maximum portability.
 
 **Security Hardening**: Non-root execution (`nonroot:nonroot`), no shell in runtime.
 
 **Configuration Management**: Environment-based configuration.
 
-**Health Checks**: Comprehensive health check endpoints.
+**Health Checks**: `GET /` reports ok/degraded with database and Redis probe results; Kubernetes liveness/readiness probes use `/`. There is no `/health` endpoint. See [[API-Overview]] (Health Endpoints).
 
-**Database Support**: Container builds support PostgreSQL, MySQL, SQL Server, and SQLite. Oracle is excluded due to a CGO requirement.
+**Database Support**: The default image supports PostgreSQL, MySQL, SQL Server, and SQLite. Oracle requires the separate Oracle image (see below).
+
+**Oracle Image**: `Dockerfile.server-oracle` builds on Oracle Linux 9 with Oracle Instant Client, `CGO_ENABLED=1` and `-tags oracle`, and is used for Oracle ADB deployments (`oracle://` URLs; `make dev-up DB=oracle` for local development). See [[Configuration-Model]] for the backend table.
 
 ### Orchestration
 
@@ -1857,7 +1859,6 @@ TMI provides admin-level user and group management APIs.
 **Admin-Only APIs (Cross-Provider)** --- all implemented:
 - `GET/PATCH/DELETE /admin/users` - List, update, and delete users across all providers.
 - `GET/POST/PATCH/DELETE /admin/groups` - Manage groups, including provider-independent groups (`provider="*"`).
-- Group deletion currently returns 501 (placeholder for future implementation).
 
 **SAML UI-Driven APIs (Provider-Scoped)** --- all implemented:
 - `GET /saml/providers/{idp}/users` - List users for SAML provider autocomplete.

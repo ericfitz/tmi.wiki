@@ -194,6 +194,8 @@ The database backend is selected automatically from the URL scheme of `database.
 | `mysql://` | MySQL |
 | `sqlserver://` | SQL Server |
 
+`oracle://` requires the Oracle server image (`Dockerfile.server-oracle`); the default image is built without Oracle support.
+
 See [[Database-Setup]] for backend-specific setup instructions.
 
 ---
