@@ -196,14 +196,14 @@ See [[Security-Best-Practices]] for detailed security guidance.
 
 ## Real-time Collaboration
 
-### Why can't I edit when another user is editing?
-When multiple users edit simultaneously, TMI uses edit locks to prevent conflicts. Wait for the other user to finish or ask them to release the lock.
+### What happens when another user edits at the same time?
+TMI does not lock diagram elements. In a collaboration session the server applies operations one at a time in arrival order; it rejects only structural conflicts (for example, adding a cell that already exists, or updating a cell that was removed), and the client then resynchronizes. If two users change the same existing cell, the later change wins. REST updates use optimistic locking with `If-Match` (a stale version returns `409` `version_mismatch`). See [[WebSocket-API-Reference]].
 
 ### How is real-time editing implemented?
 Real-time editing uses WebSocket connections:
 - Client connects via `ws://` (development) or `wss://` (production)
 - Changes broadcast to all connected clients
-- Concurrent edits managed through Redis locks
+- Operations are applied one at a time in arrival order (see [[WebSocket-API-Reference]])
 - Changes synchronized to PostgreSQL
 
 See [[Working-with-Data-Flow-Diagrams]] for usage.

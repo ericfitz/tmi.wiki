@@ -102,7 +102,6 @@ Relational database storing persistent threat model data including models, diagr
 ### Redis
 In-memory cache and message broker providing:
 - Real-time WebSocket connection management
-- Edit lock coordination for concurrent editing
 - Session cache
 - Temporary data storage
 
@@ -141,8 +140,8 @@ Sensitive configuration values including passwords, API keys, and OAuth credenti
 ### Real-time Editing
 Multiple users simultaneously editing a diagram with automatic synchronization via WebSocket.
 
-### Edit Lock
-Mechanism preventing conflicting edits when multiple users modify the same diagram element. Managed through Redis.
+### Optimistic Locking
+Mechanism preventing lost updates on REST writes: each resource carries a version, and clients send it in the `If-Match` header; a stale version is rejected with `409` (`version_mismatch`). For live collaboration, see Presenter Mode and [[WebSocket-API-Reference]].
 
 ### Change Notification
 Real-time notification to all connected clients when a diagram is modified.

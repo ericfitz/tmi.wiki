@@ -109,7 +109,7 @@ In production, use `wss://` with the deployment hostname.
 - Presence detection
 - Live cursor tracking
 - Conflict resolution
-- Edit locking
+- Presenter mode
 - User notifications via dedicated WebSocket channel
 
 See [[WebSocket-API-Reference]] for detailed protocol documentation.

@@ -305,7 +305,7 @@ You can also use security boundaries to express:
 
 - Multiple users can edit simultaneously
 - Changes appear immediately
-- Automatic conflict resolution
+- Conflicting edits are resolved in arrival order (the later change wins)
 
 ### Presenter Mode
 
@@ -313,7 +313,7 @@ Presenter mode (indicated by a podium icon) is a collaboration feature where one
 
 The host (the person who initiated the collaboration session) is the default presenter, but anyone can be assigned the presenter role. The current presenter always has a podium icon next to their name in the participants list.
 
-**Requesting presenter mode**: If you are not the presenter, click the "Request Presenter" (raise hand) button. The current presenter is then asked whether to transfer presenter mode to you.
+**Requesting presenter mode**: If you are not the presenter, click the "Request Presenter" (raise hand) button. The host is then asked whether to grant presenter mode to you; if the host is not connected the request is denied automatically.
 
 **Reclaiming presenter mode**: If you are the host, you can take back presenter mode at any time from the participants list.
 
@@ -324,7 +324,7 @@ The host (the person who initiated the collaboration session) is the default pre
 - **Review together**: Use for design sessions - you can use TMI as a virtual whiteboard
 - **Communicate**: Let others know if you're going to make a change
 - **Slow down**: Changes take a small amount of time to reach the server, be stored, propagate to all participants, and render on their screens
-- **One at a time**: If multiple people make changes simultaneously, the server processes them first-in-first-out. This means that conflicting changes may produce unexpected results, and one person's change may be overwritten
+- **One at a time**: If multiple people make changes simultaneously, the server processes them one at a time in the order they arrive. It rejects only structural conflicts (for example, adding a cell that already exists, or updating or removing a cell that no longer exists), and your client then resynchronizes. If two people change the same existing cell, both changes are applied and the later one overwrites the earlier
 
 ## Exporting Diagrams
 

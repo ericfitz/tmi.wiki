@@ -9,8 +9,8 @@ The WebSocket API enables real-time collaboration on data flow diagrams. It supp
 - **Real-time editing** -- Multiple users editing the same diagram simultaneously
 - **Presence detection** -- See who is viewing or editing a diagram
 - **Live cursors** -- Track the presenter's cursor position in real time
-- **Conflict resolution** -- Automatic handling of concurrent edits via update vectors
-- **Undo/Redo** -- Per-user collaborative operation history
+- **Concurrent edits** -- Operations are applied in arrival order; only structural conflicts are rejected (`operation_rejected`)
+- **Undo/Redo** -- One shared operation history per session
 - **Presenter mode** -- Guided walkthroughs with cursor and selection sharing
 
 The formal machine-readable specification is the [AsyncAPI document](https://github.com/ericfitz/tmi/blob/master/docs/reference/apis/tmi-asyncapi.yml) (AsyncAPI 3.0.0, version 1.0.0). You can view it interactively in [AsyncAPI Studio](https://studio.asyncapi.com/).
@@ -283,7 +283,7 @@ Requests that cell changes be applied to the diagram.
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `operation_id` | UUID | Yes | Client-generated unique identifier for this operation |
-| `base_vector` | integer | No | Client's `update_vector` when the operation was created, used for conflict detection |
+| `base_vector` | integer | No | Client's `update_vector` when the operation was created. Accepted but currently ignored by the server |
 | `operation.type` | string | Yes | Must be `"patch"` |
 | `operation.cells` | array | Yes | Array of cell operations (see below) |
 
@@ -664,7 +664,7 @@ Contains the full diagram state. Sent on initial connection and in response to a
 
 #### undo_request
 
-Requests that the server undo the user's last operation.
+Requests that the server undo the most recent operation in the session (by any participant). The result is broadcast to all participants.
 
 **Sent by**: Writer user (client to server)
 

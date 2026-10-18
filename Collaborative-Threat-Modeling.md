@@ -177,12 +177,13 @@ The audit trail is accessible via the threat model's audit trail page and suppor
 
 ## Notifications
 
-TMI provides server-side notification infrastructure via a WebSocket-based notification hub. Notification types include:
+TMI provides server-side notification infrastructure via a WebSocket-based notification hub at `/ws/notifications` (JWT-authenticated). The events currently emitted are:
 
-- Threat model created, updated, deleted, or shared.
-- Collaboration session started or ended.
-- User joined or left a collaboration session.
-- System announcements and maintenance notices.
+- `threat_model_created`, `threat_model_updated` and `threat_model_deleted`.
+- `user_joined` and `user_left`, which fire when a user connects to or disconnects from the notification hub (not a collaboration session).
+- `heartbeat` (keep-alive).
+
+The following message types are defined but reserved; the server does not yet emit them: `threat_model_shared`, `collaboration_started`, `collaboration_ended`, `collaboration_invite`, and the system announcement, maintenance and update types.
 
 ## Technical Architecture
 
@@ -209,13 +210,15 @@ The collaborative diagram editing system uses a server-authoritative architectur
 #### Editing During Collaboration
 
 1. The user makes a change to the diagram.
-2. The client sends a `diagram_operation_request` message to the server via WebSocket, including its current `base_vector`.
+2. The client sends a `diagram_operation_request` message to the server via WebSocket, optionally including its `base_vector` (currently accepted but not compared by the server).
 3. The server validates the operation, applies it, updates the `update_vector`, and broadcasts a `diagram_operation_event` to all connected clients.
-4. On conflict, the server sends an `operation_rejected` message to the originating client with the rejection reason and the current `update_vector`. The client then resynchronizes by sending a new `sync_request`.
+4. On a structural conflict, the server sends an `operation_rejected` message to the originating client with the rejection reason and the current `update_vector`. The client then resynchronizes by sending a new `sync_request`.
 
 ### Conflict Resolution
 
-- **Update Vector**: Each diagram has an `update_vector` (an integer) used for conflict detection. Clients send their `base_vector` with each operation.
+- **Update Vector**: Each diagram has an `update_vector` (an integer) that increases with each accepted operation. Clients may send a `base_vector` with each operation, but the server accepts and ignores it; conflicts are not detected by comparing vectors.
+- **Serialized Operations**: The server processes operations one at a time per session, in arrival order.
+- **Structural Conflicts Only**: The server rejects an operation (`operation_rejected`, with a resync request) only when it adds a cell that already exists, or updates or removes a cell that does not exist. Concurrent edits to the same existing cell are last-write-wins.
 - **Server-Authoritative State**: The server maintains the canonical state and assigns monotonically increasing sequence numbers to accepted operations.
 - **Optimistic Updates**: Changes are applied locally first and rolled back if the server rejects them via an `operation_rejected` message.
 - **Resynchronization**: After a rejection, the client sends a `sync_request`. The server responds with either a `diagram_state` (full state) or a `sync_status_response` (if the client is already current).
@@ -269,7 +272,7 @@ For the complete message type reference, see the [[WebSocket-API-Reference]].
 The DFD editor uses AntV X6 (v2.19.x) for graph visualization. For the full X6 API reference, see [[DFD-Graphing-Library-Reference]].
 
 - **Event Tracking**: Listens for `node:added`, `node:removed`, `node:change:position`, `node:change:size`, `node:change:parent`, `node:moved`, `edge:added`, `edge:removed`, and attribute change events.
-- **History Management**: A custom `AppHistoryService` provides collaborative undo and redo with per-user operation stacks.
+- **History Management**: A custom `AppHistoryService` manages undo and redo on the client. The server keeps one shared operation history per collaboration session; `undo_request` reverts the most recent operation in the session (whoever made it) and broadcasts the result to all participants.
 - **Remote Operations**: `AppRemoteOperationHandler` converts incoming WebSocket `CellOperation` messages to the internal `GraphOperation` format and applies them without triggering history recording or re-broadcasting.
 - **Presenter Cursor Broadcasting**: `UiPresenterCursorService` tracks and sends the cursor position when the current user is the presenter.
 - **Presenter Cursor Display**: `UiPresenterCursorDisplayService` renders incoming presenter cursor positions with custom styling and synthetic hover effects.
