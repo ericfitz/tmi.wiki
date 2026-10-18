@@ -224,8 +224,9 @@ def create_threat_model():
             'description': 'Comprehensive threat model for production APIs',
             'authorization': [
                 {
-                    'subject': 'security-team',
-                    'subject_type': 'group',
+                    'principal_type': 'group',
+                    'provider': 'tmi',
+                    'provider_id': 'security-team',
                     'role': 'writer'
                 }
             ],
@@ -341,9 +342,10 @@ type ThreatModel struct {
 }
 
 type Authorization struct {
-    Subject     string `json:"subject"`
-    SubjectType string `json:"subject_type"`
-    Role        string `json:"role"`
+    PrincipalType string `json:"principal_type"`
+    Provider      string `json:"provider"`
+    ProviderID    string `json:"provider_id"`
+    Role          string `json:"role"`
 }
 
 func createThreatModel() (*ThreatModel, error) {
@@ -352,9 +354,10 @@ func createThreatModel() (*ThreatModel, error) {
         Description: "Comprehensive threat model for production APIs",
         Authorization: []Authorization{
             {
-                Subject:     "security-team",
-                SubjectType: "group",
-                Role:        "writer",
+                PrincipalType: "group",
+                Provider:      "tmi",
+                ProviderID:    "security-team",
+                Role:          "writer",
             },
         },
         Metadata: map[string]interface{}{
@@ -430,7 +433,7 @@ def create_diagram(threat_model_id):
         headers=headers,
         json={
             'name': 'System Architecture',
-            'type': 'dfd_v2'
+            'type': 'DFD-1.0.0'
         }
     )
 

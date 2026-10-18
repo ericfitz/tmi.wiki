@@ -53,8 +53,9 @@ The special "everyone" group grants access to all authenticated users:
   "owner": "admin@example.com",
   "authorization": [
     {
-      "subject": "everyone",
-      "subject_type": "group",
+      "principal_type": "group",
+      "provider": "*",
+      "provider_id": "everyone",
       "role": "reader"
     }
   ]

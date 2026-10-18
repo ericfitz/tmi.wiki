@@ -161,8 +161,9 @@ A pseudo-group that grants access to all authenticated users. Useful for organiz
 
 ```json
 {
-  "subject": "everyone",
-  "subject_type": "group",
+  "principal_type": "group",
+  "provider": "*",
+  "provider_id": "everyone",
   "role": "reader"
 }
 ```

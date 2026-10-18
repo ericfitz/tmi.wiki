@@ -750,9 +750,9 @@ SAML groups enable fine-grained access control:
 {
   "authorization": [
     {
-      "subject": "security-team",
-      "subject_type": "group",
-      "idp": "saml_okta",
+      "principal_type": "group",
+      "provider": "saml_okta",
+      "provider_id": "security-team",
       "role": "writer"
     }
   ]
