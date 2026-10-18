@@ -200,7 +200,7 @@ The collaborative diagram editing system uses a server-authoritative architectur
 1. A user loads a diagram locally.
 2. The user initiates collaboration via the UI, which triggers a REST API call to start or join a session.
 3. The server creates the session and returns a WebSocket URL along with session metadata.
-4. Only users with "owner" or "writer" threat model permissions can start collaboration sessions.
+4. Any user with at least reader access to the threat model can start or join a collaboration session; if a session already exists for the diagram, the existing session is returned. Only users with "owner" or "writer" permissions can make changes to the diagram during the session.
 
 #### Ending a Session
 
