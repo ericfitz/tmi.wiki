@@ -87,11 +87,11 @@ needs_revision --submit--> submitted
 
 There are no separate submit, approve or return endpoints. Every transition is a `PATCH` that sets `/status`:
 
-- A requester submits with `PATCH /intake/survey_responses/{survey_response_id}` setting `/status` to `submitted` (allowed while the response is `draft` or `needs_revision`; otherwise `409`).
+- A requester submits with `PATCH /intake/survey_responses/{survey_response_id}` setting `/status` to `submitted` (allowed while the response is `draft` or `needs_revision`; otherwise `409`). Through intake endpoints a requester can set `/status` only to `draft` or `submitted`; any other target returns `400 invalid_input`, so a requester cannot approve their own response. `PUT` and create carry no status.
 - A reviewer approves or returns with `PATCH /triage/survey_responses/{survey_response_id}` setting `/status` to `ready_for_review` or `needs_revision`. Moving to `needs_revision` requires `revision_notes`.
 - `POST /triage/survey_responses/{survey_response_id}/create_threat_model` requires the response to be `ready_for_review` (otherwise `409`), and returns `409` if a threat model was already created. It creates the threat model, copies answers into its metadata, makes the response owner the threat model owner, stores `created_threat_model_id`, and moves the response to `review_created`. The response contains `threat_model_id` and `survey_response_id`.
 
-The server checks that a status value is one of the five above (an unknown value or a missing `revision_notes` returns `400 invalid_input`), but it does not enforce the order of transitions. Treat the flow above as the intended process.
+The server checks that a status value is one of the five above (an unknown value or a missing `revision_notes` returns `400 invalid_input`), and intake callers are limited to `draft` and `submitted`, but the server does not enforce the order of transitions. Treat the flow above as the intended process.
 
 Updates use optimistic locking; send `If-Match` with the version from the last read (see [[API-Overview]]).
 
