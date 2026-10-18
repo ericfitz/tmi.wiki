@@ -293,9 +293,12 @@ You can also use security boundaries to express:
 ### Creating Linked Threats
 
 1. Create or edit a threat.
-2. Find the "Linked Components" section.
-3. Select the diagram components affected by the threat.
-4. Save.
+2. Use the **Diagram** dropdown to associate the threat with a diagram.
+3. Use the **Cell** dropdown to associate the threat with a specific element within the selected diagram.
+4. Use the **Asset** dropdown to associate the threat with a data asset.
+5. Save.
+
+Each threat can be linked to one diagram, one cell, and one asset. See [[Managing-Threats]] for details.
 
 > **Note**: If you select a component or flow and create a threat from within the diagram editor using the "Create Threat" button, the threat is automatically linked to the selected component in the current diagram.
 

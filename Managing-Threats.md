@@ -85,7 +85,7 @@ You can also create threats from within a [[Working-with-Data-Flow-Diagrams|data
 - **Description** -- Detailed explanation of the threat (max 500 characters)
 - **Threat Type** -- One or more categories from the threat model's framework (for example, Spoofing or Tampering for STRIDE); supports multi-select
 - **Severity** -- Critical, High, Medium, Low, Informational, or Unknown (see [Threat Severity Values](#threat-severity-values))
-- **Score** -- Numeric risk score
+- **Score** -- Numeric score from 0 to 10 in 0.1 steps (for example, a CVSS base score)
 - **Priority** -- Immediate (P0), High (P1), Medium (P2), Low (P3), or Deferred (P4) (see [Threat Priority Values](#threat-priority-values))
 - **Status** -- Lifecycle status of the threat (see [Threat Status Values](#threat-status-values))
 - **Mitigated** -- Boolean flag indicating whether the threat has been mitigated
@@ -187,7 +187,7 @@ TMI uses the following priority values for threats:
 
 TMI provides two complementary ways to quantify threat risk:
 
-- **Score** -- A numeric score field on each threat for manual or calculated risk values.
+- **Score** -- A numeric score field (0 to 10 in 0.1 steps) on each threat for manual or calculated risk values.
 - **CVSS** -- Built-in support for CVSS 3.1 and CVSS 4.0 vector strings with automatic score calculation through the integrated CVSS calculator dialog.
 
 The **Severity** field (Critical through Informational) provides a qualitative risk classification independent of the numeric score.

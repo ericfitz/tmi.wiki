@@ -1139,7 +1139,7 @@ Authorization: Bearer {admin-token}
 ### Transfer User Ownership
 
 ```http
-POST /admin/users/{internal_uuid}/transfer
+POST /admin/users/{user_id}/transfer
 Authorization: Bearer {admin-token}
 ```
 

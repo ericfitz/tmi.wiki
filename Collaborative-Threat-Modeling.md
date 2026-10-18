@@ -99,6 +99,8 @@ Access to threat models is managed through the authorization list on the threat 
 - Can manage the authorization list.
 - Can transfer ownership.
 
+Ownership is transferred by changing the threat model's owner field; the former owner keeps an owner-role entry in the authorization list. A threat model has one owner field, but additional users or groups can hold the owner role through the authorization list, and all of them pass owner checks. To move all of a user's owned resources to another user at once, use `POST /me/transfer` (or, for administrators, `POST /admin/users/{user_id}/transfer`); see [[REST-API-Reference]].
+
 **Writer**:
 
 - Can edit all content.

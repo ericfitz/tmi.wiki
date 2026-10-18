@@ -26,7 +26,7 @@ This guide walks you through creating your first threat model in TMI, from start
      - **LINDDUN** -- for privacy threat modeling
      - **DIE** -- Distributed, Immutable, Ephemeral
      - **PLOT4ai** -- for AI system threats
-   - **Confidential** (toggle, if enabled by your administrator): Confidential threat models are not automatically shared with the Security Reviewers group. This setting cannot be changed after creation.
+   - **Confidential** (toggle, if enabled by your administrator): Non-confidential threat models are automatically shared with the built-in `security-reviewers` group with the owner role; confidential threat models are instead shared with the `confidential-project-reviewers` group (also with the owner role). Group membership comes from your identity provider's groups or, when `auth.everyone_is_a_reviewer` is enabled, from all users. This setting cannot be changed after creation.
 
 3. **Click "Create"**
 
