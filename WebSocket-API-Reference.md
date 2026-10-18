@@ -51,7 +51,7 @@ There is no separate PUT endpoint for joining. The POST endpoint is idempotent a
 
 - Returns `200` with `{ "ticket": "opaque-token" }`
 - Ticket expires after 30 seconds and is single-use
-- Requires JWT Bearer authentication
+- Requires JWT Bearer authentication (this is a REST endpoint; the WebSocket upgrade itself accepts only the ticket)
 - Validates that you have read access to the session's threat model
 
 ## WebSocket Endpoint

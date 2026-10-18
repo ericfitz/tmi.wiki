@@ -446,7 +446,7 @@ CORS is enabled for browser-based clients. You configure allowed origins via the
 export TMI_CORS_ALLOWED_ORIGINS="https://app.example.com,https://dashboard.example.com"
 ```
 
-In development mode (`TMI_IS_DEV=true`), any origin is reflected back (permissive but not wildcard). In production, only configured origins are allowed. Wildcard (`*`) is not permitted because credentials are supported.
+When `TMI_LOG_IS_DEV=true` (the default; set it to `false` in production), any origin is reflected back (permissive but not wildcard). In production, only configured origins are allowed. Wildcard (`*`) is not permitted because credentials are supported.
 
 ## SDKs and Client Libraries
 

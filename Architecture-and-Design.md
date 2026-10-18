@@ -1597,8 +1597,8 @@ ws://localhost:8080/threat_models/{tm_id}/diagrams/{diagram_id}/ws
 ```
 
 **Authenticated WebSocket connections**:
-- The WebSocket endpoint is behind JWT authentication middleware (Bearer token in the HTTP header).
-- A ticket-based authentication flow is also available: clients first request a short-lived ticket via `GET /ws/ticket?session_id={id}`, then present the ticket when connecting.
+- The WebSocket upgrade authenticates only via a short-lived, single-use ticket in the `ticket` query parameter. Bearer headers and cookies are ignored on the upgrade.
+- Clients first request a ticket via `GET /ws/ticket?session_id={id}` (a normal JWT-authenticated REST call), then present it when connecting. See [[Authentication]] for the rationale.
 - Tickets expire after 30 seconds and are single-use.
 - User permissions are validated on connection (read access to the threat model is required).
 - The user is added to the collaboration session upon connection.

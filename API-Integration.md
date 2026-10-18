@@ -742,36 +742,50 @@ class TMIOAuth {
   }
 
   // Handle OAuth callback (call this in your /oauth2/callback page)
-  // Tokens are delivered via URL fragments (after #), not query parameters
+  // The authorization code arrives in the query string; exchange it for tokens at POST /oauth2/token
   async handleCallback() {
-    const hash = window.location.hash.substring(1); // Remove leading '#'
-    const params = new URLSearchParams(hash);
+    const params = new URLSearchParams(window.location.search);
 
-    const accessToken = params.get("access_token");
-    const refreshToken = params.get("refresh_token");
+    const code = params.get("code");
     const state = params.get("state");
     const error = params.get("error");
 
     if (error) throw new Error(`OAuth error: ${error}`);
-    if (!accessToken) throw new Error("Missing access token in callback");
+    if (!code) throw new Error("Missing authorization code in callback");
 
     // Verify state for CSRF protection
     const storedState = sessionStorage.getItem("oauth_state");
     if (state && state !== storedState) throw new Error("Invalid state parameter");
 
+    const codeVerifier = sessionStorage.getItem("pkce_verifier");
     sessionStorage.removeItem("oauth_state");
     sessionStorage.removeItem("pkce_verifier");
 
+    // Exchange the code (plus PKCE verifier) for tokens
+    const response = await fetch(`${this.tmiServerUrl}/oauth2/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include", // accept the HttpOnly session cookies, when enabled
+      body: JSON.stringify({
+        grant_type: "authorization_code",
+        code: code,
+        code_verifier: codeVerifier,
+        redirect_uri: `${window.location.origin}/oauth2/callback`,
+      }),
+    });
+    if (!response.ok) throw new Error(`Token exchange failed: ${response.status}`);
+    const tokens = await response.json();
+
     // Store tokens
-    const expiresIn = parseInt(params.get("expires_in") || "3600", 10);
-    localStorage.setItem("tmi_access_token", accessToken);
-    if (refreshToken) localStorage.setItem("tmi_refresh_token", refreshToken);
+    const expiresIn = tokens.expires_in || 3600;
+    localStorage.setItem("tmi_access_token", tokens.access_token);
+    if (tokens.refresh_token) localStorage.setItem("tmi_refresh_token", tokens.refresh_token);
     localStorage.setItem("tmi_token_expires", Date.now() + expiresIn * 1000);
 
-    // Clear fragment from URL to prevent token exposure
+    // Clear the code from the URL
     window.history.replaceState({}, document.title, window.location.pathname);
 
-    return { access_token: accessToken, refresh_token: refreshToken, expires_in: expiresIn };
+    return tokens;
   }
 
   // Make authenticated API calls
@@ -854,8 +868,8 @@ const tmiAuth = new TMIOAuth("http://localhost:8080");
 // Login with Google (login is async because it generates PKCE challenge)
 document.getElementById("google-login").onclick = () => tmiAuth.login("google").catch(console.error);
 
-// Handle callback (in your /oauth2/callback page, tokens arrive via URL fragment)
-if (window.location.pathname === "/oauth2/callback" && window.location.hash) {
+// Handle callback (in your /oauth2/callback page, the authorization code arrives in the query string)
+if (window.location.pathname === "/oauth2/callback" && window.location.search) {
   tmiAuth.handleCallback()
     .then(() => window.location.href = "/dashboard")
     .catch(error => {
@@ -1050,17 +1064,17 @@ TMI uses OAuth 2.0 authentication in two modes:
 GET /oauth2/authorize?idp=google&client_callback=https://app.example.com/callback&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&state=RANDOM_STATE
 ```
 
-The server redirects to Google OAuth, handles the IdP callback, and then redirects the user to your `client_callback` URL with tokens delivered via URL fragments.
+The server redirects to Google OAuth, handles the IdP callback, and then redirects the user to your `client_callback` URL with an authorization code and your `state` in the query string.
 
 #### 2. Handle Callback
 
-TMI redirects the user's browser to your `client_callback` with tokens in the URL fragment:
+TMI redirects the user's browser to your `client_callback` with an authorization code (no tokens) in the query string:
 
 ```
-https://app.example.com/callback#access_token=eyJhbGc...&refresh_token=abc123&token_type=Bearer&expires_in=3600&state=RANDOM_STATE
+https://app.example.com/callback?code=AUTH_CODE&state=RANDOM_STATE
 ```
 
-Extract tokens from `window.location.hash` (not `window.location.search`). See [OAuth Token Delivery via URL Fragments](#oauth-token-delivery-via-url-fragments) for implementation details.
+Verify `state`, then exchange the code and your PKCE `code_verifier` at `POST /oauth2/token` (see [Token Exchange with PKCE Verifier](#pkce-implementation-rfc-7636) below). The JSON response contains the tokens; when cookies are enabled the server also sets HttpOnly session cookies. See [OAuth Token Delivery](#oauth-token-delivery) for the difference with SAML.
 
 #### 3. Use Token
 
@@ -1372,22 +1386,21 @@ curl "http://localhost:8080/oauth2/authorize?idp=tmi&login_hint=alice"
 
 **Note**: The `login_hint` parameter must be 3-20 characters, alphanumeric plus hyphens (e.g., `alice`, `qa-user`).
 
-### OAuth Token Delivery via URL Fragments
+### OAuth Token Delivery
 
 <!-- Migrated from: docs/developer/integration/oauth-token-delivery-change.md on 2026-01-24 -->
 
-Both OAuth and SAML authentication flows deliver JWT tokens via **URL fragments** (the portion after `#`) rather than query parameters (the portion after `?`).
+Token delivery differs by flow:
 
-**Token Delivery Format**:
+- **OAuth (PKCE)**: the redirect to your `client_callback` carries only an authorization code and `state` in the query string (`?code=...&state=...`). The client exchanges the code at `POST /oauth2/token`, which returns the tokens as JSON and, when cookies are enabled, also sets HttpOnly `tmi_access_token` and `tmi_refresh_token` cookies.
+- **SAML**: when a client callback is stored, the redirect carries the tokens in the **URL fragment** (the portion after `#`), so they do not appear in server access logs, reverse proxy logs or Referrer headers.
+
+**SAML Token Delivery Format**:
 ```
-https://your-app.com/callback#access_token=eyJhbGc...&refresh_token=abc123&token_type=Bearer&expires_in=3600&state=xyz
+https://your-app.com/callback#access_token=eyJhbGc...&refresh_token=abc123&token_type=Bearer&expires_in=3600
 ```
 
-**Why URL fragments?**
-
-URL fragments are never sent to the server, which prevents tokens from appearing in server access logs, reverse proxy logs, browser history (on most browsers), and Referrer headers when navigating away. This approach follows the OAuth 2.0 implicit flow specification ([RFC 6749](https://datatracker.ietf.org/doc/html/rfc6749)) and provides a consistent token delivery method for both OAuth and SAML flows.
-
-**Client-Side Token Extraction**:
+**Client-Side Token Extraction (SAML fragment)**:
 
 ```typescript
 // Extract tokens from URL fragment
@@ -1461,7 +1474,7 @@ export function OAuthCallback() {
 }
 ```
 
-**Important**: Always read tokens from `window.location.hash`, not `window.location.search`.
+**Important**: For SAML, always read tokens from `window.location.hash`, not `window.location.search`. For OAuth (PKCE), read the `code` from `window.location.search`.
 
 ## Error Handling
 

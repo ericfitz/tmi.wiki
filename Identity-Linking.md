@@ -46,12 +46,12 @@ On the callback, TMI:
 ### Step 3: Fetch pending link details
 
 ```http
-GET /me/identities/link/pending/{token}
+GET /me/identities/link/pending/{link_id}
 Authorization: Bearer <any valid interactive JWT>
 ```
 
 Requirements:
-- The JWT's user UUID must match the UUID stored in the pending link → `403` or `404` if mismatched or expired.
+- The JWT's user UUID must match the UUID stored in the pending link → `404` (same response body) if the link is missing, expired or belongs to another user, so the response does not reveal whether a link exists. `403` is returned only for service-account tokens.
 - Token is **not consumed** by this GET — only the confirm POST consumes it.
 
 Response:
@@ -221,7 +221,7 @@ The `(provider, provider_user_id)` unique constraint ensures each upstream ident
 The confirmation screen and flow wiring are implemented in **tmi-ux**. If you are building a custom client:
 
 1. Handle the `client_callback` redirect, extracting the `pending_token` query parameter.
-2. `GET /me/identities/link/pending/{token}` to fetch both identities.
+2. `GET /me/identities/link/pending/{link_id}` to fetch both identities.
 3. Render a confirmation screen with **both** identity names visible and explicit "grants sign-in access" copy — do not skip this step.
 4. `POST /me/identities/link/confirm` with `{"token": "..."}`.
 5. Handle 401 (step-up required): prompt the user to re-authenticate freshly before retrying confirm.

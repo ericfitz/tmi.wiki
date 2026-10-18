@@ -450,7 +450,7 @@ All identity-link endpoints are user-scoped (`/me/identities*`). They require an
 | Method | Path | Purpose |
 |---|---|---|
 | `POST` | `/me/identities/link/start?idp={provider}` | Begin link flow — returns authorization URL with `prompt=select_account` |
-| `GET` | `/me/identities/link/pending/{token}` | Fetch pending link details for the confirmation screen |
+| `GET` | `/me/identities/link/pending/{link_id}` | Fetch pending link details for the confirmation screen |
 | `POST` | `/me/identities/link/confirm` | Commit the bind — step-up fresh required |
 | `GET` | `/me/identities` | List primary identity + all linked identities |
 | `DELETE` | `/me/identities/{id}` | Unlink a linked identity — step-up fresh required |
@@ -467,7 +467,7 @@ All identity-link endpoints are user-scoped (`/me/identities*`). They require an
    → TMI stages a pending link in Redis (5-min TTL, one-time token)
    → Redirects to allowlisted client_callback with pending token
 
-3. tmi-ux fetches GET /me/identities/link/pending/{token}
+3. tmi-ux fetches GET /me/identities/link/pending/{link_id}
    → Gets both identities (A = existing account, B = new IdP) for display
    → Renders: "Linking GitHub <B> to your account <A> — this grants B sign-in access"
 
@@ -618,7 +618,9 @@ This means a request that includes both a Bearer header and a cookie will authen
 | ---------------- | ---------------- | ------------------------------------- |
 | Access token     | 1 hour (3600s)   | `TMI_JWT_EXPIRATION_SECONDS`          |
 | Refresh token    | 7 days           | `TMI_REFRESH_TOKEN_DAYS`              |
-| Absolute session | 7 days           | `TMI_SESSION_ABSOLUTE_LIFETIME_HOURS` |
+| Absolute session | 7 days           | `TMI_SESSION_LIFETIME_DAYS`           |
+
+The absolute session lifetime is enforced at refresh-token rotation, using the session's original creation time. Once it is exceeded, the refresh fails and the user must log in again.
 
 ### JWT Signing Methods
 
@@ -694,9 +696,11 @@ Set the allowed origins via `TMI_CORS_ALLOWED_ORIGINS`:
 # Production: explicit list of allowed origins
 TMI_CORS_ALLOWED_ORIGINS=https://app.tmi.dev,https://admin.tmi.dev
 
-# Development: TMI allows any origin when TMI_BUILD_MODE=dev
-TMI_BUILD_MODE=dev
+# Development: TMI reflects any origin when TMI_LOG_IS_DEV=true (the default)
+TMI_LOG_IS_DEV=true
 ```
+
+`TMI_LOG_IS_DEV` (`logging.is_dev`) defaults to `true`, so production deployments must set `TMI_LOG_IS_DEV=false`. `TMI_BUILD_MODE` governs the test provider (`login_hint`) and production guards, not CORS.
 
 > **Note**: WebSocket connections have a separate origin-checking setting, `WEBSOCKET_ALLOWED_ORIGINS`, which is not part of CORS but serves a similar purpose. In production, both should typically be set to the same values. See [WebSocket Origin Checking](#websocket-origin-checking) for details.
 
@@ -769,7 +773,7 @@ If you must deploy on different registrable domains, be aware that:
 If your deployment includes a Content Security Policy, ensure it allows:
 
 - `connect-src` includes the TMI API server origin (for fetch/XHR requests).
-- `default-src` or `script-src` does not block inline scripts needed for token extraction from URL fragments on the callback page.
+- `default-src` or `script-src` does not block inline scripts needed for token extraction from URL fragments on the callback page (SAML flow).
 - `frame-ancestors` is set appropriately if TMI-UX may be embedded in an iframe.
 
 ### Summary: Security Configuration Checklist
@@ -900,11 +904,12 @@ TMI_CORS_ALLOWED_ORIGINS=https://app.tmi.dev,https://admin.tmi.dev
 WEBSOCKET_ALLOWED_ORIGINS=https://app.tmi.dev,https://admin.tmi.dev
 ```
 
-**In development mode** (`TMI_BUILD_MODE=dev`), all WebSocket origins are accepted. In production mode, the origin must match one of:
+**When `TMI_LOG_IS_DEV=true`** (the default), all WebSocket origins are accepted. Otherwise, the origin must match one of:
 
+- A loopback host
 - The request host
 - The TLS subject name
-- A value in `WEBSOCKET_ALLOWED_ORIGINS`
+- A value in `TMI_CORS_ALLOWED_ORIGINS` or `WEBSOCKET_ALLOWED_ORIGINS` (the latter is additive to the CORS list)
 
 If the origin check fails, the server rejects the upgrade request with a `403 Forbidden` response before the WebSocket connection is established.
 
@@ -973,15 +978,25 @@ curl "http://localhost:8080/oauth2/authorize?idp=tmi&login_hint=alice"
 
 The `login_hint` parameter must be 3-20 characters, alphanumeric plus hyphens. This provider is only available when explicitly enabled and should never be used in production.
 
-## Token Delivery via URL Fragments
+## Token Delivery
 
-Both OAuth and SAML authentication flows deliver tokens via **URL fragments** (the portion after `#`) rather than query parameters. This prevents tokens from appearing in server logs, proxy logs, browser history, and Referrer headers.
+Token delivery differs by flow.
+
+**OAuth (PKCE).** Tokens are never placed in the redirect URL. After the identity provider callback, TMI redirects to the `client_callback` with only an authorization code and state in the query string:
 
 ```
-https://your-app.com/callback#access_token=eyJhbGc...&refresh_token=abc123&token_type=Bearer&expires_in=3600&state=xyz
+https://your-app.com/callback?code=abc123&state=xyz
 ```
 
-Clients must extract tokens from `window.location.hash`, not `window.location.search`. See [[API-Integration#oauth-token-delivery-via-url-fragments]] for implementation examples.
+The client exchanges the code (with its PKCE verifier) at `POST /oauth2/token`. The response body is JSON; when cookies are enabled (`auth.cookie.enabled`, default true), the server also sets HttpOnly `tmi_access_token` and `tmi_refresh_token` cookies. See the PKCE Flow Diagram above.
+
+**SAML.** When a client callback is stored for the login, the SAML flow redirects to it with tokens in the URL fragment (the portion after `#`), so they do not appear in server logs, proxy logs or Referrer headers:
+
+```
+https://your-app.com/callback#access_token=eyJhbGc...&refresh_token=abc123&token_type=Bearer&expires_in=3600
+```
+
+SAML clients must extract tokens from `window.location.hash`, not `window.location.search`.
 
 ## Related Pages
 
