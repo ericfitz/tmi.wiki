@@ -314,7 +314,7 @@ TMI uses Go's `slog` package for structured JSON logging with consistent fields:
 
 **Example log entries**:
 ```json
-{"time":"2025-01-15T10:30:00Z","level":"INFO","msg":"Request completed successfully","method":"GET","path":"/api/v1/threat-models","status_code":200,"duration":"45.2ms","request_id":"abc-123","user_id":"user@example.com"}
+{"time":"2025-01-15T10:30:00Z","level":"INFO","msg":"Request completed successfully","method":"GET","path":"/threat_models","status_code":200,"duration":"45.2ms","request_id":"abc-123","user_id":"user@example.com"}
 {"time":"2025-01-15T10:30:01Z","level":"ERROR","msg":"Query failed","error":"connection refused","request_id":"def-456"}
 {"time":"2025-01-15T10:30:02Z","level":"DEBUG","msg":"Client connected","user_id":"xyz-789"}
 ```
@@ -485,7 +485,7 @@ curl -H "Origin: https://app.example.com" \
      -H "Access-Control-Request-Headers: Authorization" \
      -X OPTIONS \
      -v \
-     https://api.example.com/api/v1/threat-models
+     https://api.example.com/threat_models
 ```
 
 **Network errors**:
@@ -548,7 +548,7 @@ socket.onmessage = (e) => console.log('WebSocket message:', JSON.parse(e.data));
 **Console debugging**:
 ```javascript
 // Log API responses
-fetch('/api/v1/threat-models')
+fetch('/threat_models')
   .then(r => r.json())
   .then(data => {
     console.log('API response:', data);
@@ -876,7 +876,7 @@ redis-cli --sample
 4. **Test API with token**:
    ```bash
    curl -H "Authorization: Bearer $TOKEN" \
-        http://localhost:8080/api/v1/threat-models
+        http://localhost:8080/threat_models
    ```
 
 ### Debugging WebSocket Issues

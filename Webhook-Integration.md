@@ -91,11 +91,13 @@ curl -X POST https://api.tmi.dev/admin/webhooks/subscriptions \
   "name": "My Integration",
   "url": "https://your-domain.com/webhooks/tmi",
   "events": ["threat_model.created", "threat_model.updated"],
-  "secret": "generated-or-provided-hmac-secret",
+  "secret": "your-shared-secret-for-hmac",
   "created_at": "2025-01-15T14:30:00Z",
   "modified_at": "2025-01-15T14:30:00Z"
 }
 ```
+
+The `secret` field is optional. If you omit it, TMI generates a 64-hex-character secret. If you provide one, it must be 16-128 characters. The secret is returned only in the creation response, so store it securely.
 
 ### 3. Handle the Verification Challenge
 
@@ -397,13 +399,15 @@ X-Webhook-Signature: sha256=5d41402abc4b2a76b9719d911017c592
 User-Agent: TMI-Webhook/1.0
 ```
 
+For `addon.invoked` deliveries only, TMI also sends `X-TMI-Delegation-Token`: a short-lived (60 second) bearer token the addon uses for write-backs to the TMI API. See [[Addon-System]].
+
 ### Response Headers for Addon Invocations
 
 When your webhook handles addon invocations (`X-Webhook-Event: addon.invoked`), you control how TMI processes the completion status by setting the `X-TMI-Callback` response header:
 
 | `X-TMI-Callback` value               | Behavior                                                                                            |
 | ------------------------------------ | --------------------------------------------------------------------------------------------------- |
-| Not set, or any value except `async` | TMI auto-completes the invocation as `completed`                                                    |
+| Not set, or any value except `async` | TMI marks the invocation as `delivered`                                                             |
 | `async`                              | TMI marks the invocation as `in_progress` and expects your service to call back with status updates |
 
 See [[Addon-System#callback-modes]] for full details on callback modes.
@@ -518,6 +522,8 @@ TMI delivers a standard JSON webhook envelope; Slack's Incoming Webhook format (
 
 ### Default Quotas (Per Owner)
 
+The owner is the administrator who created the subscription; a subscription cannot be created on behalf of another user, so the creating admin's quota applies. Admins can raise their own or another user's limits via `/admin/quotas/webhooks/{user_id}`.
+
 <!-- Verified against api/webhook_store.go constants -->
 
 | Limit                            | Default Value |
@@ -610,7 +616,7 @@ See [[REST-API-Reference]] for complete API documentation.
 ### Security
 
 1. **Use HTTPS only.** TMI rejects HTTP endpoints in production mode.
-2. **Use strong, random secrets** (minimum 32 characters).
+2. **Use strong, random secrets**. The server requires 16-128 characters; use at least 32 random characters, or omit `secret` and let TMI generate a 64-hex-character one.
    ```bash
    # Generate a strong secret
    openssl rand -base64 32
@@ -771,7 +777,7 @@ curl https://api.tmi.dev/admin/webhooks/deliveries \
 1. Your endpoint does not return the challenge token in the response body.
 2. The response takes longer than 10 seconds (challenge requests time out after 10 seconds).
 3. Your endpoint returns a non-200 status code. The challenge requires exactly `200 OK`.
-4. TMI allows a maximum of 3 challenge attempts before marking the subscription for deletion.
+4. TMI allows a maximum of 3 challenge attempts. After that the subscription status becomes `pending_delete` and the hourly cleanup worker permanently deletes it (and any addons bound to it) on its next pass. To recover before then, PATCH the subscription with a corrected `/url`, which restarts verification; otherwise create a new subscription.
 5. Network connectivity issues prevent TMI from reaching your endpoint.
 
 **Fix**:

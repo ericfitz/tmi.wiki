@@ -149,7 +149,7 @@ See [[Setting-Up-Authentication#claim-mappings]] for the complete env-var refere
 echo "YOUR_TOKEN" | cut -d'.' -f2 | base64 -d 2>/dev/null | jq .exp
 
 # Verify Authorization header format
-curl -H "Authorization: Bearer YOUR_TOKEN" http://localhost:8080/api/v1/threat-models
+curl -H "Authorization: Bearer YOUR_TOKEN" http://localhost:8080/threat_models
 
 # Re-authenticate to get new token
 curl http://localhost:8080/oauth2/authorize?idp=github
@@ -589,7 +589,7 @@ See [[Performance-Troubleshooting]] for comprehensive performance tuning.
 **Diagnosis**:
 ```bash
 # Test API response time
-time curl http://localhost:8080/api/v1/threat-models
+time curl http://localhost:8080/threat_models
 
 # Check server logs for slow queries
 grep "duration=[5-9][0-9][0-9]" logs/server.log

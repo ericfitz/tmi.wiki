@@ -49,7 +49,7 @@ flowchart TD
 
 **Components**:
 1. **Addons Table** (database): Addon registrations
-2. **Invocation Store** (Redis): Ephemeral invocation state (7-day TTL)
+2. **Invocation Store** (Redis): Ephemeral invocation state (active records expire after 4 hours without a status update; terminal records are kept 7 days)
 3. **Rate Limiter** (Redis): Per-user quotas
 4. **Addon Worker**: Delivers invocation requests to webhooks
 5. **Status Update Handler**: Receives status updates from external services
@@ -161,9 +161,11 @@ GET /webhook-deliveries/{delivery_id}
 **Status values**:
 - `pending`: Queued for processing
 - `in_progress`: Currently processing
-- `delivered`: Successfully delivered (auto-complete mode)
-- `completed`: Successfully finished (set via async callback)
+- `delivered`: Successfully finished (auto-complete mode, or an async callback that reports `completed`; the server records `completed` as `delivered`)
 - `failed`: Processing failed
+- `cancelled`: Cancelled before completion
+
+`completed` is accepted in a status update request but is never a stored status.
 
 > **Note:** There is no public endpoint for listing all deliveries. Administrators can list all deliveries via `GET /admin/webhooks/deliveries` (see [Monitoring Invocations](#monitoring-invocations) below).
 
@@ -404,7 +406,7 @@ Individual delivery details:
 GET /admin/webhooks/deliveries/{delivery_id}
 ```
 
-> **Note:** Addon invocations are stored as webhook delivery records in Redis with a 7-day TTL. They can be identified by their `event_type` of `addon.invoked` and the presence of an `addon_id` field.
+> **Note:** Addon invocations are stored as webhook delivery records in Redis. Active (pending/in_progress) records expire after 4 hours of no status update; terminal records are kept 7 days. They can be identified by their `event_type` of `addon.invoked` and the presence of an `addon_id` field.
 
 ## For Addon Developers
 
@@ -446,7 +448,7 @@ When your webhook returns `X-TMI-Callback: async`, TMI marks the invocation as `
 return '', 200, {'X-TMI-Callback': 'async'}
 ```
 
-**Important:** If using async mode without calling back, the invocation times out after 15 minutes and is marked `failed`.
+**Important:** If using async mode without calling back, an `in_progress` invocation with no status update for 15 minutes is marked `failed` by the hourly cleanup pass (so within roughly 15 to 75 minutes).
 
 ### Receiving Invocations
 
@@ -554,15 +556,24 @@ update_status(delivery_id, 'completed', 100, 'Analysis complete')
 ```
 
 **Status update validation**:
-- `status`: Must be `in_progress`, `completed`, or `failed`
+- `status`: Must be `in_progress`, `completed`, or `failed` (`completed` is stored as `delivered`)
 - `status_percent`: Must be 0-100
 - `status_message`: Optional, max 255 characters
 
 **Valid transitions**:
 - `pending` → `delivered` (auto-complete mode: webhook returns 2xx without `X-TMI-Callback` header)
-- `pending` → `in_progress` → `completed` (async callback mode)
+- `pending` → `in_progress` → `delivered` (async callback mode; the callback sends `completed`)
 - `pending` → `in_progress` → `failed` (async callback mode)
-- Cannot transition from `delivered`, `completed`, or `failed` to any other status
+- Cannot transition from `delivered`, `failed`, or `cancelled` to any other status
+
+### Delegation Token
+
+For `addon.invoked` deliveries, TMI mints a per-attempt delegation token and sends it in the `X-TMI-Delegation-Token` request header. Use it as the bearer token (`Authorization: Bearer <token>`) for write-backs to the TMI API related to the invocation, instead of a long-lived static credential.
+
+- **TTL**: 60 seconds; present it promptly. A retried delivery carries a fresh token.
+- **Identity**: the token impersonates the user who invoked the add-on, so the add-on can do only what that user can do.
+- **Scope**: limited to the add-on, delivery and threat model of the invocation.
+- **No admin**: administrator privileges are never granted, even if the invoker is an administrator.
 
 ### Processing Flow Example
 
@@ -589,12 +600,13 @@ def handle_invocation():
 
     # Queue for async processing
     delivery_id = request.headers.get('X-Webhook-Delivery-Id')
+    delegation_token = request.headers.get('X-TMI-Delegation-Token')
     invocation = request.json
-    queue.enqueue(process_invocation, delivery_id, invocation)
+    queue.enqueue(process_invocation, delivery_id, invocation, delegation_token)
 
     return '', 200
 
-def process_invocation(delivery_id, invocation):
+def process_invocation(delivery_id, invocation, delegation_token):
     threat_model_id = invocation['threat_model_id']
     user_data = invocation['data'].get('user_data', {})
 
@@ -603,7 +615,7 @@ def process_invocation(delivery_id, invocation):
         update_status(delivery_id, 'in_progress', 0, 'Starting STRIDE analysis')
 
         # Fetch threat model data from TMI API
-        threat_model = fetch_threat_model(threat_model_id)
+        threat_model = fetch_threat_model(threat_model_id, delegation_token)
 
         # Perform analysis
         update_status(delivery_id, 'in_progress', 25, 'Analyzing threats')
@@ -622,10 +634,11 @@ def process_invocation(delivery_id, invocation):
         # Report failure
         update_status(delivery_id, 'failed', 0, f'Error: {str(e)}')
 
-def fetch_threat_model(threat_model_id):
+def fetch_threat_model(threat_model_id, delegation_token):
+    # Present the delegation token as the bearer token (it expires after 60 seconds)
     response = requests.get(
-        f'https://api.tmi.dev/api/v1/threat-models/{threat_model_id}',
-        headers={'Authorization': f'Bearer {TMI_TOKEN}'}
+        f'https://api.tmi.dev/threat_models/{threat_model_id}',
+        headers={'Authorization': f'Bearer {delegation_token}'}
     )
     response.raise_for_status()
     return response.json()
@@ -646,7 +659,7 @@ if __name__ == '__main__':
 
 2. **Register webhook and addon**:
    ```bash
-   # Create webhook (admin token required)
+   # Create webhook (admin token required; secret must be 16-128 characters, or omit it to have TMI generate one)
    curl -X POST https://api.tmi.dev/admin/webhooks/subscriptions \
      -H "Authorization: Bearer $ADMIN_TOKEN" \
      -d '{"name":"Test","url":"https://abc.ngrok.io/webhooks/tmi","events":["addon.invoked"],"secret":"test-secret-min16"}'
@@ -723,7 +736,7 @@ GET /webhook-deliveries/{delivery_id}
 **Causes**:
 1. Invalid HMAC signature on status update
 2. Invalid status transition
-3. Invocation expired (7-day TTL)
+3. Invocation expired (4 hours without a status update while active, 7 days once terminal)
 4. Network issues from addon service
 
 **Debug**:
