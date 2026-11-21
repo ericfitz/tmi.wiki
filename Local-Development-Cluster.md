@@ -147,7 +147,7 @@ make dev-up CLUSTER=docker-desktop DB=oracle
 7. **Config + secrets** — renders your current `config-development.yml` into the `tmi-server-config` ConfigMap (a `postgres://…@localhost` or `…@127.0.0.1` URL is rewritten to the in-cluster `postgres` Service), creates the embedding Secret, the OAuth-provider Secret (from `.local/oauth-providers.env`, if present), and for Oracle the wallet and DB-connection Secrets.
 8. **Deploy** — applies the dev overlay (controller, Redis, server, the worker component CRs, and on k3s the NetworkPolicies), then force-rolls the controller and server so the just-built images run.
 9. **Expose** — waits for the controller and `tmi-server` rollouts, starts managed `kubectl port-forward`s (server on `:8080`, plus Redis), and prints `http://localhost:8080`.
-10. **Restore settings** — if a `.local/dev-config-<cluster>.yaml` snapshot exists, restores the operational settings into the fresh database.
+10. **Restore settings** — if a `.local/dev-config-<cluster>.yaml` snapshot exists, restores the explicit (admin-set) settings into the fresh database. See [Settings snapshot](#settings-snapshot).
 
 Verify it's up:
 
@@ -208,7 +208,7 @@ make dev-restart CLUSTER=docker-desktop            # or: ... DB=oracle
 
 A content hash on the ConfigMap forces the pod to roll and pick up the change.
 
-> **Live edits are overwritten.** Because the ConfigMap is re-rendered from `config-development.yml` on every `dev-up`/`dev-deploy`/`dev-restart`, changes made with `kubectl edit`/`kubectl patch` on the cluster are lost on the next deploy. Put bootstrap changes in the file. The ConfigMap carries bootstrap keys only; operational settings such as the OAuth callback allowlist (`auth.oauth.client_callback_allowlist`, which authorizes browser origins) live in the `system_settings` table and are managed through `PUT /admin/settings/{key}` (`scripts/set-server-setting.py`), then preserved across teardowns by `make dev-config-snapshot` / `dev-config-restore`.
+> **Live edits are overwritten.** Because the ConfigMap is re-rendered from `config-development.yml` on every `dev-up`/`dev-deploy`/`dev-restart`, changes made with `kubectl edit`/`kubectl patch` on the cluster are lost on the next deploy. Put bootstrap changes in the file. The ConfigMap carries bootstrap keys only; operational settings such as the OAuth callback allowlist (`auth.oauth.client_callback_allowlist`, which authorizes browser origins) live in the `system_settings` table and are managed through `PUT /admin/settings/{key}` (`scripts/set-server-setting.py`), then preserved across teardowns by `make dev-config-snapshot` / `dev-config-restore`. An explicit row set this way wins over an env or ConfigMap value for the same key; see [[Configuration-Model]].
 
 ---
 
@@ -227,7 +227,16 @@ All `dev-*` targets require `CLUSTER=docker-desktop|k3s` (and accept `DB=postgre
 | `make dev-nuke CLUSTER=<c>` | Hard known-state: deletes the whole `tmi-platform` namespace (**including DB data**), removes the built images, and rebuilds from scratch |
 | `make dev-deploy CLUSTER=<c>` | Re-run the deploy steps without recreating the cluster or DB |
 | `make dev-status CLUSTER=<c>` / `make dev-logs CLUSTER=<c>` | Status dashboard / stream the `tmi-server` logs |
-| `make dev-config-snapshot` / `dev-config-restore` / `dev-config-status` (with `CLUSTER=<c>`) | Save, restore, or check the operational-settings snapshot in `.local/dev-config-<cluster>.yaml` |
+| `make dev-config-snapshot` / `dev-config-restore` / `dev-config-status` (with `CLUSTER=<c>`) | Save, restore, or check the explicit-settings snapshot in `.local/dev-config-<cluster>.yaml` (`FORCE=1` on the snapshot accepts an export that lost keys) |
+
+### Settings snapshot
+
+The snapshot preserves the settings an administrator deliberately set, so they survive `dev-nuke`. It is taken automatically before every teardown and restored after every start, and you can run it by hand with `make dev-config-snapshot` and `make dev-config-restore` (`CLUSTER=<c>`). Under the hood these run `tmi-dbtool --export-config --explicit-only` and `tmi-dbtool --restore-snapshot`.
+
+- **Explicit rows only.** The snapshot holds only explicit (admin-set) rows, with a format marker on its first line. Seeded defaults are not saved; the server re-seeds them on every start.
+- **Restore** writes exactly the keys in the file as explicit rows, replaces any seeded row for those keys, and skips a key that already has an explicit row, so it never reverts a newer edit. A second run changes nothing.
+- **Old snapshots are refused.** A snapshot without the marker holds every row and would turn seeded defaults into explicit ones, so restore refuses it (the deploy logs a warning). Re-take it with `make dev-config-snapshot CLUSTER=<c>`.
+- **Empty or partial exports.** An export that is empty, or that lost keys because explicit rows could not be exported, does not replace the good snapshot; the existing snapshot and its `.prev` are kept and a warning lists the lost keys. Keys an administrator deleted are not treated as lost, so the snapshot follows deliberate deletions. To accept an export that lost keys anyway, run `make dev-config-snapshot CLUSTER=<c> FORCE=1` (`--force` on `scripts/dev-config.py snapshot`).
 
 ### What `dev-down` removes
 

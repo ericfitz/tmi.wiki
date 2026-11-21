@@ -16,8 +16,8 @@ All endpoints require the **administrator role**. Send a Bearer JWT in the `Auth
 |---|---|---|
 | `GET` | `/admin/settings` | List all settings with their effective values and source |
 | `GET` | `/admin/settings/{key}` | Get one setting and its effective source |
-| `PUT` | `/admin/settings/{key}` | Create or update a setting in the database |
-| `DELETE` | `/admin/settings/{key}` | Delete a setting from the database |
+| `PUT` | `/admin/settings/{key}` | Create or update a setting in the database (hot operational keys only) |
+| `DELETE` | `/admin/settings/{key}` | Delete a setting's database row |
 | `POST` | `/admin/settings/reencrypt` | Re-encrypt all stored secrets under the current key |
 
 ### The `source` field
@@ -26,21 +26,44 @@ Every GET response includes a `source` field that tells you where the effective 
 
 | Source | Meaning |
 |---|---|
-| `database` | Value was written to `system_settings` via the API or dbtool |
-| `config` | Value came from a config file at startup (unusual for operational settings) |
-| `environment` | Value came from a `TMI_*` environment variable |
+| `database` | The value is a row in `system_settings` (seeded default, or set via the API or dbtool) |
+| `config` | The value came from a config file |
+| `environment` | The value came from a `TMI_*` environment variable |
 
-TMI applies a still-live `environment` > `config` > `database` precedence to operational settings, not just to bootstrap settings. For a fully operational setting, you should see `database` after initial seeding. If you see `config` or `environment`, a config-file or environment-variable value **for that same operational key** is overriding the database row — its read value comes from env/config rather than the DB.
+The same precedence applies to every read path, so the response shows the value the server is using:
 
-When a key is config- or environment-controlled, it cannot be edited through the admin API. `PUT /admin/settings/{key}` returns **409 Conflict** with a message like `Setting '<key>' is controlled by <source> and cannot be modified via the API`. To make the key editable again, remove the overriding environment variable or config-file entry for that key; once it falls back to the database, the DB value becomes editable via the API.
+- A usable **explicit** row (set through `PUT` or a dbtool import) wins over env and config.
+- A **seeded default** row loses to explicit config (an env var or a config-file entry).
+- With no usable row, the config layer is used.
+
+A row is not usable if it cannot be read (for example, a decrypt failure) or if its value fails the key's semantic validation. In both cases config wins and the server logs a warning naming the key. On a transient database fault, typed reads fall back to config.
+
+### Which keys PUT can change, and `read_only`
+
+`PUT /admin/settings/{key}` is allowed for operational, **hot** keys, even when an env var or config entry sets the key explicitly. The new row is explicit, so it wins on the next read. A config value is therefore a default, not a lock; to go back to it, delete the row.
+
+`PUT` returns **409 Conflict** for:
+
+- static operational keys (change them in config and restart),
+- bootstrap keys, including the startup-only `auth.oauth_callback_url` and `features.saml_enabled` (see below),
+- provider-subtree keys (`auth.oauth.providers.*`, `auth.saml.providers.*`, `content_oauth.providers.*`),
+- keys with no registry definition that config supplies.
+
+The `read_only` field on admin reads is `true` exactly when `PUT` would return 409, whatever the key's source. An env-pinned hot key reads `read_only: false`; a static key reads `read_only: true` even when a seeded row is shown.
+
+`DELETE /admin/settings/{key}` removes the row and returns the key to config or its default. For a bootstrap key it removes a leftover row and returns 204, or returns 404 if there is none.
+
+### Startup-only keys
+
+`auth.oauth_callback_url` and `features.saml_enabled` are not editable at runtime. Set them with `TMI_OAUTH_CALLBACK_URL` and `TMI_SAML_ENABLED` (or in the config file) and restart. Database rows for these keys are ignored. This is being revisited in ericfitz/tmi#1185.
 
 ### Secret masking
 
-Settings that are marked as secrets (API keys, client secrets, etc.) are masked in all API responses. The response body will contain a redacted placeholder, not the live value. Use `POST /admin/settings/reencrypt` to rotate keys, not GET to retrieve them.
+Settings that are marked as secrets (API keys, client secrets, etc.) are masked in all API responses. The response body will contain a redacted placeholder, not the live value. Secret values are also kept out of error messages and logs, and the admin audit trail redacts them based on the key's Secret classification. Use `POST /admin/settings/reencrypt` to rotate keys, not GET to retrieve them.
 
 ### Empty-string values are rejected
 
-A `PUT` request with an empty string value for a string setting is rejected with a 400 error. An empty string would be stored as a NULL CLOB on Oracle, violating the column's NOT NULL constraint. If you need to effectively disable a setting, delete it (`DELETE /admin/settings/{key}`) to fall back to the registry default, or set it to a meaningful sentinel value.
+A `PUT` request with an empty string value for a string setting is rejected with a 400 error. An empty string would be stored as a NULL CLOB on Oracle, violating the column's NOT NULL constraint. If you need to effectively disable a setting, delete it (`DELETE /admin/settings/{key}`) to fall back to config or the registry default, or set it to a meaningful sentinel value.
 
 ### Examples
 
@@ -67,7 +90,7 @@ curl -s -X PUT http://localhost:8080/admin/settings/timmy.enabled \
   -d '{"value": "true"}'
 ```
 
-Delete a setting (reverts to registry default on next read):
+Delete a setting (reverts to config or the registry default on next read):
 
 ```bash
 curl -s -X DELETE http://localhost:8080/admin/settings/timmy.llm_provider \
@@ -83,9 +106,9 @@ Operational settings have a **mutability** property:
 | Mutability | Behavior after `PUT /admin/settings/{key}` |
 |---|---|
 | **hot** | The new value is picked up at the next use. No restart required. |
-| **static** | The database row is updated immediately, but the running server keeps the value it read at boot until you restart. |
+| **static** | Not writable through the API (`PUT` returns 409). The server reads the value at boot; change it in config and restart. |
 
-When you update a static setting, TMI writes the new value to the database and returns success — but the change does not take effect in the running process. Restart the server after editing a static setting to activate it.
+Static settings are read once at startup, so `PUT /admin/settings/{key}` refuses them with 409 rather than storing a value the running server would ignore. Edit the config file or the matching `TMI_*` environment variable and restart.
 
 See [[Configuration-Reference]] for the mutability column of each setting.
 
@@ -97,7 +120,7 @@ Most operational settings are hot. This section covers the subsystems that benef
 
 ### Timmy AI subsystem
 
-The entire Timmy AI assistant is DB-backed and hot. Every aspect of Timmy's configuration — whether it is on or off, which model and provider it uses, its API keys, and its tuning knobs — can be changed through the admin API with no restart.
+Most of the Timmy AI assistant is DB-backed and hot: whether it is on or off, which model and provider it uses, its API keys, and the embedding model, base URL and dimension can be changed through the admin API with no restart. A few tuning knobs are static (`timmy.llm_max_tokens`, `timmy.query_decomposition_enabled`, `timmy.rerank_top_k`, `timmy.max_memory_mb`, `timmy.inactivity_timeout_seconds`, `timmy.embedding_cleanup_interval_minutes`, `timmy.embedding_idle_days_active`, `timmy.embedding_idle_days_closed`, `timmy.dump_extracted_text_to_note`); `PUT` on those returns 409 and they change through config and a restart.
 
 **Toggling Timmy on or off:**
 
@@ -142,7 +165,23 @@ curl -s -X PUT http://localhost:8080/admin/settings/timmy.llm_api_key \
 
 The key is encrypted at rest. After writing, call `POST /admin/settings/reencrypt` if you are also rotating the encryption key (see [Rotating the Encryption Key](#rotating-the-encryption-key)).
 
-**Adjusting tuning knobs** (top-k, timeouts, rate limits, history depth, embedding dimension) works the same way — each knob is a separate key under `timmy.*`. Tuning changes are read live per request; there is no rebuild step.
+**Adjusting tuning knobs** (timeouts, rate limits, history depth, embedding dimension) works the same way for hot keys; each knob is a separate key under `timmy.*`. Hot tuning changes are read live per request; there is no rebuild step.
+
+### Chunk-embed worker and the embedding profile
+
+The monolith stamps the effective embedding profile (model, base URL and dimension, from `timmy.text_embedding_model`, `timmy.text_embedding_base_url` and `timmy.embedding_dimension`) into each job it sends to the `tmi-chunk-embed` worker, and the worker follows it. If a job carries no profile, the worker uses its own environment (`TMI_EMBEDDING_BASE_URL` and the model it was configured with).
+
+The worker only sends requests to a stamped base URL whose host is allowed:
+
+- the host of the worker's own `TMI_EMBEDDING_BASE_URL` is always allowed;
+- additional hosts come from the comma-separated `TMI_EMBEDDING_ALLOWED_HOSTS` environment variable on the worker; when that is empty, only the env base URL's host is allowed;
+- a job whose stamped host is not allowed fails with the reason `embedding_endpoint_not_allowed`.
+
+The embedding API key never travels in the job. The worker always uses the key from its own Secret (`TMI_EMBEDDING_API_KEY`). The model name is followed without an allowlist check.
+
+<!-- TODO(ericfitz/tmi#1179): document the https requirement for envelope-supplied endpoints (exempting an endpoint with the same scheme, host and port as the env base URL) once that change is committed. -->
+
+The worker's vectors are not yet ingested by the server; ericfitz/tmi#1186 tracks that. Retrieval today uses the vectors the server computes itself.
 
 ### Content sources
 

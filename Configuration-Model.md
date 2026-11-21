@@ -12,9 +12,9 @@ This page explains the model. For task-specific guides, see [[Configuring-Local-
 |---|---|---|
 | **Where stored** | Config file and/or environment variables | `system_settings` database table |
 | **When read** | Once, at startup | At use time (hot) or once at startup (static) |
-| **How to change** | Edit file or env var, then restart | `PUT /admin/settings/{key}` — no restart needed for hot settings |
+| **How to change** | Edit file or env var, then restart | `PUT /admin/settings/{key}` (hot settings only; no restart needed) |
 | **Who seeds initial values** | Built-in defaults, overridden by file/env | Built-in registry defaults written to DB on first run |
-| **Secrets handling** | Inline literals or secret references (vault/env/file) | Encrypted at rest in the DB; rotated via `/admin/settings/reencrypt` |
+| **Secrets handling** | Inline literals or secret references (vault/env/file) | Encrypted at rest in the DB; masked in admin responses; rotated via `/admin/settings/reencrypt` |
 | **Example keys** | `database.url`, `auth.jwt.secret`, `server.port` | OAuth providers, SAML providers, Timmy settings, feature flags |
 
 The split is not arbitrary — it reflects a chicken-and-egg reality. You cannot store the database connection string inside the database. Any setting that the server needs in order to *reach* its data stores must be a bootstrap setting.
@@ -37,23 +37,38 @@ Resolution happens exactly once, at startup. Environment variables always win. I
 
 ```text
 First run (system_settings table is empty):
-  Built-in registry defaults  →  written to system_settings table
+  Built-in registry defaults  ->  written to system_settings table (marked "seeded")
 
-At read time (env > file > db precedence):
-  TMI_* environment variable                  ← wins if present
-        ↓  else
-  config-*.yml value                          ← wins if present
-        ↓  else
-  system_settings table  →  runtime-editable value (the common case)
+At read time, per key:
+  usable explicit row (set via PUT /admin/settings or a dbtool import)
+        wins over env, config file and defaults
+  else, explicit config (TMI_* env var or config-*.yml entry)
+        wins over a seeded default row
+  else, seeded default row, or the config layer's default when there is no row
 ```
 
-Registry defaults seed the `system_settings` table on first run, and that table is the runtime-editable store you change through `/admin/settings`. However, the `env > file > db` precedence is still live and it applies to operational keys too. On every read the settings service checks its config provider (which merges environment variables over config-file values) first; only if no env/config value is present for the key does it fall back to the database value.
+Every operational row carries an origin: **seeded** (written from the registry defaults on first run) or **explicit** (set deliberately through `PUT /admin/settings/{key}` or a `dbtool` import). The precedence table is the same on every read path, including the admin settings reads, so the admin API shows the value the server is actually using:
 
-In the common case an operational key has no env var and no config-file entry, so the database value wins and is what you edit at runtime. But if an operator *has* set that key via a `TMI_*` environment variable or a YAML entry, that value overrides the database at read time, and `PUT /admin/settings/{key}` returns **409 Conflict** with a message like `Setting '<key>' is controlled by <source> and cannot be modified via the API`.
+| Config layer | Database row | Winner |
+|---|---|---|
+| any | usable, explicit | **database** |
+| explicit (env var or file entry) | usable, seeded default | **config** |
+| default only | usable, seeded default | database |
+| any | none, unreadable or invalid | **config** (explicit or default) |
 
-Think of it as two independent rules working together: the **category** decides *where* a value is allowed to live (bootstrap keys are file/env only — the settings service refuses to serve them from the database; operational keys live in `system_settings`), and the **precedence** decides *which* value wins when more than one source supplies a value for the same key.
+A row is **not usable** when it cannot be read (for example, a decrypt failure after a key change), when its value is empty (an empty value is treated as absent), or when its value fails the key's semantic validation. An unusable row is skipped, so the config layer is used and the server logs a warning naming the key only, never the value. An invalid `TMI_*` or YAML value still stops startup. If the database has a transient fault when a typed read runs, the read falls back to the config layer for that call instead of failing.
 
-> **Pinning an operational setting.** Because env/config wins over the database, you can deliberately "pin" any operational setting to a fixed value by declaring it in a `TMI_*` environment variable or a config file. This is useful for locking a value into a reproducible deployment. The trade-off: while it is pinned, that key cannot be edited through the admin API (it returns `409 Conflict`) until you remove the env/config value, at which point the database value takes over again.
+In the common case an operational key has no env var and no config-file entry, so the seeded row is what the server uses until an administrator edits it. Once an administrator sets a value through the admin API, that explicit row wins even when an env var or config entry exists for the same key.
+
+Think of it as two independent rules working together: the **category** decides *where* a value is allowed to live (bootstrap keys are file/env only; the settings service refuses to serve them from the database, and operational keys live in `system_settings`), and the **precedence** decides *which* value wins when more than one source supplies a value for the same key.
+
+> **Config values are defaults, not locks.** For an operational, hot key, an env var or config entry sets the value the server uses until an administrator overrides it. It does not block `PUT /admin/settings/{key}`: the new row is explicit and wins on the next read. To return to the config value, delete the row (`DELETE /admin/settings/{key}`). If you need a value that the API cannot change, make it a bootstrap or static setting rather than relying on an env var.
+
+**When the API refuses a write.** `PUT /admin/settings/{key}` returns **409 Conflict** for static keys, bootstrap keys, provider-subtree keys (`auth.oauth.providers.*`, `auth.saml.providers.*`, `content_oauth.providers.*`) and keys the registry does not define but config supplies. Only operational, hot keys are writable. The admin reads report `read_only: true` for exactly these keys, so a UI can disable editing on that flag.
+
+### Startup-only operational-looking keys
+
+`auth.oauth_callback_url` and `features.saml_enabled` are read from config at startup and cannot be changed through the API. Set them with `TMI_OAUTH_CALLBACK_URL` and `TMI_SAML_ENABLED` (or the `auth.oauth.callback_url` and `auth.saml.enabled` YAML paths) and restart. They are classified as bootstrap, so `PUT` returns 409, and any database row left over for either key is inert; `DELETE /admin/settings/{key}` removes it. This is being revisited in ericfitz/tmi#1185.
 
 ---
 
@@ -118,9 +133,11 @@ The `secrets.provider` key selects which backend handles `vault://` references. 
 
 ### Timmy as a worked example
 
-Timmy (the AI assistant) is **entirely operational**. No Timmy key is a bootstrap or required setting. Every `timmy.*` key — including the model selection, the provider, all API keys, and all tuning knobs — lives in `system_settings`, but each also accepts a YAML or `TMI_TIMMY_*` environment override. When an override is set, it wins over the database value ("db unless config explicit").
+Timmy (the AI assistant) is **entirely operational**. No Timmy key is a bootstrap or required setting. Every `timmy.*` key, including the model selection, the provider, all API keys, and all tuning knobs, lives in `system_settings`, and each also accepts a YAML or `TMI_TIMMY_*` environment value. That value acts as the default; an administrator-set row wins over it (see the precedence table above).
 
-Two Timmy values are validated. In a production build (`auth.build_mode == "production"`) the server refuses to start if `timmy.dump_extracted_text_to_note` is true. In any build mode it refuses to start if `timmy.llm_provider` is set to anything other than a recognized provider (`openai` or `anthropic`). The check covers both the env/YAML configuration and the effective value from the database, and writing an invalid value for either key through the settings API returns `400 invalid_input`.
+Mutability differs by key. Hot `timmy.*` keys, including `timmy.enabled`, the provider and model keys, the API keys, and the embedding profile (`timmy.text_embedding_model`, `timmy.text_embedding_base_url`, `timmy.embedding_dimension`), can be edited at runtime. The static ones cannot: `timmy.llm_max_tokens`, `timmy.query_decomposition_enabled`, `timmy.rerank_top_k`, `timmy.max_memory_mb`, `timmy.inactivity_timeout_seconds`, `timmy.embedding_cleanup_interval_minutes`, `timmy.embedding_idle_days_active`, `timmy.embedding_idle_days_closed` and `timmy.dump_extracted_text_to_note`. `PUT` on a static key returns 409; change it in config and restart.
+
+Two Timmy values are validated. In a production build (`auth.build_mode == "production"`) the server refuses to start if `timmy.dump_extracted_text_to_note` is true. In any build mode it refuses to start if `timmy.llm_provider` is set to anything other than a recognized provider (`openai` or `anthropic`). The check covers the env/YAML configuration, and writing an invalid value for either key through the settings API returns `400 invalid_input`. A stored row that fails validation is treated as unusable (the config layer is used) rather than stopping the server.
 
 This means:
 
@@ -141,7 +158,7 @@ Operational settings have a **mutability** property that tells you what happens 
 | **hot** | The new value is read at the next use. No restart required. |
 | **static** | The value was read once at boot. A restart is required for the change to take effect. |
 
-If you edit a static operational setting via `/admin/settings`, the database row is updated immediately, but the running server continues using the value it loaded at startup until you restart it. The [[Configuration-Reference]] page lists the mutability of each setting.
+Static operational settings are read once at boot and cannot be changed through the admin API: `PUT /admin/settings/{key}` returns **409 Conflict**. Change the value in config (or the matching `TMI_*` environment variable) and restart. Only hot settings are writable at runtime. The [[Configuration-Reference]] page lists the mutability of each setting.
 
 ---
 
@@ -236,16 +253,17 @@ At rest:     system_settings table (secrets encrypted at rest)
 
 First run:   built-in registry defaults  →  written to system_settings
 
-At read:     TMI_* environment variable     ← wins if present  ┐
-                 ↓  else                                        │ env > file > db
-             config-*.yml value             ← wins if present  │ precedence
-                 ↓  else                                        ┘
-             system_settings table          ← the common case; runtime-editable
+At read:     usable explicit row            ← wins over env and config
+                 ↓  else
+             explicit config (env/file)     ← wins over a seeded default row
+                 ↓  else
+             seeded row, or config default  ← runtime-editable
+             (unreadable or invalid rows are skipped: config is used)
 
-             hot setting     →  precedence re-evaluated on each access
-             static setting  →  precedence evaluated at boot, held in memory
-             (edit DB value via PUT /admin/settings/{key} — returns 409 if the key
-              is pinned by an env/config value; rotate secrets via /admin/settings/reencrypt)
+             hot setting     →  writable via PUT /admin/settings/{key}
+             static setting  →  read at boot; PUT returns 409, change config and restart
+             (DELETE removes the row and returns the key to config/default;
+              rotate secrets via /admin/settings/reencrypt)
 ```
 
 ---
