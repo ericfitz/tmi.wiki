@@ -162,7 +162,7 @@ Child resources inherit authorization from their parent threat model:
 
 ### Threat Modeling Frameworks
 
-The `threat_model_framework` field supports five methodologies:
+The `threat_model_framework` field is an enum with exactly five values; create, PUT and PATCH reject any other non-empty value with 400 (values are case-sensitive). Omitting the field, or sending an empty string, stores the default (STRIDE).
 
 - **CIA** - Confidentiality, Integrity, Availability
 - **STRIDE** - Spoofing, Tampering, Repudiation, Information Disclosure, Denial of Service, Elevation of Privilege (default)

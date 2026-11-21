@@ -950,7 +950,7 @@ The primary container for security analysis work.
 - `modified_at` (timestamp) - Last modification
 - `created_by` (User object) - User who created the threat model
 - `status` (string) - Status in the organization's SDLC process
-- `threat_model_framework` (string) - Framework (default: STRIDE)
+- `threat_model_framework` (string enum: CIA, STRIDE, LINDDUN, DIE, PLOT4ai) - Framework (default: STRIDE); other values are rejected with 400
 - `alias` (string array) - Alternative names/identifiers
 - `is_confidential` (bool) - Immutable after creation
 - `issue_uri` (string) - Link to issue tracker
