@@ -179,7 +179,7 @@ The worker only sends requests to a stamped base URL whose host is allowed:
 
 The embedding API key never travels in the job. The worker always uses the key from its own Secret (`TMI_EMBEDDING_API_KEY`). The model name is followed without an allowlist check.
 
-<!-- TODO(ericfitz/tmi#1179): document the https requirement for envelope-supplied endpoints (exempting an endpoint with the same scheme, host and port as the env base URL) once that change is committed. -->
+A stamped endpoint must also use `https`, with one exception: an endpoint whose scheme, host and port exactly equal the worker's own `TMI_EMBEDDING_BASE_URL` is accepted as is (this keeps a plain-`http` development URL working). Any other `http` endpoint fails with `embedding_endpoint_not_allowed`. The allowlist matches hostnames only, so any port on an allowlisted host is accepted.
 
 The worker's vectors are not yet ingested by the server; ericfitz/tmi#1186 tracks that. Retrieval today uses the vectors the server computes itself.
 
