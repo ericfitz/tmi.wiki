@@ -106,7 +106,7 @@ make wstest
 ```
 
 This launches:
-- Alice as host with participants "bob,charlie,hobobarbarian@gmail.com"
+- Alice as host with participants "bob,charlie,user@example.com"
 - Bob as participant
 - Charlie as participant
 
