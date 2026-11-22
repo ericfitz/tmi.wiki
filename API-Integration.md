@@ -1748,6 +1748,13 @@ Content-Type: application/json-patch+json
 ]
 ```
 
+PATCH enforces the same request schema as PUT and POST. Each value an `add`, `replace`, `copy` or `move` operation writes is checked against the schema for its target path, in operation order. Limits such as `maxLength`, `enum`, `pattern` and required members apply. A value that fails returns `400` with error code `invalid_input` and names the operation's path, never the value. Two cases are relaxed:
+
+- **Server-populated members are accepted.** Members the server adds to responses (for example the `user` object inside team `members` and `responsible_parties`) can be sent back unchanged in a patch; they are ignored.
+- **Stored elements aren't re-checked.** Other elements already stored in the same array don't block a patch to a different element.
+
+Setting a top-level field to `null` clears it. Setting a nested required field to `null` is rejected.
+
 ### Code Generation
 
 If you use code generation tools, follow these steps:
