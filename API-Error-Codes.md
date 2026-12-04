@@ -59,7 +59,7 @@ Branch on `error` first. Use `details.code`, when present, for finer handling. D
 | `payload_too_large` | 413 | Request body exceeds the size limit |
 | `unsupported_media_type` | 415 | Content-Type not accepted |
 | `unprocessable_entity` | 422 | Well-formed request that cannot be processed in the current state (for example, provider not registered, embedding dimension mismatch) |
-| `if_match_required` | 428 | The `If-Match` header is missing |
+| `if_match_required` | 428 | The `If-Match` header is missing on PUT/PATCH; returned only when `server.require_if_match` is enabled (default `false`; otherwise the request proceeds with a `299` deprecation `Warning` header) |
 | `rate_limit_exceeded` | 429 | Transient limit reached; honor `Retry-After` |
 | `quota_exceeded` | 403 or 429 | Hard cap reached; retrying does not help |
 | `server_error` | 500 | Unexpected failure, including panic recovery |

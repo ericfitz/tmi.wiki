@@ -97,7 +97,7 @@ On success, TMI:
 1. Re-checks for 409 inside a transaction (race condition safety).
 2. Inserts a row into `linked_identities`.
 3. Writes a `auth.identity_link_complete` event to `system_audit_entries`.
-4. Returns `204 No Content`.
+4. Returns `201 Created` with the new `LinkedIdentity` in the body.
 
 ### Step 5: Sign in with the linked identity
 
@@ -147,7 +147,7 @@ Authorization: Bearer <step-up-fresh token>
 Requirements:
 - Interactive JWT; step-up-fresh.
 - The linked identity must be owned by the calling user → `404` if not found or not owned.
-- The primary identity cannot be unlinked → `422`.
+- The primary identity comes from the JWT and is not a linked identity, so it has no `{id}` here; it cannot be unlinked, and any `{id}` that is not one of the caller's linked identities returns `404`.
 
 On success, the `(provider, provider_user_id)` pair is freed and can be linked to another account.
 
@@ -158,9 +158,8 @@ On success, the `(provider, provider_user_id)` pair is freed and can be linked t
 | `400` | Invalid or already-consumed pending token |
 | `401` | Missing/expired JWT, or stale `auth_time` (step-up required) |
 | `403` | Service-account (CCG) token; or UUID mismatch on pending/confirm |
-| `404` | Pending token not found or expired; linked identity not found |
+| `404` | Pending token not found or expired; linked identity not found or not owned (including any attempt to address the primary identity) |
 | `409` | `identity_already_bound` — the `(provider, provider_user_id)` is already linked to a TMI account |
-| `422` | Attempted to unlink the primary identity |
 
 ## Security design
 
