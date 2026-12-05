@@ -159,7 +159,7 @@ On success, the `(provider, provider_user_id)` pair is freed and can be linked t
 | `401` | Missing/expired JWT, or stale `auth_time` (step-up required) |
 | `403` | Service-account (CCG) token; or UUID mismatch on pending/confirm |
 | `404` | Pending token not found or expired; linked identity not found or not owned (including any attempt to address the primary identity) |
-| `409` | `identity_already_bound` — the `(provider, provider_user_id)` is already linked to a TMI account |
+| `409` | `error: conflict` with `details.code: identity_already_bound`: the `(provider, provider_user_id)` is already linked to a TMI account |
 
 ## Security design
 
@@ -178,7 +178,7 @@ Email is used for display only — never for binding or resolving the link. Expl
 
 ### No account merge
 
-Linking a second identity never merges two existing TMI accounts. If the second IdP identity is already bound to a different TMI account, the link is rejected with `409 identity_already_bound`. There is no override.
+Linking a second identity never merges two existing TMI accounts. If the second IdP identity is already bound to a different TMI account, the link is rejected with `409` (`error: conflict`, `details.code: identity_already_bound`). There is no override.
 
 ### Token lifetime
 

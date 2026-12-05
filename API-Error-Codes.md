@@ -85,7 +85,7 @@ Two domain codes also appear in the `Error.error` enum because deployed clients 
 | `unauthorized` (401) | `token_not_linked_or_failed`, `invalid_token` (identity link token) |
 | `forbidden` (403) | `protected_group`, `provider_mismatch` |
 | `not_found` (404) | `session_not_found`, `feature_not_available` |
-| `conflict` (409) | `duplicate_group`, `duplicate_membership`, `self_deletion`, `protected_user`, `deletion_blocked`, `encryption_not_enabled`, `unreadable_settings_limit`, `session_not_active` |
+| `conflict` (409) | `duplicate_group`, `duplicate_membership`, `self_deletion`, `protected_user`, `deletion_blocked`, `encryption_not_enabled`, `unreadable_settings_limit`, `session_not_active`, `identity_already_bound` (identity link confirm) |
 | `unprocessable_entity` (422) | `provider_not_registered`, `provider_not_configured`, `content_token_provider_not_configured`, `dimension_mismatch`, `inconsistent_dimensions`, `no_source`, `access_request_not_supported` |
 | `rate_limit_exceeded` (429) | `too_many_connections`, `session_full`, `message_rate_limit`, `duplicate_invocation` |
 | `quota_exceeded` (429) | `session_limit_exceeded` |
@@ -127,6 +127,9 @@ Earlier releases emitted undocumented synonyms. HTTP statuses did not change. If
 | `session_limit_exceeded` | `quota_exceeded`, with the old value in `details.code` |
 | Identity link `invalid_token` (401) | `unauthorized`, with `invalid_token` in `details.code` |
 | Identity link `invalid_provider` | `invalid_input` |
+| Identity link confirm 409 with a top-level `error_code: identity_already_bound` | `conflict`, with `identity_already_bound` in `details.code`; there is no top-level `error_code` |
+| Content token 422 with a top-level `provider_id` | The same `error`, with the provider in `details.context.provider_id` |
+| Automation endpoints 403 with a `{code, message}` body | The standard shape: `error: forbidden`, with the message in `error_description` |
 | Identity link `temporarily_unavailable` | `service_unavailable` |
 | Other domain-specific codes | The REST code for the same HTTP status, with the old value in `details.code` (except the two legacy codes above) |
 | Human sentences in the `error` field | A vocabulary code, with the sentence in `error_description` |
