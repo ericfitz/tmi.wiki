@@ -1905,7 +1905,7 @@ The `docs/reference/features/` directory contains technical documentation for ma
 - **`collaboration-protocol.md`** - Complete WebSocket collaboration protocol specification, including roles (Host, Participant, Presenter), message types, session lifecycle, undo/redo mechanics, and security considerations.
 - **`tmi-openapi.json`** - OpenAPI 3.0.3 specification for the REST API.
 - **`tmi-asyncapi.yml`** - AsyncAPI specification for WebSocket real-time collaboration.
-- **`tmi.arazzo.yaml`** / **`tmi.arazzo.json`** - Arazzo workflow specifications with PKCE OAuth flows.
+- **`tmi-journeys.arazzo.yaml`** / **`tmi-additional-journeys.arazzo.yaml`** - Arazzo user-journey workflows in `api-schema/` (see [[API-Specifications#arazzo-workflow-specifications]]).
 
 For detailed API specifications, see [[API-Specifications]].
 

@@ -76,59 +76,26 @@ Pre-defined workflow patterns for common integration scenarios.
 
 ## Arazzo Workflow Specifications
 
-<!-- Migrated from: docs/reference/apis/README.md on 2025-01-24 -->
+TMI describes its user journeys as hand-written [Arazzo v1.0.1](https://spec.openapis.org/arazzo/latest.html) workflows in `api-schema/`:
 
-TMI provides [Arazzo v1.0.1](https://spec.openapis.org/arazzo/latest.html) workflow specifications that document API workflow sequences:
+- **[`tmi-journeys.arazzo.yaml`](https://github.com/ericfitz/tmi/blob/main/api-schema/tmi-journeys.arazzo.yaml)**: the main journeys (70 workflows).
+- **[`tmi-additional-journeys.arazzo.yaml`](https://github.com/ericfitz/tmi/blob/main/api-schema/tmi-additional-journeys.arazzo.yaml)**: additional journeys (5 workflows).
+- **[`arazzo-coverage-exempt.yaml`](https://github.com/ericfitz/tmi/blob/main/api-schema/arazzo-coverage-exempt.yaml)**: the operations no journey can drive over plain HTTP (browser redirects, real SAML IdPs, and similar), each with a reason.
 
-- **`tmi.arazzo.yaml`** - Human-readable YAML format
-- **`tmi.arazzo.json`** - Machine-readable JSON format
+The earlier scripted `tmi.arazzo.yaml` / `tmi.arazzo.json` and their generators were retired in 1.23 (issue #1310); the generators are archived under `scripts/archive/arazzo/`. The decision is recorded in [`docs/superpowers/specs/2026-12-04-adr-user-journeys-artifacts.md`](https://github.com/ericfitz/tmi/blob/main/docs/superpowers/specs/2026-12-04-adr-user-journeys-artifacts.md).
 
-**Features:**
+### Arazzo Validation and Coverage
 
-- Generated from OpenAPI + workflow knowledge base
-- PKCE OAuth flow with `code_verifier` and `code_challenge`
-- 7 complete end-to-end workflows
-- Prerequisite mapping via `dependsOn` relationships
+Run `pnpm run arazzo:lint:journeys` (`scripts/lint-arazzo-journeys.sh`). For each journeys file it:
 
-**Location**: [tmi/api-schema/](https://github.com/ericfitz/tmi/tree/dev/1.4.0/api-schema)
+1. Checks that the committed `*.arazzo.vacuum-ignore.yaml` file is current (regenerate it with `uv run scripts/gen-arazzo-journeys-ignore.py <arazzo> <ignore>` when the check says it is stale).
+2. Lints the file with Vacuum using the `arazzo-journeys-spectral.yaml` ruleset; any error fails the run.
+3. Runs `scripts/check-arazzo-journeys.py`, which requires every operation in `tmi-openapi.json` to have at least one success-path step in some journey, or an entry in `arazzo-coverage-exempt.yaml`. Stale exemptions (an exempt operation that is missing from the spec or has a success-path step) also fail.
 
-For generation details, see [arazzo-generation.md](https://github.com/ericfitz/tmi/blob/dev/1.4.0/docs/migrated/reference/apis/arazzo-generation.md)
+**ID and expression rules** (per Arazzo v1.0.1):
 
-<!-- Note: arazzo-generation.md was migrated on 2025-01-24. Key content integrated into this wiki page. -->
-
-### Arazzo Validation and Maintenance
-
-<!-- Migrated from: docs/reference/apis/arazzo/VALIDATION-FIXES.md on 2025-01-24 -->
-
-The Arazzo specifications are validated using `make validate-arazzo`. Key validation requirements:
-
-**ID Pattern Requirements** (per Arazzo v1.0.1 spec):
-
-- `workflowId` and `stepId` must match pattern `[A-Za-z0-9_-]+`
-- IDs are case-sensitive and must be unique within their scope
-
-**Runtime Expression Syntax**:
-
-- Use `$steps.stepId.outputs.field` format (no curly braces)
-- Example: `$steps.oauth_token_exchange.outputs.access_token`
-
-**operationPath vs operationId**:
-
-- Both are valid per spec; TMI uses `operationPath` for simplicity
-- When using `operationPath`, don't duplicate inline `parameters` or `requestBody`
-
-**Enhancement Script** ([enhance-arazzo-with-workflows.py](https://github.com/ericfitz/tmi/blob/dev/1.4.0/scripts/enhance-arazzo-with-workflows.py)):
-
-- `_sanitize_id()` - Cleans IDs to match required pattern
-- `_sanitize_scaffold()` - Auto-generates missing descriptions
-- `_add_workflow_outputs()` - Adds workflow-level outputs for OAuth and CRUD workflows
-
-**Current Validation Status**:
-
-- Errors: 0
-- Warnings: 132 (expected - operationId preference hints)
-
-For complete validation fix history, see the [validation change log](https://github.com/ericfitz/tmi/blob/dev/1.4.0/docs/migrated/reference/apis/arazzo/VALIDATION-FIXES.md) in the repository
+- `workflowId` and `stepId` must match `[A-Za-z0-9_-]+` and be unique within their scope.
+- Runtime expressions use `$steps.stepId.outputs.field` (no curly braces).
 
 ## Client Integration
 

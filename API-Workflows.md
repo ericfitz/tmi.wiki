@@ -818,4 +818,4 @@ The generated `api-workflows.json` should follow this structure:
 
 - **OpenAPI Specification**: `docs/reference/apis/tmi-openapi.json`
 - **Existing Workflows**: `docs/reference/apis/api-workflows.json`
-- **Arazzo Specification**: `docs/reference/apis/tmi.arazzo.yaml` (workflow sequences in OpenAPI Initiative format)
+- **Arazzo Journeys**: `api-schema/tmi-journeys.arazzo.yaml` and `api-schema/tmi-additional-journeys.arazzo.yaml` (workflow sequences in OpenAPI Initiative format; see [[API-Specifications#arazzo-workflow-specifications]])
